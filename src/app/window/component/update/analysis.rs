@@ -16,7 +16,7 @@ impl MainWindow {
             }
             MainWindowMsg::LearningDebounceElapsed(generation) => {
                 if generation == self.learning_generation {
-                    if let Some(document) = self.active_document().cloned() {
+                    if let Some(document) = self.active_document() {
                         let line = self.learning_cursor_line;
                         let revision = self.learning_revision;
                         let runtime_diagnostics =
@@ -30,10 +30,14 @@ impl MainWindow {
                             document_id: document.id,
                             revision,
                             line,
-                            contents: document.contents,
+                            contents: document.contents.clone(),
                             language: document.language,
                             runtime_diagnostics,
-                            editor_diagnostics: document.diagnostics.unwrap_or_default(),
+                            editor_diagnostics: document
+                                .diagnostics
+                                .as_deref()
+                                .unwrap_or_default()
+                                .to_vec(),
                         });
                     } else {
                         self.learning_loading = false;
@@ -80,7 +84,7 @@ impl MainWindow {
             MainWindowMsg::DiagnosticsDebounceElapsed(identity) => {
                 if self.diagnostics_pending == Some(identity)
                     && identity.generation == self.diagnostics_generation
-                    && let Some(document) = self.active_document().cloned()
+                    && let Some(document) = self.active_document()
                     && diagnostics::is_current_analysis(
                         identity,
                         self.diagnostics_generation,
@@ -91,9 +95,9 @@ impl MainWindow {
                 {
                     self.diagnostics_worker.submit(DiagnosticsAnalysisRequest {
                         identity,
-                        source_name: document.name,
-                        source_path: document.path,
-                        contents: document.contents,
+                        source_name: document.name.clone(),
+                        source_path: document.path.clone(),
+                        contents: document.contents.clone(),
                     });
                 }
             }
