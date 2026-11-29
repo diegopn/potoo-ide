@@ -39,13 +39,11 @@ jobs:
               --filesystem="$GITHUB_WORKSPACE" \
               --filesystem="$XAUTHORITY:ro" \
               --share=network --share=ipc --socket=x11 \
+              --talk-name=org.freedesktop.Flatpak \
               --env=GITHUB_WORKSPACE="$GITHUB_WORKSPACE" \
               --env=DISPLAY="$DISPLAY" \
               --env=XAUTHORITY="$XAUTHORITY" \
               --env=GDK_BACKEND=x11 \
               --command=sh org.gnome.Sdk//51 \
-              -ec "export PATH=/usr/lib/sdk/rust-stable/bin:\$PATH
-                cd \"\$GITHUB_WORKSPACE\"
-                dbus-run-session -- cargo test --locked -- --include-ignored --test-threads=1
-              "
+              "$GITHUB_WORKSPACE/.github/scripts/test-suite.sh"
           '
