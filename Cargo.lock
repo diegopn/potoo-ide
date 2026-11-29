@@ -591,13 +591,13 @@ checksum = "f6b464fbc74e149a392436b17d523f769e057cb6877f6a5c4618bc6f11800548"
 
 [[package]]
 name = "potoo-calango-interpreter"
-version = "0.1.0"
-source = "git+https://github.com/diegopn/potoo-calango-interpreter.git?rev=6084dc2bb085728e3aac49e95356abfc268b9bf9#6084dc2bb085728e3aac49e95356abfc268b9bf9"
+version = "0.2.0"
+source = "git+https://github.com/diegopn/potoo-calango-interpreter.git?rev=a0144339532b08a15613ef8d4dc50a80d1f8a965#a0144339532b08a15613ef8d4dc50a80d1f8a965"
 
 [[package]]
 name = "potoo-gportugol-interpreter"
-version = "0.1.0"
-source = "git+https://github.com/diegopn/potoo-gportugol-interpreter.git?rev=795e262f4ac160b720266e149d8fc3e2cd916a1c#795e262f4ac160b720266e149d8fc3e2cd916a1c"
+version = "0.2.0"
+source = "git+https://github.com/diegopn/potoo-gportugol-interpreter.git?rev=bd9c514a5cb779ad0d6aa3805f817971ba9a549d#bd9c514a5cb779ad0d6aa3805f817971ba9a549d"
 
 [[package]]
 name = "potoo-ide"
@@ -616,29 +616,29 @@ dependencies = [
 
 [[package]]
 name = "potoo-mapler-interpreter"
-version = "0.1.0"
-source = "git+https://github.com/diegopn/potoo-portugol-mapler-interpreter.git?rev=147b5b88bd4aa8833bc7966e048d6f835fc3c7ce#147b5b88bd4aa8833bc7966e048d6f835fc3c7ce"
+version = "0.2.0"
+source = "git+https://github.com/diegopn/potoo-portugol-mapler-interpreter.git?rev=9f2c70de7cb5b1324b54bc3eeaaf6f7d308e98f9#9f2c70de7cb5b1324b54bc3eeaaf6f7d308e98f9"
 
 [[package]]
 name = "potoo-portugol-interpreter"
-version = "0.1.0"
-source = "git+https://github.com/diegopn/potoo-portugol-studio-2-interpreter.git?rev=0e7e799b83daa80a3e8189327d5d7f9126ae69ef#0e7e799b83daa80a3e8189327d5d7f9126ae69ef"
+version = "0.2.0"
+source = "git+https://github.com/diegopn/potoo-portugol-studio-2-interpreter.git?rev=590f5368c7b446e071fcad5e47b88bb63c969c31#590f5368c7b446e071fcad5e47b88bb63c969c31"
 dependencies = [
  "indexmap",
 ]
 
 [[package]]
 name = "potoo-potigol-interpreter"
-version = "0.1.0"
-source = "git+https://github.com/diegopn/potoo-potigol-interpreter.git?rev=ab2c74af7cec16f5dd2a5bff2391a01f0b61001f#ab2c74af7cec16f5dd2a5bff2391a01f0b61001f"
+version = "0.2.0"
+source = "git+https://github.com/diegopn/potoo-potigol-interpreter.git?rev=520b77ad133bb1472b7f325afd5035dae0e1601a#520b77ad133bb1472b7f325afd5035dae0e1601a"
 dependencies = [
  "fancy-regex",
 ]
 
 [[package]]
 name = "potoo-visualg-interpreter"
-version = "0.1.0"
-source = "git+https://github.com/diegopn/potoo-portugol-visualg-interpreter.git?rev=515d415298a4ce336338584177b7905d263dfe76#515d415298a4ce336338584177b7905d263dfe76"
+version = "0.2.0"
+source = "git+https://github.com/diegopn/potoo-portugol-visualg-interpreter.git?rev=38a72d595862b794dece6d425fc6d090138febd0#38a72d595862b794dece6d425fc6d090138febd0"
 
 [[package]]
 name = "proc-macro-crate"
