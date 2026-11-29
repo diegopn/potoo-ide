@@ -3,6 +3,8 @@
 set -eu
 
 export PATH="/usr/lib/sdk/rust-stable/bin:$PATH"
+# The SDK already sandboxes the tests; avoid a nested image-loader sandbox.
+export GLYCIN_DISABLE_SANDBOX=i-know-the-risks
 cd "$GITHUB_WORKSPACE"
 
 dbus-run-session -- sh -ec '

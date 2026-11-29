@@ -39,7 +39,6 @@ jobs:
               --filesystem="$GITHUB_WORKSPACE" \
               --filesystem="$XAUTHORITY:ro" \
               --share=network --share=ipc --socket=x11 \
-              --talk-name=org.freedesktop.Flatpak \
               --env=GITHUB_WORKSPACE="$GITHUB_WORKSPACE" \
               --env=DISPLAY="$DISPLAY" \
               --env=XAUTHORITY="$XAUTHORITY" \
