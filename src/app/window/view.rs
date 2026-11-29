@@ -388,8 +388,8 @@ pub(super) fn build_window_content(
         displayed_indent_width: preferences.indent_width,
         displayed_preferred_ui_language: preferences.ui_language,
         displayed_settings_visible: false,
-        displayed_output_text: tr(ui_language, "A saída aparecerá aqui após a execução.")
-            .to_string(),
+        displayed_output_text_len: tr(ui_language, "A saída aparecerá aqui após a execução.").len(),
+        displayed_output_revision: 0,
         displayed_diagnostics: Vec::new(),
         displayed_execution_diagnostics_document_id: None,
         displayed_navigation_serial: 0,

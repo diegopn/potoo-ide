@@ -141,6 +141,7 @@ impl MainWindow {
         };
 
         self.output_text.clear();
+        self.output_revision = self.output_revision.wrapping_add(1);
         self.problem_text.clear();
         self.input_requested = false;
         self.input_prompt = None;

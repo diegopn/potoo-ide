@@ -6,6 +6,7 @@ mod execution_events;
 mod learning;
 mod localization;
 mod messages;
+mod output_buffer;
 mod persistence;
 mod project;
 mod settings;
@@ -104,6 +105,7 @@ pub(crate) struct MainWindow {
     recovery_generation: u64,
     settings_visible: bool,
     output_text: String,
+    output_revision: u64,
     output_status: String,
     problem_text: String,
     debugger_error: bool,

@@ -1,11 +1,31 @@
+use super::super::super::output_buffer::appended_output_suffix;
 use super::panels::learning_concept_is_visible;
 use super::*;
 
 impl MainWindow {
     pub(super) fn sync_output_status_view(&self, widgets: &mut MainUi) {
         let ui = widgets;
-        if ui.displayed_output_text != self.output_text {
-            ui.workspace_ui().output_buffer.set_text(&self.output_text);
+        let output_buffer = &ui.workspace_ui().output_buffer;
+        let output_changed = if ui.displayed_output_revision != self.output_revision {
+            output_buffer.set_text(&self.output_text);
+            ui.displayed_output_revision = self.output_revision;
+            true
+        } else if let Some(suffix) =
+            appended_output_suffix(&self.output_text, ui.displayed_output_text_len)
+        {
+            if suffix.is_empty() {
+                false
+            } else {
+                let mut end = output_buffer.end_iter();
+                output_buffer.insert(&mut end, suffix);
+                true
+            }
+        } else {
+            output_buffer.set_text(&self.output_text);
+            true
+        };
+        if output_changed {
+            ui.displayed_output_text_len = self.output_text.len();
             if self.output_text == self.text("A saída aparecerá aqui após a execução.") {
                 ui.workspace_ui()
                     .output_view
@@ -15,7 +35,6 @@ impl MainWindow {
                     .output_view
                     .remove_css_class("potoo-output-placeholder-text");
             }
-            ui.displayed_output_text.clone_from(&self.output_text);
         }
         if ui.displayed_output_status != self.output_status {
             ui.workspace_ui()

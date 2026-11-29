@@ -138,6 +138,7 @@ pub(super) fn init(
             "A saída aparecerá aqui após a execução.",
         )
         .to_string(),
+        output_revision: 0,
         output_status: if recovered_changes {
             tr(
                 preferences.ui_language,
