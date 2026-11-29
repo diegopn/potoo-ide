@@ -34,16 +34,18 @@ jobs:
         env:
           GITHUB_WORKSPACE: ${{ github.workspace }}
         run: |
-          xvfb-run --auto-servernum flatpak run --user --devel \
-            --filesystem="$GITHUB_WORKSPACE" \
-            --filesystem="$XAUTHORITY:ro" \
-            --share=network --share=ipc --socket=x11 \
-            --env=DISPLAY="$DISPLAY" \
-            --env=XAUTHORITY="$XAUTHORITY" \
-            --env=GDK_BACKEND=x11 \
-            --command=sh org.gnome.Sdk//51 \
-            -ec '
-              export PATH=/usr/lib/sdk/rust-stable/bin:$PATH
-              cd "$1"
-              dbus-run-session -- cargo test --locked -- --include-ignored --test-threads=1
-            ' sh "$GITHUB_WORKSPACE"
+          xvfb-run --auto-servernum sh -ec '
+            flatpak run --user --devel \
+              --filesystem="$GITHUB_WORKSPACE" \
+              --filesystem="$XAUTHORITY:ro" \
+              --share=network --share=ipc --socket=x11 \
+              --env=GITHUB_WORKSPACE="$GITHUB_WORKSPACE" \
+              --env=DISPLAY="$DISPLAY" \
+              --env=XAUTHORITY="$XAUTHORITY" \
+              --env=GDK_BACKEND=x11 \
+              --command=sh org.gnome.Sdk//51 \
+              -ec "export PATH=/usr/lib/sdk/rust-stable/bin:\$PATH
+                cd \"\$GITHUB_WORKSPACE\"
+                dbus-run-session -- cargo test --locked -- --include-ignored --test-threads=1
+              "
+          '
