@@ -8,7 +8,10 @@ pub(crate) use diagnostics::{apply_diagnostics, install_diagnostic_markers, show
 pub(crate) use learning::localize_learning_problem;
 pub(crate) use learning::{build_learning_panel, show_learning_problems};
 pub(crate) use output::build_output_panel;
-pub(crate) use syntax::{highlight_buffer, make_syntax_tags, set_syntax_palette};
+pub(crate) use syntax::{
+    CursorHighlights, SyntaxRevisionKey, highlight_buffer, make_syntax_tags, set_syntax_palette,
+    should_rehighlight, update_cursor_highlights,
+};
 
 use self::learning::{build_debugger_learning, connect_debugger_start};
 use self::syntax::apply_tag_range;
@@ -343,7 +346,7 @@ mod debugger_ui_tests {
 
 #[cfg(test)]
 mod gportugol_syntax_tests {
-    use super::{highlight_buffer, make_syntax_tags};
+    use super::{CursorHighlights, highlight_buffer, make_syntax_tags, update_cursor_highlights};
     use crate::languages::model::Language;
     use gtk::prelude::*;
 
@@ -377,6 +380,67 @@ mod gportugol_syntax_tests {
         assert!(has_tag_at(&buffer, &comments, source, "/*"));
         assert!(has_tag_at(&buffer, &comments, source, "//"));
         assert!(!has_tag_at(&buffer, &tags.keyword, source, "fim"));
+    }
+
+    #[test]
+    #[ignore = "requires a GTK display; run with xvfb-run"]
+    fn cursor_only_updates_preserve_syntax_and_move_editor_marks() {
+        gtk::init().expect("GTK should initialize under Xvfb");
+        let source = "algoritmo exemplo\nse (valor) então\n    imprima(valor)\nfim\n";
+        let buffer = gtk::TextBuffer::new(None);
+        buffer.set_text(source);
+        let tags = make_syntax_tags(&buffer);
+        let delimiters = highlight_buffer(&buffer, Language::GPortugol, &tags);
+        let opening = source.find("(valor)").expect("opening delimiter") as i32;
+        let closing = opening + "(valor)".find(')').expect("closing delimiter") as i32;
+
+        buffer.place_cursor(&buffer.iter_at_offset(opening));
+        let cursor_highlights =
+            update_cursor_highlights(&buffer, &tags, &delimiters, CursorHighlights::default());
+
+        assert!(has_tag_at(&buffer, &tags.keyword, source, "imprima"));
+        assert!(
+            buffer
+                .iter_at_offset(opening)
+                .has_tag(&tags.matching_delimiter)
+        );
+        assert!(
+            buffer
+                .iter_at_offset(closing)
+                .has_tag(&tags.matching_delimiter)
+        );
+        assert!(has_tag_at(&buffer, &tags.current_line, source, "se"));
+
+        let next_opening_byte = source.rfind("(valor)").expect("next delimiter");
+        let next_opening = source[..next_opening_byte].chars().count() as i32;
+        let next_closing = next_opening + "(valor)".find(')').expect("next closing") as i32;
+        buffer.place_cursor(&buffer.iter_at_offset(next_opening));
+        let _cursor_highlights =
+            update_cursor_highlights(&buffer, &tags, &delimiters, cursor_highlights);
+
+        assert!(has_tag_at(&buffer, &tags.keyword, source, "imprima"));
+        assert!(
+            !buffer
+                .iter_at_offset(opening)
+                .has_tag(&tags.matching_delimiter)
+        );
+        assert!(
+            !buffer
+                .iter_at_offset(closing)
+                .has_tag(&tags.matching_delimiter)
+        );
+        assert!(
+            buffer
+                .iter_at_offset(next_opening)
+                .has_tag(&tags.matching_delimiter)
+        );
+        assert!(
+            buffer
+                .iter_at_offset(next_closing)
+                .has_tag(&tags.matching_delimiter)
+        );
+        assert!(!has_tag_at(&buffer, &tags.current_line, source, "se"));
+        assert!(has_tag_at(&buffer, &tags.current_line, source, "imprima"));
     }
 }
 

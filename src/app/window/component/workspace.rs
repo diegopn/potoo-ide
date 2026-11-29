@@ -8,6 +8,9 @@ pub(in crate::app::window) struct WorkspaceUi {
     pub(super) code_view: sourceview5::View,
     pub(super) completion_provider: content_panel::CompletionProvider,
     pub(super) syntax_tags: SyntaxTags,
+    pub(super) syntax_revision: content_panel::SyntaxRevisionKey,
+    pub(super) syntax_delimiters: Vec<(usize, usize)>,
+    pub(super) cursor_highlights: content_panel::CursorHighlights,
     pub(super) output_buffer: gtk::TextBuffer,
     pub(super) output_view: gtk::TextView,
     pub(super) problems_tab: gtk::Button,
@@ -89,7 +92,19 @@ pub(super) fn build_workspace_ui(
     ));
     let syntax_tags = content_panel::make_syntax_tags(&code_buffer);
     content_panel::set_syntax_palette(&syntax_tags, model.dark);
-    content_panel::highlight_buffer(&code_buffer, initial_language, &syntax_tags);
+    let syntax_delimiters =
+        content_panel::highlight_buffer(&code_buffer, initial_language, &syntax_tags);
+    let cursor_highlights = content_panel::update_cursor_highlights(
+        &code_buffer,
+        &syntax_tags,
+        &syntax_delimiters,
+        content_panel::CursorHighlights::default(),
+    );
+    let syntax_revision = content_panel::SyntaxRevisionKey::new(
+        active_document.map(|document| document.id),
+        active_document.map(|document| document.revision),
+        initial_language,
+    );
 
     let code_view = sourceview5::View::with_buffer(&source_buffer);
     apply_editor_preferences(
@@ -340,6 +355,9 @@ pub(super) fn build_workspace_ui(
         code_view,
         completion_provider,
         syntax_tags,
+        syntax_revision,
+        syntax_delimiters,
+        cursor_highlights,
         output_buffer,
         output_view,
         problems_tab,

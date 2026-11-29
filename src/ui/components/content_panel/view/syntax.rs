@@ -1,5 +1,35 @@
 use super::*;
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct SyntaxRevisionKey {
+    document_id: Option<u64>,
+    revision: Option<u64>,
+    language: Language,
+}
+
+impl SyntaxRevisionKey {
+    pub(crate) fn new(document_id: Option<u64>, revision: Option<u64>, language: Language) -> Self {
+        Self {
+            document_id,
+            revision,
+            language,
+        }
+    }
+}
+
+pub(crate) fn should_rehighlight(
+    displayed: Option<SyntaxRevisionKey>,
+    current: SyntaxRevisionKey,
+) -> bool {
+    displayed != Some(current)
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) struct CursorHighlights {
+    current_line: Option<(usize, usize)>,
+    matching_delimiters: Option<(usize, usize)>,
+}
+
 pub(crate) fn make_syntax_tags(buffer: &gtk::TextBuffer) -> SyntaxTags {
     let table = buffer.tag_table();
     let keyword = gtk::TextTag::builder().name("keyword").weight(700).build();
@@ -96,7 +126,11 @@ pub(crate) fn set_syntax_palette(tags: &SyntaxTags, dark: bool) {
         .set_property("underline-rgba", warning_underline);
 }
 
-pub(crate) fn highlight_buffer(buffer: &gtk::TextBuffer, language: Language, tags: &SyntaxTags) {
+pub(crate) fn highlight_buffer(
+    buffer: &gtk::TextBuffer,
+    language: Language,
+    tags: &SyntaxTags,
+) -> Vec<(usize, usize)> {
     let start = buffer.start_iter();
     let end = buffer.end_iter();
     for tag in [
@@ -205,25 +239,51 @@ pub(crate) fn highlight_buffer(buffer: &gtk::TextBuffer, language: Language, tag
         index += 1;
     }
 
+    matching_delimiters(&chars, language)
+}
+
+pub(crate) fn update_cursor_highlights(
+    buffer: &gtk::TextBuffer,
+    tags: &SyntaxTags,
+    delimiters: &[(usize, usize)],
+    displayed: CursorHighlights,
+) -> CursorHighlights {
     let cursor = buffer.iter_at_offset(buffer.cursor_position());
-    if let Some(mut line) = buffer.iter_at_line(cursor.line()) {
+    let current_line = buffer.iter_at_line(cursor.line()).map(|mut line| {
         let first = line.offset() as usize;
         line.forward_to_line_end();
-        apply_tag_range(buffer, &tags.current_line, first, line.offset() as usize);
+        (first, line.offset() as usize)
+    });
+    if displayed.current_line != current_line {
+        if let Some((first, last)) = displayed.current_line {
+            remove_tag_range(buffer, &tags.current_line, first, last);
+        }
+        if let Some((first, last)) = current_line {
+            apply_tag_range(buffer, &tags.current_line, first, last);
+        }
     }
 
-    if let Some((first, second)) = matching_delimiter_at_cursor(&chars, language, cursor.offset()) {
-        apply_tag_range(buffer, &tags.matching_delimiter, first, first + 1);
-        apply_tag_range(buffer, &tags.matching_delimiter, second, second + 1);
+    let matching_delimiters = matching_delimiter_at_cursor(delimiters, cursor.offset())
+        .map(|(first, second)| (first.min(second), first.max(second)));
+    if displayed.matching_delimiters != matching_delimiters {
+        if let Some((first, second)) = displayed.matching_delimiters {
+            remove_tag_range(buffer, &tags.matching_delimiter, first, first + 1);
+            remove_tag_range(buffer, &tags.matching_delimiter, second, second + 1);
+        }
+        if let Some((first, second)) = matching_delimiters {
+            apply_tag_range(buffer, &tags.matching_delimiter, first, first + 1);
+            apply_tag_range(buffer, &tags.matching_delimiter, second, second + 1);
+        }
+    }
+
+    CursorHighlights {
+        current_line,
+        matching_delimiters,
     }
 }
 
-fn matching_delimiter_at_cursor(
-    chars: &[char],
-    language: Language,
-    cursor_offset: i32,
-) -> Option<(usize, usize)> {
-    let mut pairs = vec![None; chars.len()];
+fn matching_delimiters(chars: &[char], language: Language) -> Vec<(usize, usize)> {
+    let mut delimiters = Vec::new();
     let mut open = Vec::<(usize, char)>::new();
     let mut index = 0;
 
@@ -301,8 +361,8 @@ fn matching_delimiter_at_cursor(
                 .is_some_and(|(_, delimiter)| *delimiter == expected_open)
             {
                 if let Some((opening_index, _)) = open.pop() {
-                    pairs[opening_index] = Some(index);
-                    pairs[index] = Some(opening_index);
+                    delimiters.push((opening_index, index));
+                    delimiters.push((index, opening_index));
                 }
             }
         }
@@ -310,13 +370,40 @@ fn matching_delimiter_at_cursor(
         index += 1;
     }
 
-    let cursor = usize::try_from(cursor_offset).unwrap_or(0).min(chars.len());
-    let current = (cursor < chars.len()).then_some(cursor);
-    let previous = cursor.checked_sub(1).filter(|offset| *offset < chars.len());
-    let delimiter = current
-        .filter(|offset| pairs[*offset].is_some())
-        .or_else(|| previous.filter(|offset| pairs[*offset].is_some()))?;
-    Some((delimiter, pairs[delimiter]?))
+    delimiters.sort_unstable_by_key(|(offset, _)| *offset);
+    delimiters
+}
+
+fn matching_delimiter_at_cursor(
+    delimiters: &[(usize, usize)],
+    cursor_offset: i32,
+) -> Option<(usize, usize)> {
+    let cursor = usize::try_from(cursor_offset).unwrap_or(0);
+    let current = Some(cursor);
+    let previous = cursor.checked_sub(1);
+    current
+        .and_then(|offset| delimiter_partner(delimiters, offset).map(|partner| (offset, partner)))
+        .or_else(|| {
+            previous.and_then(|offset| {
+                delimiter_partner(delimiters, offset).map(|partner| (offset, partner))
+            })
+        })
+}
+
+fn delimiter_partner(delimiters: &[(usize, usize)], offset: usize) -> Option<usize> {
+    delimiters
+        .binary_search_by_key(&offset, |(delimiter, _)| *delimiter)
+        .ok()
+        .map(|index| delimiters[index].1)
+}
+
+fn remove_tag_range(buffer: &gtk::TextBuffer, tag: &gtk::TextTag, first: usize, last: usize) {
+    if first >= last {
+        return;
+    }
+    let start = buffer.iter_at_offset(first as i32);
+    let end = buffer.iter_at_offset(last as i32);
+    buffer.remove_tag(tag, &start, &end);
 }
 
 fn matching_open(closing: char) -> Option<char> {
@@ -340,4 +427,62 @@ pub(super) fn apply_tag_range(
     let start = buffer.iter_at_offset(first as i32);
     let end = buffer.iter_at_offset(last as i32);
     buffer.apply_tag(tag, &start, &end);
+}
+
+#[cfg(test)]
+mod syntax_cache_tests {
+    use super::{
+        SyntaxRevisionKey, matching_delimiter_at_cursor, matching_delimiters, should_rehighlight,
+    };
+    use crate::languages::model::Language;
+
+    #[test]
+    fn delimiter_cache_ignores_strings_and_comments_and_uses_character_offsets() {
+        let source = "βf(\"(]\") // [\n{ }";
+        let chars: Vec<char> = source.chars().collect();
+
+        let delimiters = matching_delimiters(&chars, Language::GPortugol);
+
+        assert_eq!(delimiters, vec![(2, 7), (7, 2), (14, 16), (16, 14)]);
+        assert_eq!(matching_delimiter_at_cursor(&delimiters, 3), Some((2, 7)));
+        assert_eq!(matching_delimiter_at_cursor(&delimiters, 7), Some((7, 2)));
+        assert_eq!(
+            matching_delimiter_at_cursor(&delimiters, chars.len() as i32),
+            Some((16, 14))
+        );
+    }
+
+    #[test]
+    fn delimiter_cache_keeps_each_dialects_comment_rules() {
+        let fixtures = [
+            (Language::Calango, "f(']')", vec![(1, 5), (5, 1)]),
+            (Language::Potigol, "f(1) # ]", vec![(1, 3), (3, 1)]),
+            (Language::Visualg, "f(1) { ] }", vec![(1, 3), (3, 1)]),
+            (Language::Portugol, "f(1) /* ] */", vec![(1, 3), (3, 1)]),
+        ];
+
+        for (language, source, expected) in fixtures {
+            let chars: Vec<char> = source.chars().collect();
+            assert_eq!(matching_delimiters(&chars, language), expected);
+        }
+    }
+
+    #[test]
+    fn syntax_cache_invalidates_when_document_source_or_language_changes() {
+        let initial = SyntaxRevisionKey::new(Some(10), Some(4), Language::GPortugol);
+
+        assert!(!should_rehighlight(Some(initial), initial));
+        assert!(should_rehighlight(
+            Some(initial),
+            SyntaxRevisionKey::new(Some(10), Some(5), Language::GPortugol),
+        ));
+        assert!(should_rehighlight(
+            Some(initial),
+            SyntaxRevisionKey::new(Some(11), Some(4), Language::GPortugol),
+        ));
+        assert!(should_rehighlight(
+            Some(initial),
+            SyntaxRevisionKey::new(Some(10), Some(4), Language::Visualg),
+        ));
+    }
 }

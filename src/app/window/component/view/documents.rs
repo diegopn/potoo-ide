@@ -207,11 +207,33 @@ impl MainWindow {
             ui.displayed_navigation_serial = target.serial;
         }
 
-        content_panel::highlight_buffer(
-            &ui.workspace_ui().code_buffer,
-            active_language.unwrap_or(self.new_file_language),
-            &ui.workspace_ui().syntax_tags,
+        let syntax_language = active_language.unwrap_or(self.new_file_language);
+        let syntax_revision = content_panel::SyntaxRevisionKey::new(
+            active_document.map(|document| document.id),
+            active_document.map(|document| document.revision),
+            syntax_language,
         );
+        {
+            let workspace = ui
+                .workspace
+                .as_mut()
+                .expect("workspace widgets must exist before editor mark synchronization");
+            if content_panel::should_rehighlight(Some(workspace.syntax_revision), syntax_revision) {
+                workspace.syntax_delimiters = content_panel::highlight_buffer(
+                    &workspace.code_buffer,
+                    syntax_language,
+                    &workspace.syntax_tags,
+                );
+                workspace.syntax_revision = syntax_revision;
+                workspace.cursor_highlights = content_panel::CursorHighlights::default();
+            }
+            workspace.cursor_highlights = content_panel::update_cursor_highlights(
+                &workspace.code_buffer,
+                &workspace.syntax_tags,
+                &workspace.syntax_delimiters,
+                workspace.cursor_highlights,
+            );
+        }
         if active_document_changed || diagnostics_changed {
             let active_diagnostics = editor_diagnostics
                 .iter()
