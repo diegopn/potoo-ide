@@ -689,8 +689,10 @@ pub(super) fn format_learning_symbol(
             text("dimensões")
         ),
     };
-    let type_explanation = match symbol.type_name.as_str() {
+    let normalized_type_name = symbol.type_name.to_lowercase();
+    let type_explanation = match normalized_type_name.as_str() {
         "cadeia" => format!(" ({})", text("tipo usado para guardar texto")),
+        "texto" => format!(" ({})", text("tipo usado para guardar texto")),
         "literal" => format!(" ({})", text("tipo usado para guardar texto")),
         "inteiro" => format!(" ({})", text("número sem parte decimal")),
         "real" => format!(" ({})", text("número que pode ter parte decimal")),
