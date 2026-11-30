@@ -1,5 +1,5 @@
 #ifndef AppVersion
-#define AppVersion "0.3.0"
+#define AppVersion "0.3.1"
 #endif
 #ifndef AppArchitecture
 #define AppArchitecture "x64"
@@ -12,6 +12,10 @@
 #endif
 
 [Setup]
+#ifdef AppSignTool
+SignTool={#AppSignTool}
+SignedUninstaller=yes
+#endif
 AppId={{F4F132D2-9B37-4C03-95D5-362E83531990}}
 AppName=Potoo IDE
 AppVersion={#AppVersion}
