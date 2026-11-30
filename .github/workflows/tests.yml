@@ -18,6 +18,9 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
+      - name: Check macOS runtime dependency resolution
+        run: bash packaging/macos/tests/test-runtime-closure.sh
+
       - name: Install test environment tools
         run: |
           sudo apt-get update

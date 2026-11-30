@@ -174,8 +174,7 @@ jobs:
           retention-days: 14
 
   macos-installer:
-    # Re-enable by setting BUILD_MACOS_INSTALLER=true after the Apple packaging issue is resolved.
-    if: vars.BUILD_MACOS_INSTALLER == 'true' && (github.event_name != 'pull_request' || github.event.pull_request.merged == true)
+    if: github.event_name != 'pull_request' || github.event.pull_request.merged == true
     name: macOS Intel installer
     runs-on: macos-15-intel
     steps:
@@ -207,7 +206,12 @@ jobs:
           otool -l "$executable" | grep -Fq 'path @executable_path/../Frameworks '
           while IFS= read -r -d '' binary; do
             file "$binary" | grep -q 'Mach-O' || continue
+            own_install_name=""
+            if [[ "$binary" == *.dylib ]]; then
+              own_install_name="@rpath/$(basename "$binary")"
+            fi
             while IFS= read -r dependency; do
+              [[ -n "$own_install_name" && "$dependency" == "$own_install_name" ]] && continue
               case "$dependency" in
                 /System/Library/*|/usr/lib/*|/Library/Apple/System/*) ;;
                 @rpath/*)
@@ -277,7 +281,12 @@ jobs:
               echo "Bundled macOS binary is not arm64: $binary" >&2
               exit 1
             }
+            own_install_name=""
+            if [[ "$binary" == *.dylib ]]; then
+              own_install_name="@rpath/$(basename "$binary")"
+            fi
             while IFS= read -r dependency; do
+              [[ -n "$own_install_name" && "$dependency" == "$own_install_name" ]] && continue
               case "$dependency" in
                 /System/Library/*|/usr/lib/*|/Library/Apple/System/*) ;;
                 @rpath/*)
@@ -309,7 +318,7 @@ jobs:
           retention-days: 14
 
   assemble:
-    if: always() && needs.linux-flatpak.result == 'success' && needs.windows-installer.result == 'success' && needs.macos-arm64-installer.result == 'success'
+    if: always() && needs.linux-flatpak.result == 'success' && needs.windows-installer.result == 'success' && needs.macos-installer.result == 'success' && needs.macos-arm64-installer.result == 'success'
     name: Assemble release archive
     needs:
       - linux-flatpak
