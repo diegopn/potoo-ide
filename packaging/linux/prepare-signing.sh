@@ -8,7 +8,6 @@ gnupg_home="${RUNNER_TEMP:-${TMPDIR:-/tmp}}/potoo-flatpak-gnupg"
 private_key_path="${RUNNER_TEMP:-${TMPDIR:-/tmp}}/potoo-flatpak-signing-key.asc"
 public_key_path="${RUNNER_TEMP:-${TMPDIR:-/tmp}}/potoo-flatpak-signing-public-key.asc"
 key_base64="${LINUX_FLATPAK_GPG_PRIVATE_KEY_BASE64:-}"
-signing_required="${POTOO_SIGNING_REQUIRED:-false}"
 
 cleanup_on_exit() {
     local status=$?
@@ -21,10 +20,6 @@ cleanup_on_exit() {
 trap cleanup_on_exit EXIT
 
 if [[ -z "$key_base64" ]]; then
-    if [[ "$signing_required" == "true" ]]; then
-        echo "Signed release artifacts were requested, but LINUX_FLATPAK_GPG_PRIVATE_KEY_BASE64 is not configured." >&2
-        exit 1
-    fi
     printf 'signed=false\nfingerprint=\n' >> "$output_file"
     echo "Linux Flatpak signing key is not configured; building unsigned bundles."
     exit 0

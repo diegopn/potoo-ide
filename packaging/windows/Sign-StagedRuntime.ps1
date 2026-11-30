@@ -13,9 +13,6 @@ function Write-GitHubOutput([string]$Name, [string]$Value) {
 $certificateBase64 = $env:WINDOWS_CODESIGN_PFX_BASE64
 $certificatePassword = $env:WINDOWS_CODESIGN_PFX_PASSWORD
 if (-not $certificateBase64 -and -not $certificatePassword) {
-    if ($env:POTOO_SIGNING_REQUIRED -eq "true") {
-        throw "Signed artifacts were requested, but Windows signing secrets are not configured."
-    }
     Write-GitHubOutput "signed" "false"
     Write-GitHubOutput "thumbprint" ""
     Write-Host "Windows signing credentials are not configured; building unsigned installers."

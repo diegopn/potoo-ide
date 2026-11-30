@@ -1,8 +1,8 @@
 # Release signing setup
 
-Public releases require signatures for every installer. If any required credential is missing or invalid, the build fails before the release is assembled or published. Do not commit certificates, private keys, passwords, or decoded signing files.
+All installers can be built and published without signing credentials. When credentials are configured, the workflow signs each platform's artifacts automatically; otherwise, packages are published unsigned and the release notes describe their signature status. Partial or invalid credentials fail that platform's job. Do not commit certificates, private keys, passwords, or decoded signing files.
 
-Add credentials under **Settings → Secrets and variables → Actions**.
+To enable signing, add credentials under **Settings → Secrets and variables → Actions**.
 
 ## Linux x86_64 and ARM64
 
@@ -12,13 +12,13 @@ Create a dedicated CI GPG signing key with signing capability, without a passphr
 | --- | --- |
 | `LINUX_FLATPAK_GPG_PRIVATE_KEY_BASE64` | Base64-encoded ASCII-armored GPG secret key with signing capability |
 
-The workflow signs each Flatpak commit and includes the public key in both bundles. It also signs `SHA256SUMS` with the same key and includes the detached signature and public key in the release assets and installer archive. The release notes display the key fingerprint.
+When configured, the workflow signs each Flatpak commit and includes the public key in both bundles. It also signs `SHA256SUMS` with the same key and includes the detached signature and public key in the release assets and installer archive. The release notes display the key fingerprint. Without this key, Flatpaks and checksums are still published without GPG signatures.
 
-To verify downloads, import `Potoo-IDE-release-signing-key.asc`, compare its fingerprint with the one in the release notes, verify `SHA256SUMS.asc`, then run `sha256sum -c SHA256SUMS`.
+For signed Linux releases, import `Potoo-IDE-release-signing-key.asc`, compare its fingerprint with the one in the release notes, verify `SHA256SUMS.asc`, then run `sha256sum -c SHA256SUMS`. For unsigned releases, run `sha256sum -c SHA256SUMS` to check download hashes; the release notes identify the signature status.
 
 ## Windows x64 and ARM64
 
-Configure a publicly trusted Authenticode certificate with an exportable private key as a password-protected `.pfx` file, then add these secrets:
+To sign Windows installers, configure a publicly trusted Authenticode certificate with an exportable private key as a password-protected `.pfx` file, then add these secrets. Without them, the workflow creates unsigned installers:
 
 | Secret | Value |
 | --- | --- |
@@ -31,7 +31,7 @@ Optionally set the repository variable `WINDOWS_CODESIGN_TIMESTAMP_URL` to use a
 
 ## macOS Apple Silicon
 
-Create an Apple Developer ID Application certificate and an App Store Connect API key for notarization. Export the Developer ID certificate and its private key as a password-protected `.p12` file.
+To sign and notarize the macOS installer, create an Apple Developer ID Application certificate and an App Store Connect API key for notarization. Export the Developer ID certificate and its private key as a password-protected `.p12` file. Without these credentials, the workflow creates an unsigned DMG:
 
 Configure these repository secrets:
 
@@ -48,6 +48,6 @@ The workflow imports the certificate into a temporary keychain, signs the app's 
 
 ## Validation and release behavior
 
-To validate all signatures before a release, run **Build installers** manually on the `develop` branch and enable `sign_artifacts`. The option requires all Linux, Windows, and Apple signing credentials; an unsigned build cannot pass that check. The workflow uploads artifacts for review and does not publish a GitHub release for this manual run.
+Run **Build installers** manually on the `develop` branch to build and upload installers without publishing a GitHub release. Signing is attempted with any configured credentials; without Windows or Apple credentials, their installers are built unsigned. The Linux bundle is signed when the GPG key is configured.
 
-Public release builds run after a merged pull request whose title starts with `Release v`, or a push of a `v*` tag. All signatures and macOS notarization are mandatory for these events. Unsigned manual builds are available only with `sign_artifacts` disabled; they are not release candidates.
+Public release builds run after a merged pull request whose title starts with `Release v`, or a push of a `v*` tag. No platform signing credentials are required to publish. Linux GPG signing, Windows Authenticode signing, and Apple Developer ID signing and notarization are applied automatically when their credentials are configured; otherwise, the corresponding packages and checksums are published unsigned. The release notes identify the signature status for each platform.

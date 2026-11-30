@@ -10,9 +10,14 @@ package_root="$repo_root/target/packages/linux-${arch}"
 build_root="$package_root/build"
 repo="$package_root/repo"
 bundle="$package_root/Potoo-IDE-${version}-linux-${arch}.flatpak"
+builder_options=()
 bundle_options=()
 
 if [[ "${POTOO_FLATPAK_GPG_SIGNED:-false}" == "true" ]]; then
+    builder_options+=(
+        "--gpg-sign=${POTOO_FLATPAK_GPG_FINGERPRINT:?Linux Flatpak signing fingerprint is missing.}"
+        "--gpg-homedir=${POTOO_FLATPAK_GPG_HOME:?Linux Flatpak GPG home is missing.}"
+    )
     bundle_options+=(
         "--gpg-sign=${POTOO_FLATPAK_GPG_FINGERPRINT:?Linux Flatpak signing fingerprint is missing.}"
         "--gpg-homedir=${POTOO_FLATPAK_GPG_HOME:?Linux Flatpak GPG home is missing.}"
@@ -21,6 +26,7 @@ if [[ "${POTOO_FLATPAK_GPG_SIGNED:-false}" == "true" ]]; then
 fi
 
 flatpak-builder \
+    "${builder_options[@]}" \
     --user \
     --force-clean \
     --disable-rofiles-fuse \
