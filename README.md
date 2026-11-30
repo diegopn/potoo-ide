@@ -45,15 +45,17 @@ Pseudolanguages use educational notation to express algorithms. They run in Poto
 | --- | --- |
 | [Calango](https://github.com/diegopn/potoo-calango-interpreter) | `.clg` |
 
-Pseudolanguages and algorithm notations under evaluation:
+Pseudolanguages and algorithm notations under evaluation, with their planned Potoo IDE source extensions:
 
-- PSeInt (Spanish pseudolanguage)
-- SL (Spanish educational language for algorithmics)
-- AlgoBox (French algorithm-building environment)
-- LSE (historical French teaching language)
-- Glossa (Greek curriculum pseudolanguage)
-- AP CSP pseudocode (exam notation, not a standalone programming language)
-- Cambridge pseudocode (exam notation, not a standalone programming language)
+| Candidate | Planned source extension |
+| --- | --- |
+| [PSeInt (Spanish pseudolanguage)](https://github.com/diegopn/potoo-pseint-interpreter) | `.psc` |
+| [SL (Spanish educational language for algorithmics)](https://github.com/diegopn/potoo-sl-interpreter) | `.sl` |
+| [AlgoBox (French algorithm-building environment)](https://github.com/diegopn/potoo-algobox-interpreter) | `.algobox` |
+| [LSE (historical French teaching language)](https://github.com/diegopn/potoo-lse-interpreter) | `.lse` |
+| [Glossa (Greek curriculum pseudolanguage)](https://github.com/diegopn/potoo-glossa-interpreter) | `.glossa` |
+| [AP CSP pseudocode (exam notation, not a standalone programming language)](https://github.com/diegopn/potoo-ap-csp-pseudocode-interpreter) | `.apcsp` |
+| [Cambridge pseudocode (exam notation, not a standalone programming language)](https://github.com/diegopn/potoo-cambridge-pseudocode-interpreter) | `.cpseudo` |
 
 ### Programming languages
 
@@ -63,20 +65,22 @@ Potigol is an educational functional programming language with Portuguese syntax
 | --- | --- | --- |
 | [Potigol 1.0.0-RC2 core](https://github.com/diegopn/potoo-potigol-interpreter) | Functional | `.poti` |
 
-Programming languages and educational environments under evaluation:
+Programming languages and educational environments under evaluation, with their planned Potoo IDE source extensions:
 
-- Linotte (French educational programming language)
-- C0 (Simplified C)
-- Karel
-- Égua
-- Logic Basic
-- Kalimat (Arabic programming language)
-- Jeem (Arabic procedural programming language)
-- Kumir (Russian school algorithmic language and programming system)
-- Robot Karol (German educational programming environment)
-- Hedy (multilingual gradual programming language)
+| Candidate | Planned source extension |
+| --- | --- |
+| [Linotte (French educational programming language)](https://github.com/diegopn/potoo-linotte-interpreter) | `.liv` |
+| [C0 (Simplified C)](https://github.com/diegopn/potoo-c0-interpreter) | `.c0` |
+| [Karel](https://github.com/diegopn/potoo-karel-interpreter) | `.karel` |
+| [Égua](https://github.com/diegopn/potoo-egua-interpreter) | `.egua` |
+| [Logic Basic](https://github.com/diegopn/potoo-logic-basic-interpreter) | `.lbc` |
+| [Kalimat (Arabic programming language)](https://github.com/diegopn/potoo-kalimat-interpreter) | `.kalimat` |
+| [Jeem (Arabic procedural programming language)](https://github.com/diegopn/potoo-jeem-interpreter) | `.jeem` |
+| [Kumir (Russian school algorithmic language and programming system)](https://github.com/diegopn/potoo-kumir-interpreter) | `.kumir` |
+| [Robot Karol (German educational programming environment)](https://github.com/diegopn/potoo-robot-karol-interpreter) | `.robot-karol` |
+| [Hedy (multilingual gradual programming language)](https://github.com/diegopn/potoo-hedy-interpreter) | `.hedy` |
 
-These candidates are under evaluation and are not implementation commitments. AP CSP and Cambridge pseudocode are assessment notations rather than standalone programming languages. Robot Karol is a separate German learning environment from the Karel the Robot reference already listed above. The app interface is available in Portuguese, English, and Spanish.
+These extension choices record the current naming plan for possible integrations; the candidates remain under evaluation and are not implementation commitments. AP CSP and Cambridge pseudocode are assessment notations rather than standalone programming languages. Robot Karol is a separate German learning environment from the Karel the Robot reference already listed above. The app interface is available in Portuguese, English, and Spanish.
 
 ## Install
 
