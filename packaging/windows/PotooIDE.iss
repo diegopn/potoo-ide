@@ -1,6 +1,15 @@
 #ifndef AppVersion
 #define AppVersion "0.3.0"
 #endif
+#ifndef AppArchitecture
+#define AppArchitecture "x64"
+#endif
+#ifndef AppAllowedArchitecture
+#define AppAllowedArchitecture "x64compatible"
+#endif
+#ifndef AppInstallArchitecture
+#define AppInstallArchitecture "x64compatible"
+#endif
 
 [Setup]
 AppId={{F4F132D2-9B37-4C03-95D5-362E83531990}}
@@ -13,11 +22,11 @@ AppUpdatesURL=https://github.com/diegopn/potoo-ide/releases
 DefaultDirName={autopf}\Potoo IDE
 DefaultGroupName=Potoo IDE
 DisableProgramGroupPage=yes
-ArchitecturesAllowed=x64
-ArchitecturesInstallIn64BitMode=x64
+ArchitecturesAllowed={#AppAllowedArchitecture}
+ArchitecturesInstallIn64BitMode={#AppInstallArchitecture}
 PrivilegesRequired=lowest
 OutputDir=..\..\target\packages\windows
-OutputBaseFilename=Potoo-IDE-{#AppVersion}-windows-x64-setup
+OutputBaseFilename=Potoo-IDE-{#AppVersion}-windows-{#AppArchitecture}-setup
 SetupIconFile=..\..\data\icons\windows\io.github.diegopn.potooide.ico
 UninstallDisplayIcon={app}\potoo-ide.ico
 Compression=lzma2
