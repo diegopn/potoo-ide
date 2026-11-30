@@ -113,12 +113,15 @@ bundle_dependency_closure() {
         seen["$real_current"]=1
 
         chmod u+w "$current" 2>/dev/null || true
+        local own_install_name=""
         if [[ "$current" == *.dylib ]]; then
-            install_name_tool -id "@rpath/$(basename "$current")" "$current"
+            own_install_name="@rpath/$(basename "$current")"
+            install_name_tool -id "$own_install_name" "$current"
         fi
 
         while IFS= read -r dependency; do
             [[ -z "$dependency" ]] && continue
+            [[ -n "$own_install_name" && "$dependency" == "$own_install_name" ]] && continue
             is_system_dependency "$dependency" && continue
             [[ "$dependency" == @executable_path/../Frameworks/* ]] && continue
 

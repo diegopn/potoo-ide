@@ -90,7 +90,7 @@ These extension choices record the current naming plan for possible integrations
 | Linux ARM64 | Flatpak bundle. If needed, [set up Flatpak](https://flatpak.org/setup) first. |
 | Windows x64 | Setup installer with the GTK, GtkSourceView, and GStreamer runtime files. Windows may warn that the installer is unsigned. |
 | macOS Apple Silicon (ARM64) | DMG installer. The build is not signed or notarized. |
-| macOS Intel | Installer is not available yet. |
+| macOS Intel (x86_64) | DMG installer. The build is not signed or notarized. |
 
 Download the [latest release](https://github.com/diegopn/potoo-ide/releases/latest). To install the Linux bundle:
 
