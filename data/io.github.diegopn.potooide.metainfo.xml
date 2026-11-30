@@ -16,7 +16,7 @@
   <releases>
     <release version="0.3.0" date="2026-11-30" type="stable">
       <description>
-        <p>Atualiza os interpretadores, adiciona instaladores para Linux ARM64 e macOS Intel e Apple Silicon, melhora a inicialização, a edição e a saída da execução e corrige a inferência de tipos do Potigol.</p>
+        <p>Atualiza os interpretadores, adiciona instaladores para Linux ARM64 e macOS Apple Silicon, melhora a inicialização, a edição e a saída da execução e corrige a inferência de tipos do Potigol.</p>
       </description>
     </release>
     <release version="0.2.0" date="2026-11-11" type="stable">
