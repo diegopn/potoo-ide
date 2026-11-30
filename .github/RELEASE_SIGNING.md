@@ -1,6 +1,6 @@
 # Release signing setup
 
-Linux Flatpak bundles and release checksums are GPG-signed for public releases. Windows and macOS installers are still built when their signing credentials are absent; those installers are published unsigned, and the release notes state their signature status. When credentials are configured, the workflow signs the Windows installers and signs and notarizes the macOS installer. Partial or invalid credentials fail that platform's job. Do not commit certificates, private keys, passwords, or decoded signing files.
+All installers can be built and published without signing credentials. When credentials are configured, the workflow signs each platform's artifacts automatically; otherwise, packages are published unsigned and the release notes describe their signature status. Partial or invalid credentials fail that platform's job. Do not commit certificates, private keys, passwords, or decoded signing files.
 
 To enable signing, add credentials under **Settings → Secrets and variables → Actions**.
 
@@ -12,9 +12,9 @@ Create a dedicated CI GPG signing key with signing capability, without a passphr
 | --- | --- |
 | `LINUX_FLATPAK_GPG_PRIVATE_KEY_BASE64` | Base64-encoded ASCII-armored GPG secret key with signing capability |
 
-When configured, the workflow signs each Flatpak commit and includes the public key in both bundles. Public releases require this key. It also signs `SHA256SUMS` with the same key and includes the detached signature and public key in the release assets and installer archive. The release notes display the key fingerprint.
+When configured, the workflow signs each Flatpak commit and includes the public key in both bundles. It also signs `SHA256SUMS` with the same key and includes the detached signature and public key in the release assets and installer archive. The release notes display the key fingerprint. Without this key, Flatpaks and checksums are still published without GPG signatures.
 
-To verify downloads, import `Potoo-IDE-release-signing-key.asc`, compare its fingerprint with the one in the release notes, verify `SHA256SUMS.asc`, then run `sha256sum -c SHA256SUMS`.
+For signed Linux releases, import `Potoo-IDE-release-signing-key.asc`, compare its fingerprint with the one in the release notes, verify `SHA256SUMS.asc`, then run `sha256sum -c SHA256SUMS`. For unsigned releases, run `sha256sum -c SHA256SUMS` to check download hashes; the release notes identify the signature status.
 
 ## Windows x64 and ARM64
 
@@ -50,4 +50,4 @@ The workflow imports the certificate into a temporary keychain, signs the app's 
 
 Run **Build installers** manually on the `develop` branch to build and upload installers without publishing a GitHub release. Signing is attempted with any configured credentials; without Windows or Apple credentials, their installers are built unsigned. The Linux bundle is signed when the GPG key is configured.
 
-Public release builds run after a merged pull request whose title starts with `Release v`, or a push of a `v*` tag. Linux GPG signing remains required. Windows Authenticode signing and Apple Developer ID signing and notarization are applied automatically when their credentials are configured; otherwise, the release still publishes those installers unsigned. The release notes identify the signature status for each platform.
+Public release builds run after a merged pull request whose title starts with `Release v`, or a push of a `v*` tag. No platform signing credentials are required to publish. Linux GPG signing, Windows Authenticode signing, and Apple Developer ID signing and notarization are applied automatically when their credentials are configured; otherwise, the corresponding packages and checksums are published unsigned. The release notes identify the signature status for each platform.

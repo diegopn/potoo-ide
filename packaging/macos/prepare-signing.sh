@@ -39,10 +39,6 @@ for name in "${required_secrets[@]}"; do
 done
 
 if ((provided == 0)); then
-    if [[ "${POTOO_SIGNING_REQUIRED:-false}" == "true" ]]; then
-        echo "Signed artifacts were requested, but Apple signing secrets are not configured." >&2
-        exit 1
-    fi
     printf 'signed=false\nnotarized=false\n' >> "$output_file"
     echo "Apple signing credentials are not configured; building an unsigned DMG."
     exit 0
