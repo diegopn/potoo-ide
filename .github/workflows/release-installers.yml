@@ -173,72 +173,105 @@ jobs:
           if-no-files-found: error
           retention-days: 14
 
-  macos-installer:
+  windows-arm64-installer:
     if: github.event_name != 'pull_request' || github.event.pull_request.merged == true
-    name: macOS Intel installer
-    runs-on: macos-15-intel
+    name: Windows ARM64 installer
+    runs-on: windows-11-vs2026-arm
     steps:
       - uses: actions/checkout@v7
-      - uses: melusina-org/setup-macports@v1
+      - uses: msys2/setup-msys2@v2
+        id: msys2
         with:
-          parameters: .github/parameters/setup-macports.yaml
-      - name: Install GTK and media runtimes
-        run: sudo port install gtk4 gtksourceview5 adwaita-icon-theme gstreamer1 gstreamer1-gst-plugins-base gstreamer1-gst-plugins-good gstreamer1-gst-libav
+          msystem: CLANGARM64
+          update: true
+          install: >-
+            mingw-w64-clang-aarch64-adwaita-icon-theme
+            mingw-w64-clang-aarch64-binutils
+            mingw-w64-clang-aarch64-clang
+            mingw-w64-clang-aarch64-gdk-pixbuf2
+            mingw-w64-clang-aarch64-gst-libav
+            mingw-w64-clang-aarch64-gst-plugins-base
+            mingw-w64-clang-aarch64-gst-plugins-good
+            mingw-w64-clang-aarch64-gstreamer
+            mingw-w64-clang-aarch64-gtk4
+            mingw-w64-clang-aarch64-gtksourceview5
+            mingw-w64-clang-aarch64-lld
+            mingw-w64-clang-aarch64-pkgconf
+      - name: Verify GDK-Pixbuf loader helper
+        shell: msys2 {0}
+        run: |
+          set -euo pipefail
+          package=mingw-w64-clang-aarch64-gdk-pixbuf2
+          helper=/clangarm64/bin/gdk-pixbuf-query-loaders.exe
+          if [[ ! -f "$helper" ]]; then
+            pacman -S --noconfirm "$package" || {
+              pacman -Qkk "$package" || true
+              pacman -Ql "$package" | grep -E 'gdk-pixbuf-query-loaders|loaders.cache' || true
+              exit 1
+            }
+          fi
+          test -f "$helper" || {
+            echo "GDK-Pixbuf loader helper is missing: $helper" >&2
+            pacman -Qkk "$package" || true
+            pacman -Ql "$package" | grep -E 'gdk-pixbuf-query-loaders|loaders.cache' || true
+            exit 1
+          }
       - uses: dtolnay/rust-toolchain@stable
         with:
-          targets: x86_64-apple-darwin
-      - name: Check and build application bundle
+          targets: aarch64-pc-windows-gnullvm
+      - name: Check and build application
+        shell: msys2 {0}
         env:
-          MACOSX_DEPLOYMENT_TARGET: "13.0"
-          GTK_PREFIX: /opt/local
+          PKG_CONFIG_ALLOW_CROSS: "1"
         run: |
-          cargo check --locked --target x86_64-apple-darwin
-          packaging/macos/build-dmg.sh
-      - name: Validate Intel app bundle
+          export PATH="$(cygpath -u "$CARGO_HOME")/bin:$PATH"
+          cargo check --locked --target aarch64-pc-windows-gnullvm
+          cargo build --locked --release --target aarch64-pc-windows-gnullvm
+      - name: Stage GTK runtime
+        shell: pwsh
+        env:
+          MSYS2_LOCATION: ${{ steps.msys2.outputs.msys2-location }}
         run: |
-          app="target/packages/macos-x86_64/stage/Potoo IDE.app"
-          contents="$app/Contents"
-          frameworks="$contents/Frameworks"
-          resources="$contents/Resources"
-          executable="$contents/MacOS/PotooIDE"
-          plutil -lint "$app/Contents/Info.plist"
-          test "$(lipo -archs "$executable")" = "x86_64"
-          otool -l "$executable" | grep -Fq 'path @executable_path/../Frameworks '
-          while IFS= read -r -d '' binary; do
-            file "$binary" | grep -q 'Mach-O' || continue
-            own_install_name=""
-            if [[ "$binary" == *.dylib ]]; then
-              own_install_name="@rpath/$(basename "$binary")"
-            fi
-            while IFS= read -r dependency; do
-              [[ -n "$own_install_name" && "$dependency" == "$own_install_name" ]] && continue
-              case "$dependency" in
-                /System/Library/*|/usr/lib/*|/Library/Apple/System/*) ;;
-                @rpath/*)
-                  library="${dependency#@rpath/}"
-                  test -f "$frameworks/$library" || {
-                    echo "Bundled macOS dependency not found: $dependency (from $binary)" >&2
-                    exit 1
-                  }
-                  ;;
-                *)
-                  echo "Non-relocatable macOS dependency: $dependency (from $binary)" >&2
-                  exit 1
-                  ;;
-              esac
-            done < <(otool -L "$binary" | tail -n +2 | awk '{print $1}')
-          done < <(find "$contents" -type f -print0)
-          shopt -s nullglob
-          loaders=("$resources/lib/gdk-pixbuf-2.0/2.10.0/loaders/"*.so)
-          test "${#loaders[@]}" -gt 0
-          DYLD_LIBRARY_PATH="$frameworks${DYLD_LIBRARY_PATH:+:$DYLD_LIBRARY_PATH}" \
-            "$contents/MacOS/gdk-pixbuf-query-loaders" "${loaders[@]}" >/dev/null
-          hdiutil verify target/packages/macos-x86_64/Potoo-IDE-*-macos-x86_64.dmg
-          test -x "$app/Contents/MacOS/PotooIDE"
+          $prefix = Join-Path $env:MSYS2_LOCATION "clangarm64"
+          ./packaging/windows/stage-runtime.ps1 `
+            -Prefix $prefix `
+            -Target "target\aarch64-pc-windows-gnullvm\release\potoo-ide.exe"
+      - name: Validate staged runtime dependencies
+        shell: pwsh
+        env:
+          MSYS2_LOCATION: ${{ steps.msys2.outputs.msys2-location }}
+        run: |
+          $executable = (Resolve-Path "target/packages/windows/stage/bin/potoo-ide.exe").Path
+          $objdump = Join-Path $env:MSYS2_LOCATION "clangarm64\bin\objdump.exe"
+          $machine = & $objdump -f $executable | Out-String
+          if ($LASTEXITCODE -ne 0 -or $machine -notmatch "architecture:\s*aarch64") {
+            throw "The staged Windows executable is not an ARM64 binary: $machine"
+          }
+          $imports = & $objdump -p $executable |
+            Select-String -Pattern "DLL Name:\s*(.+)$" |
+            ForEach-Object { $_.Matches[0].Groups[1].Value.Trim() }
+          if ($LASTEXITCODE -ne 0) { throw "Could not inspect the Windows executable imports." }
+          $stagedDlls = Get-ChildItem "target/packages/windows/stage/bin" -Filter "*.dll" |
+            ForEach-Object { $_.Name.ToLowerInvariant() }
+          $missing = $imports | Where-Object {
+            $name = $_.ToLowerInvariant()
+            -not ($stagedDlls -contains $name) -and
+              -not (Test-Path (Join-Path $env:WINDIR "System32\$_")) -and
+              -not ($name.StartsWith("api-ms-win-") -or $name.StartsWith("ext-ms-win-"))
+          }
+          if ($missing) { throw "Missing Windows ARM64 runtime DLLs: $($missing -join ', ')" }
+      - name: Install Inno Setup
+        run: choco install innosetup --yes --no-progress
+      - name: Build Windows ARM64 installer
+        shell: pwsh
+        run: |
+          $version = (Select-String -Path Cargo.toml -Pattern '^version = "([^"]+)"').Matches[0].Groups[1].Value
+          & "C:\Program Files (x86)\Inno Setup 6\ISCC.exe" "/DAppVersion=$version" "/DAppArchitecture=arm64" "/DAppAllowedArchitecture=arm64" "/DAppInstallArchitecture=arm64" "packaging\windows\PotooIDE.iss"
+          if ($LASTEXITCODE -ne 0) { throw "Inno Setup failed for Windows ARM64." }
       - uses: actions/upload-artifact@v7
         with:
-          name: package-macos-x86_64
-          path: target/packages/macos-x86_64/Potoo-IDE-*-macos-x86_64.dmg
+          name: package-windows-arm64
+          path: target/packages/windows/Potoo-IDE-*-windows-arm64-setup.exe
           if-no-files-found: error
           retention-days: 14
 
@@ -318,12 +351,12 @@ jobs:
           retention-days: 14
 
   assemble:
-    if: always() && needs.linux-flatpak.result == 'success' && needs.windows-installer.result == 'success' && needs.macos-installer.result == 'success' && needs.macos-arm64-installer.result == 'success'
+    if: always() && needs.linux-flatpak.result == 'success' && needs.windows-installer.result == 'success' && needs.windows-arm64-installer.result == 'success' && needs.macos-arm64-installer.result == 'success'
     name: Assemble release archive
     needs:
       - linux-flatpak
       - windows-installer
-      - macos-installer
+      - windows-arm64-installer
       - macos-arm64-installer
     runs-on: ubuntu-24.04
     steps:
@@ -343,10 +376,7 @@ jobs:
           for package in package-files/Potoo-IDE-*; do
             case "$package" in
               *-windows-x64-setup.exe) platforms+=("Windows x64") ;;
-              *-macos-x86_64.dmg)
-                platforms+=("Intel macOS")
-                has_macos_package=true
-                ;;
+              *-windows-arm64-setup.exe) platforms+=("Windows ARM64") ;;
               *-macos-arm64.dmg)
                 platforms+=("Apple Silicon macOS")
                 has_macos_package=true
@@ -356,7 +386,7 @@ jobs:
             esac
           done
           if [[ "$has_macos_package" == true ]]; then
-            macos_note="The macOS installers are not signed or notarized."
+            macos_note="The macOS Apple Silicon installer is not signed or notarized."
           fi
           if ((${#platforms[@]} == 0)); then
             echo "No installer packages were downloaded." >&2
