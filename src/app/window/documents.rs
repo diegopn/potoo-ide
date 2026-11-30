@@ -1,6 +1,23 @@
 use super::*;
 use super::{persistence::*, project::*};
 
+#[derive(Debug, PartialEq, Eq)]
+struct ExecutionSnapshot {
+    document_id: u64,
+    path: Option<PathBuf>,
+    language: Language,
+    contents: String,
+}
+
+fn execution_snapshot(document: &SourceDocument) -> ExecutionSnapshot {
+    ExecutionSnapshot {
+        document_id: document.id,
+        path: document.path.clone(),
+        language: document.language,
+        contents: document.contents.clone(),
+    }
+}
+
 impl MainWindow {
     pub(super) fn active_document(&self) -> Option<&SourceDocument> {
         self.documents
@@ -118,12 +135,13 @@ impl MainWindow {
         if self.active_execution_id.is_some() {
             return;
         }
-        let Some(document) = self.active_document().cloned() else {
+        let Some(document) = self.active_document().map(execution_snapshot) else {
             self.output_status = self.text("Abra um programa antes de executar.").to_string();
             return;
         };
 
         self.output_text.clear();
+        self.output_revision = self.output_revision.wrapping_add(1);
         self.problem_text.clear();
         self.input_requested = false;
         self.input_prompt = None;
@@ -135,7 +153,7 @@ impl MainWindow {
         if let Some(current) = self
             .documents
             .iter_mut()
-            .find(|current| current.id == document.id)
+            .find(|current| current.id == document.document_id)
         {
             current.runtime_diagnostics.clear();
         }
@@ -153,8 +171,8 @@ impl MainWindow {
         let execution_id = self.next_execution_id;
         self.next_execution_id = self.next_execution_id.wrapping_add(1).max(1);
         self.active_execution_id = Some(execution_id);
-        self.execution_document_id = Some(document.id);
-        self.debugger_document_id = debugging.then_some(document.id);
+        self.execution_document_id = Some(document.document_id);
+        self.debugger_document_id = debugging.then_some(document.document_id);
         let execution_root = self.project_root.clone().or_else(|| {
             document
                 .path
@@ -167,7 +185,7 @@ impl MainWindow {
         let running = execution::start(
             document.contents,
             document.language,
-            document.path.clone(),
+            document.path,
             execution_root,
             debugging,
         );
@@ -960,5 +978,35 @@ impl MainWindow {
                     .to_string();
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::execution_snapshot;
+    use crate::app::window::SourceDocument;
+    use crate::languages::model::Language;
+
+    #[test]
+    fn execution_snapshot_carries_current_source_and_required_metadata() {
+        let path = std::path::PathBuf::from("programa.por");
+        let document = SourceDocument {
+            id: 42,
+            path: Some(path.clone()),
+            name: "programa.por".to_owned(),
+            language: Language::Portugol,
+            contents: "versão atual".to_owned(),
+            saved_contents: "versão salva".to_owned(),
+            revision: 3,
+            diagnostics: None,
+            runtime_diagnostics: Vec::new(),
+        };
+
+        let snapshot = execution_snapshot(&document);
+
+        assert_eq!(snapshot.document_id, 42);
+        assert_eq!(snapshot.path, Some(path));
+        assert_eq!(snapshot.language, Language::Portugol);
+        assert_eq!(snapshot.contents, "versão atual");
     }
 }

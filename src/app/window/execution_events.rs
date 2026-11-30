@@ -10,7 +10,10 @@ impl MainWindow {
         if execution_reply_is_current(execution_id, self.active_execution_id) {
             match event {
                 ExecutionEvent::Output(text) => self.output_text.push_str(&text),
-                ExecutionEvent::ClearOutput => self.output_text.clear(),
+                ExecutionEvent::ClearOutput => {
+                    self.output_text.clear();
+                    self.output_revision = self.output_revision.wrapping_add(1);
+                }
                 ExecutionEvent::InputRequested(prompt) => {
                     if let (Some(name), Some(data_type)) =
                         (&prompt.variable_name, &prompt.data_type)

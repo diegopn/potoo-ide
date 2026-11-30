@@ -6,6 +6,7 @@ mod execution_events;
 mod learning;
 mod localization;
 mod messages;
+mod output_buffer;
 mod persistence;
 mod project;
 mod settings;
@@ -104,6 +105,7 @@ pub(crate) struct MainWindow {
     recovery_generation: u64,
     settings_visible: bool,
     output_text: String,
+    output_revision: u64,
     output_status: String,
     problem_text: String,
     debugger_error: bool,
@@ -153,13 +155,168 @@ fn execution_reply_is_current(reply_execution_id: u64, active_execution_id: Opti
 #[cfg(test)]
 mod ui_language_tests {
     use super::{
-        UI_TRANSLATION_KEYS, UiLanguage, learning_copy, merge_editor_diagnostics, new_source_path,
-        normalized_project_item_name, project_scan_is_current, supported_save_path, tr,
-        translate_known_text,
+        UI_TRANSLATION_KEYS, UiLanguage, learning_copy as render_learning_copy,
+        merge_editor_diagnostics, new_source_path, normalized_project_item_name,
+        project_scan_is_current, supported_save_path, tr, translate_known_text,
     };
     use crate::features::learning::{LearningHint, LearningSymbol, LearningTopic, learning_hint};
     use crate::languages::model::Language;
     use std::path::{Path, PathBuf};
+
+    const COPY_UI_LANGUAGES: [UiLanguage; 3] = [
+        UiLanguage::Portuguese,
+        UiLanguage::English,
+        UiLanguage::Spanish,
+    ];
+
+    type LearningCopy = (String, String, String);
+
+    fn learning_copy(hint: &LearningHint, requested_language: UiLanguage) -> LearningCopy {
+        let copies =
+            COPY_UI_LANGUAGES.map(|language| (language, render_learning_copy(hint, language)));
+        let portuguese_copy = &copies[0].1;
+        for (language, copy) in &copies {
+            assert_learning_copy_is_complete(hint, *language, copy, portuguese_copy);
+        }
+        copies
+            .into_iter()
+            .find_map(|(language, copy)| (language == requested_language).then_some(copy))
+            .expect("requested interface language should be supported")
+    }
+
+    fn assert_learning_copy_is_complete(
+        hint: &LearningHint,
+        language: UiLanguage,
+        copy: &LearningCopy,
+        portuguese_copy: &LearningCopy,
+    ) {
+        let sections = [
+            ("explanation", copy.0.as_str(), portuguese_copy.0.as_str()),
+            ("concept", copy.1.as_str(), portuguese_copy.1.as_str()),
+            ("experiment", copy.2.as_str(), portuguese_copy.2.as_str()),
+        ];
+        for (section, text, portuguese_text) in sections {
+            for marker in [
+                "`?`",
+                "{name}",
+                "{type}",
+                "{return_type}",
+                "{call_name}",
+                "{expression}",
+            ] {
+                assert!(
+                    !text.contains(marker),
+                    "{language:?} {section} contains unresolved marker {marker:?}: {text}"
+                );
+            }
+            if language != UiLanguage::Portuguese {
+                for key in UI_TRANSLATION_KEYS
+                    .iter()
+                    .copied()
+                    .filter(|key| key.chars().count() >= 24)
+                {
+                    if portuguese_text.contains(key) {
+                        if intentionally_identical_translation(language, key) {
+                            assert!(text.contains(key), "{language:?} omitted {key:?}: {text}");
+                        } else {
+                            assert!(
+                                !text.contains(key),
+                                "{language:?} {section} contains untranslated copy {key:?}: {text}"
+                            );
+                        }
+                    }
+                }
+            }
+        }
+        assert!(
+            !copy.0.trim().is_empty(),
+            "{language:?} has no explanation for {:?}",
+            hint.topic
+        );
+
+        for symbol in hint.parameters.iter().chain(&hint.variables) {
+            assert!(!symbol.name.trim().is_empty(), "{language:?}: {symbol:?}");
+        }
+
+        if hint.topic == LearningTopic::Variable {
+            for symbol in &hint.variables {
+                assert_symbol_type_is_resolved(language, symbol);
+                let role_key = if symbol.is_constant {
+                    "é uma constante do tipo"
+                } else {
+                    "é uma variável do tipo"
+                };
+                let role = tr(language, role_key);
+                if language != UiLanguage::Portuguese {
+                    assert_ne!(role, role_key, "missing translation for {role_key:?}");
+                }
+                let expected = format!("`{}` {role} `{}`", symbol.name, symbol.type_name);
+                assert!(
+                    copy.0.contains(&expected),
+                    "{language:?} omitted variable facts {expected:?}: {}",
+                    copy.0
+                );
+                if let Some(type_description) = variable_type_description(&symbol.type_name) {
+                    let description = tr(language, type_description);
+                    if language != UiLanguage::Portuguese
+                        && !intentionally_identical_translation(language, type_description)
+                    {
+                        assert_ne!(
+                            description, type_description,
+                            "missing translation for {type_description:?}"
+                        );
+                    }
+                    assert!(
+                        copy.0.contains(description),
+                        "{language:?} omitted type description {description:?}: {}",
+                        copy.0
+                    );
+                }
+            }
+        }
+
+        if matches!(
+            hint.topic,
+            LearningTopic::Function | LearningTopic::Procedure
+        ) {
+            for parameter in &hint.parameters {
+                assert_symbol_type_is_resolved(language, parameter);
+                let expected = format!("`{}`: `{}`", parameter.name, parameter.type_name);
+                assert!(
+                    copy.0.contains(&expected),
+                    "{language:?} omitted parameter facts {expected:?}: {}",
+                    copy.0
+                );
+            }
+        }
+    }
+
+    fn assert_symbol_type_is_resolved(language: UiLanguage, symbol: &LearningSymbol) {
+        assert!(
+            !symbol.type_name.trim().is_empty(),
+            "{language:?}: {symbol:?}"
+        );
+        assert_ne!(symbol.type_name, "?", "{language:?}: {symbol:?}");
+        assert!(
+            !symbol.type_name.starts_with("'t"),
+            "{language:?} exposes an internal inferred type: {symbol:?}"
+        );
+    }
+
+    fn intentionally_identical_translation(language: UiLanguage, source: &str) -> bool {
+        language == UiLanguage::Spanish && source == "tipo usado para guardar texto"
+    }
+
+    fn variable_type_description(type_name: &str) -> Option<&'static str> {
+        match type_name.to_lowercase().as_str() {
+            "cadeia" | "texto" | "literal" => Some("tipo usado para guardar texto"),
+            "inteiro" => Some("número sem parte decimal"),
+            "real" => Some("número que pode ter parte decimal"),
+            "logico" | "lógico" => Some("valor verdadeiro ou falso"),
+            "caracter" | "caractere" => Some("um caractere"),
+            _ => None,
+        }
+    }
 
     #[test]
     fn detects_supported_system_locales() {
@@ -883,6 +1040,170 @@ fim";
             assert_eq!(hint.topic, expected, "{fixture}: {:?}", hint.problems);
             let (explanation, _, _) = learning_copy(&hint, UiLanguage::Portuguese);
             assert!(!explanation.is_empty(), "{fixture} produced no explanation");
+        }
+    }
+
+    #[test]
+    fn learning_copy_reports_variable_types_for_every_language_profile() {
+        let cases = [
+            (
+                "Portugol Studio 2.0",
+                "programa {\n funcao inicio() {\n  inteiro idade = 17\n }\n}",
+                3,
+                Language::Portugol,
+                "idade",
+                "inteiro",
+                false,
+            ),
+            (
+                "VisuAlg",
+                "algoritmo \"aula\"\nvar\nidade: inteiro\ninicio\nfimalgoritmo",
+                3,
+                Language::Visualg,
+                "idade",
+                "inteiro",
+                false,
+            ),
+            (
+                "Potigol Classic inferred constant",
+                "a = 17",
+                1,
+                Language::Potigol,
+                "a",
+                "Inteiro",
+                true,
+            ),
+            (
+                "Potigol Classic inferred text",
+                "nome = \"Potoo\"",
+                1,
+                Language::Potigol,
+                "nome",
+                "Texto",
+                true,
+            ),
+            (
+                "Potigol Jerimum inferred variable",
+                "use \"jerimum\"\nvar jogador_x := 144",
+                2,
+                Language::Potigol,
+                "jogador_x",
+                "Inteiro",
+                false,
+            ),
+            (
+                "G-Portugol",
+                "algoritmo aula;\nvariáveis\nidade: inteiro;\nfim-variáveis\ninício\nfim",
+                3,
+                Language::GPortugol,
+                "idade",
+                "inteiro",
+                false,
+            ),
+            (
+                "Calango",
+                "algoritmo aula;\nprincipal\ninteiro idade;\nfimPrincipal",
+                3,
+                Language::Calango,
+                "idade",
+                "inteiro",
+                false,
+            ),
+            (
+                "Mapler",
+                "variaveis\nidade: inteiro;\ninicio\nfim.",
+                2,
+                Language::Mapler,
+                "idade",
+                "inteiro",
+                false,
+            ),
+        ];
+
+        for (fixture, source, line, language, name, type_name, is_constant) in cases {
+            let hint = learning_hint(source, line, language);
+            assert_eq!(hint.topic, LearningTopic::Variable, "{fixture}");
+            assert_eq!(hint.variables.len(), 1, "{fixture}");
+            let role_key = if is_constant {
+                "é uma constante do tipo"
+            } else {
+                "é uma variável do tipo"
+            };
+            for ui_language in COPY_UI_LANGUAGES {
+                let (explanation, _, _) = learning_copy(&hint, ui_language);
+                let expected = format!("`{name}` {} `{type_name}`", tr(ui_language, role_key));
+                assert!(explanation.contains(&expected), "{fixture}: {explanation}");
+                assert!(!explanation.contains("`?`"), "{fixture}: {explanation}");
+            }
+        }
+
+        let inferred_text = learning_copy(
+            &learning_hint("nome = \"Potoo\"", 1, Language::Potigol),
+            UiLanguage::Portuguese,
+        )
+        .0;
+        assert!(inferred_text.contains("tipo usado para guardar texto"));
+    }
+
+    #[test]
+    fn learning_copy_formats_every_supported_type_spelling_in_each_ui_language() {
+        let cases = [
+            ("inteiro", Some("número sem parte decimal")),
+            ("Inteiro", Some("número sem parte decimal")),
+            ("real", Some("número que pode ter parte decimal")),
+            ("Real", Some("número que pode ter parte decimal")),
+            ("logico", Some("valor verdadeiro ou falso")),
+            ("lógico", Some("valor verdadeiro ou falso")),
+            ("Lógico", Some("valor verdadeiro ou falso")),
+            ("caracter", Some("um caractere")),
+            ("caractere", Some("um caractere")),
+            ("Caractere", Some("um caractere")),
+            ("cadeia", Some("tipo usado para guardar texto")),
+            ("texto", Some("tipo usado para guardar texto")),
+            ("Texto", Some("tipo usado para guardar texto")),
+            ("literal", Some("tipo usado para guardar texto")),
+            ("BigInt", None),
+            ("Lista[Inteiro]", None),
+        ];
+
+        for (type_name, description_key) in cases {
+            let hint = LearningHint {
+                line: 1,
+                column: 1,
+                language: Language::Potigol,
+                topic: LearningTopic::Variable,
+                name: None,
+                return_type: None,
+                target: None,
+                parameters: Vec::new(),
+                variables: vec![LearningSymbol {
+                    name: "valor".to_owned(),
+                    type_name: type_name.to_owned(),
+                    is_constant: false,
+                    by_reference: false,
+                    dimensions: Vec::new(),
+                    initializer: None,
+                }],
+                expression: None,
+                experiment_expression: None,
+                call: None,
+                problems: Vec::new(),
+            };
+
+            for ui_language in COPY_UI_LANGUAGES {
+                let (explanation, _, _) = learning_copy(&hint, ui_language);
+                let role = tr(ui_language, "é uma variável do tipo");
+                assert!(
+                    explanation.contains(&format!("`valor` {role} `{type_name}`")),
+                    "{ui_language:?} did not render type {type_name:?}: {explanation}"
+                );
+                if let Some(description_key) = description_key {
+                    assert!(
+                        explanation.contains(tr(ui_language, description_key)),
+                        "{ui_language:?} omitted the explanation for {type_name:?}: {explanation}"
+                    );
+                }
+            }
         }
     }
 

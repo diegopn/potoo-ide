@@ -4,7 +4,7 @@ use crate::languages::model::{
     SourceLineAnalysis, SourceLineAnalysisOutcome, SourceSymbol,
 };
 use crate::languages::source::{RecoveryStatus, SourceIndex, recover_parse};
-use potoo_potigol_interpreter::{Diagnostic, DiagnosticKind, ast::*, parse};
+use potoo_potigol_interpreter::{Diagnostic, DiagnosticKind, TypeInfo, ValueType, ast::*, parse};
 
 pub(crate) fn profile_adapter(
     source: &str,
@@ -43,14 +43,23 @@ pub(crate) fn profile_adapter(
             let Some(program) = recovered.program else {
                 return SourceLineAnalysisOutcome::Incomplete { diagnostics };
             };
-            let analysis = if diagnostics
+            let mut analysis = if diagnostics
                 .iter()
                 .any(|diagnostic| diagnostic.line == one_based_line)
             {
                 None
             } else {
-                analyze_program_line(source, &program, one_based_line)
+                analyze_program_line(source, &program, one_based_line, None)
             };
+            if analysis.as_ref().is_some_and(|analysis| {
+                analysis
+                    .variables
+                    .iter()
+                    .any(|variable| variable.type_name == "?")
+            }) && let Ok(type_info) = potoo_potigol_interpreter::check(&program)
+            {
+                analysis = analyze_program_line(source, &program, one_based_line, Some(&type_info));
+            }
             if let Some(diagnostic) = analysis
                 .as_ref()
                 .and_then(|analysis| missing_jerimum_import_diagnostic(&program, analysis))
@@ -86,9 +95,16 @@ fn analyze_program_line(
     source: &str,
     program: &Program,
     line: usize,
+    type_info: Option<&TypeInfo>,
 ) -> Option<SourceLineAnalysis> {
     let jerimum_imported = jerimum_imported(program);
-    let mut analysis = analyze_statements(source, &program.statements, line, jerimum_imported);
+    let mut analysis = analyze_statements(
+        source,
+        &program.statements,
+        line,
+        jerimum_imported,
+        type_info,
+    );
     if jerimum_imported
         && let Some(call) = analysis
             .as_mut()
@@ -167,15 +183,17 @@ fn analyze_statements(
     statements: &[Stmt],
     line: usize,
     jerimum_imported: bool,
+    type_info: Option<&TypeInfo>,
 ) -> Option<SourceLineAnalysis> {
     for statement in statements {
         if statement.span.start.line == line {
-            let analysis = analyze_statement(source, statement, jerimum_imported);
+            let analysis = analyze_statement(source, statement, jerimum_imported, type_info);
             if analysis.construct != SourceConstruct::Unrecognized {
                 return Some(analysis);
             }
         }
-        if let Some(analysis) = analyze_nested_statement(source, statement, line, jerimum_imported)
+        if let Some(analysis) =
+            analyze_nested_statement(source, statement, line, jerimum_imported, type_info)
         {
             return Some(analysis);
         }
@@ -188,25 +206,26 @@ fn analyze_nested_statement(
     statement: &Stmt,
     line: usize,
     jerimum_imported: bool,
+    type_info: Option<&TypeInfo>,
 ) -> Option<SourceLineAnalysis> {
     match &statement.kind {
         StmtKind::Function(function) => match &function.body {
             FunctionBody::Block(block) => {
-                analyze_statements(source, &block.statements, line, jerimum_imported)
+                analyze_statements(source, &block.statements, line, jerimum_imported, type_info)
             }
             FunctionBody::Expression(expression) => (expression.span.start.line == line)
                 .then(|| analyze_expression(source, expression, jerimum_imported)),
             FunctionBody::Abstract => None,
         },
         StmtKind::Block(block) => {
-            analyze_statements(source, &block.statements, line, jerimum_imported)
+            analyze_statements(source, &block.statements, line, jerimum_imported, type_info)
         }
         StmtKind::While { body, .. } | StmtKind::For { body, .. } => {
-            analyze_statements(source, &body.statements, line, jerimum_imported)
+            analyze_statements(source, &body.statements, line, jerimum_imported, type_info)
         }
         StmtKind::Expression(expression) => {
             expression.nested_block_at_line(line).and_then(|block| {
-                analyze_statements(source, &block.statements, line, jerimum_imported)
+                analyze_statements(source, &block.statements, line, jerimum_imported, type_info)
             })
         }
         _ => None,
@@ -241,7 +260,12 @@ impl ExpressionBlocks for Expr {
     }
 }
 
-fn analyze_statement(source: &str, statement: &Stmt, jerimum_imported: bool) -> SourceLineAnalysis {
+fn analyze_statement(
+    source: &str,
+    statement: &Stmt,
+    jerimum_imported: bool,
+    type_info: Option<&TypeInfo>,
+) -> SourceLineAnalysis {
     let line = statement.span.start.line;
     let column = statement.span.start.column;
     let mut analysis = empty_analysis(line, column, SourceConstruct::Unrecognized);
@@ -258,7 +282,7 @@ fn analyze_statement(source: &str, statement: &Stmt, jerimum_imported: bool) -> 
             } else {
                 SourceConstruct::VariableDeclaration
             };
-            analysis.variables = pattern_symbols(pattern, annotation.as_ref(), *mutable);
+            analysis.variables = pattern_symbols(pattern, annotation.as_ref(), *mutable, type_info);
             analysis.call = input_call;
         }
         StmtKind::Assignment { target, value } => {
@@ -302,7 +326,7 @@ fn analyze_statement(source: &str, statement: &Stmt, jerimum_imported: bool) -> 
         StmtKind::Block(block) => {
             analysis.construct = SourceConstruct::Unrecognized;
             if let Some(nested) =
-                analyze_statements(source, &block.statements, line, jerimum_imported)
+                analyze_statements(source, &block.statements, line, jerimum_imported, type_info)
             {
                 return nested;
             }
@@ -478,11 +502,19 @@ fn pattern_symbols(
     pattern: &Pattern,
     annotation: Option<&TypeExpr>,
     mutable: bool,
+    type_info: Option<&TypeInfo>,
 ) -> Vec<SourceSymbol> {
     match &pattern.kind {
         PatternKind::Binding(name) => vec![SourceSymbol {
             name: name.clone(),
-            type_name: annotation.map(type_name).unwrap_or_else(|| "?".to_owned()),
+            type_name: annotation
+                .map(type_name)
+                .or_else(|| {
+                    type_info
+                        .and_then(|type_info| type_info.type_of(pattern.id))
+                        .map(inferred_type_name)
+                })
+                .unwrap_or_else(|| "?".to_owned()),
             is_constant: !mutable,
             by_reference: false,
             dimensions: Vec::<SourceDimension>::new(),
@@ -490,13 +522,40 @@ fn pattern_symbols(
         }],
         PatternKind::Tuple(patterns) | PatternKind::List(patterns) => patterns
             .iter()
-            .flat_map(|pattern| pattern_symbols(pattern, annotation, mutable))
+            .flat_map(|pattern| pattern_symbols(pattern, annotation, mutable, type_info))
             .collect(),
         PatternKind::Constructor { fields, .. } => fields
             .iter()
-            .flat_map(|pattern| pattern_symbols(pattern, annotation, mutable))
+            .flat_map(|pattern| pattern_symbols(pattern, annotation, mutable, type_info))
             .collect(),
         _ => Vec::new(),
+    }
+}
+
+fn inferred_type_name(value_type: &ValueType) -> String {
+    match value_type {
+        ValueType::Variable(_) => "?".to_owned(),
+        ValueType::Option(inner) => format!("Option[{}]", inferred_type_name(inner)),
+        ValueType::List(inner) => format!("Lista[{}]", inferred_type_name(inner)),
+        ValueType::MutableList(inner) => format!("Vetor[{}]", inferred_type_name(inner)),
+        ValueType::Tuple(items) => format!(
+            "({})",
+            items
+                .iter()
+                .map(inferred_type_name)
+                .collect::<Vec<_>>()
+                .join(", ")
+        ),
+        ValueType::Function(arguments, result) => format!(
+            "({}) -> {}",
+            arguments
+                .iter()
+                .map(inferred_type_name)
+                .collect::<Vec<_>>()
+                .join(", "),
+            inferred_type_name(result)
+        ),
+        value_type => value_type.to_string(),
     }
 }
 

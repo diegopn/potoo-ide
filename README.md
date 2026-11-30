@@ -45,9 +45,17 @@ Pseudolanguages use educational notation to express algorithms. They run in Poto
 | --- | --- |
 | [Calango](https://github.com/diegopn/potoo-calango-interpreter) | `.clg` |
 
-Candidates being considered for development and integration:
+Pseudolanguages and algorithm notations under evaluation, with their planned Potoo IDE source extensions:
 
-- PSeInt
+| Candidate | Planned source extension |
+| --- | --- |
+| [PSeInt (Spanish pseudolanguage)](https://github.com/diegopn/potoo-pseint-interpreter) | `.psc` |
+| [SL (Spanish educational language for algorithmics)](https://github.com/diegopn/potoo-sl-interpreter) | `.sl` |
+| [AlgoBox (French algorithm-building environment)](https://github.com/diegopn/potoo-algobox-interpreter) | `.algobox` |
+| [LSE (historical French teaching language)](https://github.com/diegopn/potoo-lse-interpreter) | `.lse` |
+| [Glossa (Greek curriculum pseudolanguage)](https://github.com/diegopn/potoo-glossa-interpreter) | `.glossa` |
+| [AP CSP pseudocode (exam notation, not a standalone programming language)](https://github.com/diegopn/potoo-ap-csp-pseudocode-interpreter) | `.apcsp` |
+| [Cambridge pseudocode (exam notation, not a standalone programming language)](https://github.com/diegopn/potoo-cambridge-pseudocode-interpreter) | `.cpseudo` |
 
 ### Programming languages
 
@@ -57,30 +65,41 @@ Potigol is an educational functional programming language with Portuguese syntax
 | --- | --- | --- |
 | [Potigol 1.0.0-RC2 core](https://github.com/diegopn/potoo-potigol-interpreter) | Functional | `.poti` |
 
-Candidates being considered for development and integration:
+Programming languages and educational environments under evaluation, with their planned Potoo IDE source extensions:
 
-- Linotte
-- C0 (Simplified C)
-- Karel
-- Égua
-- Logic Basic
+| Candidate | Planned source extension |
+| --- | --- |
+| [Linotte (French educational programming language)](https://github.com/diegopn/potoo-linotte-interpreter) | `.liv` |
+| [C0 (Simplified C)](https://github.com/diegopn/potoo-c0-interpreter) | `.c0` |
+| [Karel](https://github.com/diegopn/potoo-karel-interpreter) | `.karel` |
+| [Égua](https://github.com/diegopn/potoo-egua-interpreter) | `.egua` |
+| [Logic Basic](https://github.com/diegopn/potoo-logic-basic-interpreter) | `.lbc` |
+| [Kalimat (Arabic programming language)](https://github.com/diegopn/potoo-kalimat-interpreter) | `.kalimat` |
+| [Jeem (Arabic procedural programming language)](https://github.com/diegopn/potoo-jeem-interpreter) | `.jeem` |
+| [Kumir (Russian school algorithmic language and programming system)](https://github.com/diegopn/potoo-kumir-interpreter) | `.kumir` |
+| [Robot Karol (German educational programming environment)](https://github.com/diegopn/potoo-robot-karol-interpreter) | `.robot-karol` |
+| [Hedy (multilingual gradual programming language)](https://github.com/diegopn/potoo-hedy-interpreter) | `.hedy` |
 
-These candidates are under evaluation and are not implementation commitments. The app interface is available in Portuguese, English, and Spanish.
+These extension choices record the current naming plan for possible integrations; the candidates remain under evaluation and are not implementation commitments. AP CSP and Cambridge pseudocode are assessment notations rather than standalone programming languages. Robot Karol is a separate German learning environment from the Karel the Robot reference already listed above. The app interface is available in Portuguese, English, and Spanish.
 
 ## Install
 
 | Platform | Package |
 | --- | --- |
 | Linux x86_64 | Flatpak bundle. If needed, [set up Flatpak](https://flatpak.org/setup) first. |
+| Linux ARM64 | Flatpak bundle. If needed, [set up Flatpak](https://flatpak.org/setup) first. |
 | Windows x64 | Setup installer with the GTK, GtkSourceView, and GStreamer runtime files. Windows may warn that the installer is unsigned. |
-| macOS | Installers are not available yet. |
+| macOS Apple Silicon (ARM64) | DMG installer. The build is not signed or notarized. |
+| macOS Intel | Installer is not available yet. |
 
 Download the [latest release](https://github.com/diegopn/potoo-ide/releases/latest). To install the Linux bundle:
 
 ```sh
-flatpak install --user --bundle ./Potoo-IDE-<version>-linux-x86_64.flatpak
+flatpak install --user --bundle ./Potoo-IDE-<version>-linux-<arch>.flatpak
 flatpak run io.github.diegopn.potooide
 ```
+
+For `<arch>`, use `x86_64` or `aarch64` to match your Linux computer.
 
 The first Flatpak installation may download the GNOME 51 runtime. Release downloads include `SHA256SUMS` for verification.
 

@@ -1,0 +1,48 @@
+name: Tests
+
+on:
+  push:
+    branches:
+      - develop
+  pull_request:
+    branches:
+      - develop
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: Test suite
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Install test environment tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install --yes flatpak xauth xvfb
+
+      - name: Install GNOME SDK and Rust toolchain
+        run: |
+          flatpak remote-add --user --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo
+          flatpak install --user --assumeyes --noninteractive flathub \
+            org.gnome.Sdk//51 \
+            org.freedesktop.Sdk.Extension.rust-stable//26.08
+
+      - name: Run all tests
+        env:
+          GITHUB_WORKSPACE: ${{ github.workspace }}
+        run: |
+          xvfb-run --auto-servernum sh -ec '
+            flatpak run --user --devel \
+              --filesystem="$GITHUB_WORKSPACE" \
+              --filesystem="$XAUTHORITY:ro" \
+              --share=network --share=ipc --socket=x11 \
+              --env=GITHUB_WORKSPACE="$GITHUB_WORKSPACE" \
+              --env=DISPLAY="$DISPLAY" \
+              --env=XAUTHORITY="$XAUTHORITY" \
+              --env=GDK_BACKEND=x11 \
+              --command=sh org.gnome.Sdk//51 \
+              "$GITHUB_WORKSPACE/.github/scripts/test-suite.sh"
+          '

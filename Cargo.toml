@@ -1,6 +1,6 @@
 [package]
 name = "potoo-ide"
-version = "0.2.0"
+version = "0.3.0"
 description = "Uma IDE desktop para aprender lógica de programação com linguagens/pseudolinguagens"
 license = "GPL-3.0-or-later"
 repository = "https://github.com/diegopn/potoo-ide"
@@ -18,12 +18,12 @@ path = "src/main.rs"
 gtk = { package = "gtk4", version = "=0.11.3", features = ["v4_20"] }
 sourceview5 = "=0.11.2"
 relm4 = { version = "=0.11.0", default-features = false }
-potoo-portugol-interpreter = { git = "https://github.com/diegopn/potoo-portugol-studio-2-interpreter.git", rev = "0e7e799b83daa80a3e8189327d5d7f9126ae69ef" }
-potoo-gportugol-interpreter = { git = "https://github.com/diegopn/potoo-gportugol-interpreter.git", rev = "795e262f4ac160b720266e149d8fc3e2cd916a1c" }
-potoo-visualg-interpreter = { git = "https://github.com/diegopn/potoo-portugol-visualg-interpreter.git", rev = "515d415298a4ce336338584177b7905d263dfe76" }
-potoo-potigol-interpreter = { git = "https://github.com/diegopn/potoo-potigol-interpreter.git", rev = "ab2c74af7cec16f5dd2a5bff2391a01f0b61001f" }
-potoo-calango-interpreter = { git = "https://github.com/diegopn/potoo-calango-interpreter.git", rev = "e81b43757d77c8bd59a39163c76003d76d7e0761" }
-potoo-mapler-interpreter = { git = "https://github.com/diegopn/potoo-portugol-mapler-interpreter.git", rev = "147b5b88bd4aa8833bc7966e048d6f835fc3c7ce" }
+potoo-portugol-interpreter = { git = "https://github.com/diegopn/potoo-portugol-studio-2-interpreter.git", rev = "590f5368c7b446e071fcad5e47b88bb63c969c31" }
+potoo-gportugol-interpreter = { git = "https://github.com/diegopn/potoo-gportugol-interpreter.git", rev = "bd9c514a5cb779ad0d6aa3805f817971ba9a549d" }
+potoo-visualg-interpreter = { git = "https://github.com/diegopn/potoo-portugol-visualg-interpreter.git", rev = "38a72d595862b794dece6d425fc6d090138febd0" }
+potoo-potigol-interpreter = { git = "https://github.com/diegopn/potoo-potigol-interpreter.git", rev = "520b77ad133bb1472b7f325afd5035dae0e1601a" }
+potoo-calango-interpreter = { git = "https://github.com/diegopn/potoo-calango-interpreter.git", rev = "a0144339532b08a15613ef8d4dc50a80d1f8a965" }
+potoo-mapler-interpreter = { git = "https://github.com/diegopn/potoo-portugol-mapler-interpreter.git", rev = "9f2c70de7cb5b1324b54bc3eeaaf6f7d308e98f9" }
 
 [profile.release]
 lto = "thin"
