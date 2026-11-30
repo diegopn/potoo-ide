@@ -7,11 +7,18 @@
   <developer id="io.github.diegopn">
     <name>Diego Pereira do Nascimento</name>
   </developer>
-  <summary>Aprenda lógica de programação com linguagens educacionais</summary>
+  <summary>Escreva e execute algoritmos para aprender lógica de programação</summary>
   <description>
-    <p>Uma IDE desktop para estudantes e professores praticarem lógica de programação com Portugol e VisuAlg.</p>
+    <p>O Potoo IDE é uma IDE desktop para aprender lógica de programação construindo e testando algoritmos. Estudantes podem escrever e executar programas no mesmo ambiente; professores podem usá-lo para apoiar aulas e atividades com linguagens educacionais.</p>
+    <p>O editor organiza vários arquivos em abas e aplica realce de sintaxe. A execução e sua saída ficam integradas à IDE. Diagnósticos e orientações de aprendizagem ajudam a identificar problemas e entender como corrigi-los, para que cada teste também ajude a avançar no aprendizado.</p>
+    <p>O suporte atual inclui Portugol Studio, VisuAlg, G-Portugol, Portugol Mapler, Calango e Potigol. Cada linguagem usa seu próprio interpretador, preservando suas regras e sua sintaxe. A interface está disponível em português, inglês e espanhol.</p>
   </description>
   <releases>
+    <release version="0.3.0" date="2026-11-30" type="stable">
+      <description>
+        <p>Atualiza os interpretadores, adiciona instaladores para Linux ARM64 e macOS Intel e Apple Silicon, melhora a inicialização, a edição e a saída da execução e corrige a inferência de tipos do Potigol.</p>
+      </description>
+    </release>
     <release version="0.2.0" date="2026-11-11" type="stable">
       <description>
         <p>Diagnósticos de aprendizagem mais completos e melhorias de compatibilidade, execução e estabilidade.</p>
