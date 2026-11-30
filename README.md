@@ -86,12 +86,14 @@ These extension choices record the current naming plan for possible integrations
 
 | Platform | Package |
 | --- | --- |
-| Linux x86_64 | Flatpak bundle. If needed, [set up Flatpak](https://flatpak.org/setup) first. |
-| Linux ARM64 | Flatpak bundle. If needed, [set up Flatpak](https://flatpak.org/setup) first. |
-| Windows x64 | Setup installer with the GTK, GtkSourceView, and GStreamer runtime files. Windows may warn that the installer is unsigned. |
-| Windows ARM64 | Setup installer with the GTK, GtkSourceView, and GStreamer runtime files. Windows may warn that the installer is unsigned. |
-| macOS Apple Silicon (ARM64) | DMG installer. The build is not signed or notarized. |
+| Linux x86_64 | GPG-signed Flatpak bundle with a signed checksum manifest. If needed, [set up Flatpak](https://flatpak.org/setup) first. |
+| Linux ARM64 | GPG-signed Flatpak bundle with a signed checksum manifest. If needed, [set up Flatpak](https://flatpak.org/setup) first. |
+| Windows x64 | Authenticode-signed setup installer with the GTK, GtkSourceView, and GStreamer runtime files. SmartScreen may still warn about new downloads. |
+| Windows ARM64 | Authenticode-signed setup installer with the GTK, GtkSourceView, and GStreamer runtime files. SmartScreen may still warn about new downloads. |
+| macOS Apple Silicon (ARM64) | Developer ID-signed and notarized DMG installer. |
 | macOS Intel | Installer is not available yet. |
+
+Release v0.3.0 predates this signing setup. Starting with v0.3.1, the release workflow requires every available installer to pass its platform signature checks before publishing.
 
 Download the [latest release](https://github.com/diegopn/potoo-ide/releases/latest). To install the Linux bundle:
 
@@ -102,7 +104,13 @@ flatpak run io.github.diegopn.potooide
 
 For `<arch>`, use `x86_64` or `aarch64` to match your Linux computer.
 
-The first Flatpak installation may download the GNOME 51 runtime. Release downloads include `SHA256SUMS` for verification.
+The first Flatpak installation may download the GNOME 51 runtime. Release downloads include a signed `SHA256SUMS` manifest. Verify its GPG signature and compare the key fingerprint with the release notes before checking the file hashes:
+
+```sh
+gpg --import Potoo-IDE-release-signing-key.asc
+gpg --verify SHA256SUMS.asc SHA256SUMS
+sha256sum -c SHA256SUMS
+```
 
 ## Building from source on Linux
 

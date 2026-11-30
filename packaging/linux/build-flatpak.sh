@@ -10,6 +10,15 @@ package_root="$repo_root/target/packages/linux-${arch}"
 build_root="$package_root/build"
 repo="$package_root/repo"
 bundle="$package_root/Potoo-IDE-${version}-linux-${arch}.flatpak"
+bundle_options=()
+
+if [[ "${POTOO_FLATPAK_GPG_SIGNED:-false}" == "true" ]]; then
+    bundle_options+=(
+        "--gpg-sign=${POTOO_FLATPAK_GPG_FINGERPRINT:?Linux Flatpak signing fingerprint is missing.}"
+        "--gpg-homedir=${POTOO_FLATPAK_GPG_HOME:?Linux Flatpak GPG home is missing.}"
+        "--gpg-keys=${POTOO_FLATPAK_GPG_PUBLIC_KEY:?Linux Flatpak public key is missing.}"
+    )
+fi
 
 flatpak-builder \
     --user \
@@ -24,6 +33,7 @@ flatpak-builder \
 flatpak build-bundle \
     --runtime-repo=https://dl.flathub.org/repo/flathub.flatpakrepo \
     --arch="$arch" \
+    "${bundle_options[@]}" \
     "$repo" \
     "$bundle" \
     io.github.diegopn.potooide \
