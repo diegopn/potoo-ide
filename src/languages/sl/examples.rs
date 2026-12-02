@@ -3,22 +3,36 @@ var
 nota: numerico
 suma: numerico
 cantidad: numerico
+aprobadas: numerico
 promedio: numerico
 inicio
 suma = 0
 cantidad = 0
+aprobadas = 0
 imprimir("Ingrese una nota o -1 para terminar:")
 leer(nota)
 mientras nota >= 0 {
-    suma = suma + nota
-    cantidad = cantidad + 1
+    si nota <= 10 {
+        suma = suma + nota
+        cantidad = cantidad + 1
+        si nota >= 7 {
+            aprobadas = aprobadas + 1
+        }
+        sino {
+            imprimir("Nota registrada para seguimiento.")
+        }
+    }
+    sino {
+        imprimir("Nota fuera del rango; se ignora.")
+    }
     imprimir("Ingrese otra nota o -1 para terminar:")
     leer(nota)
 }
 si cantidad > 0 {
     promedio = suma / cantidad
-    imprimir("Cantidad de notas: ", cantidad)
-    imprimir("Promedio: ", promedio)
+    imprimir("Notas válidas: ", cantidad)
+    imprimir("Promedio del curso: ", promedio)
+    imprimir("Aprobados: ", aprobadas)
     si promedio >= 7 {
         imprimir("Resultado: aprobado")
     }
@@ -27,7 +41,7 @@ si cantidad > 0 {
     }
 }
 sino {
-    imprimir("No se ingresaron notas.")
+    imprimir("No se ingresaron notas válidas.")
 }
 fin
 "#;
@@ -70,11 +84,14 @@ mod tests {
 
     #[test]
     fn sample_calculates_the_average_and_classifies_both_results() {
-        let output = run_sample(&["8", "6", "-1"]);
+        let output = run_sample(&["8", "11", "6", "-1"]);
 
-        assert!(output.contains("Promedio"));
+        assert!(output.contains("Promedio del curso"));
         assert!(output.contains("7"));
         assert!(output.contains("aprobado"));
+        assert!(output.contains("Notas válidas: 2"));
+        assert!(output.contains("Aprobados: 1"));
+        assert!(output.contains("Nota fuera del rango"));
 
         let output = run_sample(&["4", "6", "-1"]);
         assert!(output.contains("sigue practicando"));
@@ -85,5 +102,12 @@ mod tests {
         let output = run_sample(&["-1"]);
 
         assert!(output.contains("No se ingresaron notas"));
+    }
+
+    #[test]
+    fn sample_handles_only_invalid_grades() {
+        let output = run_sample(&["11", "-1"]);
+
+        assert!(output.contains("No se ingresaron notas válidas"));
     }
 }

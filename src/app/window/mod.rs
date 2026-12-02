@@ -1777,8 +1777,8 @@ fim";
             (
                 Language::PseInt,
                 crate::languages::pseint::examples::SAMPLE,
-                6,
-                "contador <= limite",
+                9,
+                "nota >= 0",
                 "testa a condição",
             ),
             (
@@ -1819,8 +1819,8 @@ fim";
             (
                 Language::PseInt,
                 crate::languages::pseint::examples::SAMPLE,
-                5,
-                "contador",
+                6,
+                "suma",
                 "<-",
             ),
             (

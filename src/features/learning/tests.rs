@@ -17,20 +17,20 @@ fn new_languages_explain_the_selected_output_line() {
         (
             Language::PseInt,
             crate::languages::pseint::examples::SAMPLE,
-            3,
-            "Ingrese un límite:",
+            4,
+            "Ingrese notas",
         ),
         (
             Language::Sl,
             crate::languages::sl::examples::SAMPLE,
-            10,
+            12,
             "Ingrese una nota",
         ),
         (
             Language::ApCsp,
             crate::languages::ap_csp::examples::SAMPLE,
             1,
-            "Hello, AP CSP!",
+            "Informe notas",
         ),
     ];
 
@@ -52,18 +52,15 @@ fn new_languages_explain_the_selected_output_line() {
 fn new_languages_explain_selected_input_decision_and_loop_lines() {
     let pseint = crate::languages::pseint::examples::SAMPLE;
     assert_eq!(
-        learning_hint(pseint, 4, Language::PseInt).topic,
+        learning_hint(pseint, 5, Language::PseInt).topic,
         LearningTopic::Input
     );
-    let loop_hint = learning_hint(pseint, 6, Language::PseInt);
+    let loop_hint = learning_hint(pseint, 9, Language::PseInt);
     assert_eq!(loop_hint.topic, LearningTopic::Loop);
-    assert_eq!(loop_hint.expression.as_deref(), Some("contador <= limite"));
-    let decision_hint = learning_hint(pseint, 7, Language::PseInt);
+    assert_eq!(loop_hint.expression.as_deref(), Some("nota >= 0"));
+    let decision_hint = learning_hint(pseint, 10, Language::PseInt);
     assert_eq!(decision_hint.topic, LearningTopic::Decision);
-    assert_eq!(
-        decision_hint.expression.as_deref(),
-        Some("contador MOD 2 = 0")
-    );
+    assert_eq!(decision_hint.expression.as_deref(), Some("nota <= 10"));
 
     let sl = "programa ejemplo\nvar\nx: numerico\ninicio\nx = 1\nsi (x > 0) {\nimprimir(x)\n}\nfin";
     let sl_hint = learning_hint(sl, 6, Language::Sl);
@@ -82,9 +79,9 @@ fn new_languages_explain_selected_assignment_targets() {
         (
             Language::PseInt,
             crate::languages::pseint::examples::SAMPLE,
-            5,
-            "contador",
-            "1",
+            6,
+            "suma",
+            "0",
         ),
         (
             Language::Sl,
@@ -138,7 +135,7 @@ fn new_languages_learning_includes_declared_variable_names() {
             .iter()
             .map(|variable| variable.name.as_str())
             .collect::<Vec<_>>(),
-        ["limite", "contador"]
+        ["nota", "suma", "promedio"]
     );
 
     let sl = learning_hint(
