@@ -241,7 +241,10 @@ mod ui_language_tests {
         if hint.topic == LearningTopic::Variable {
             for symbol in &hint.variables {
                 assert_symbol_type_is_resolved(language, symbol);
-                let role_key = if symbol.is_constant {
+                let type_not_declared = symbol.type_name == "não especificado";
+                let role_key = if type_not_declared {
+                    "é uma variável"
+                } else if symbol.is_constant {
                     "é uma constante do tipo"
                 } else {
                     "é uma variável do tipo"
@@ -250,7 +253,11 @@ mod ui_language_tests {
                 if language != UiLanguage::Portuguese {
                     assert_ne!(role, role_key, "missing translation for {role_key:?}");
                 }
-                let expected = format!("`{}` {role} `{}`", symbol.name, symbol.type_name);
+                let expected = if type_not_declared {
+                    format!("`{}` {role}", symbol.name)
+                } else {
+                    format!("`{}` {role} `{}`", symbol.name, symbol.type_name)
+                };
                 assert!(
                     copy.0.contains(&expected),
                     "{language:?} omitted variable facts {expected:?}: {}",
@@ -280,13 +287,24 @@ mod ui_language_tests {
             LearningTopic::Function | LearningTopic::Procedure
         ) {
             for parameter in &hint.parameters {
-                assert_symbol_type_is_resolved(language, parameter);
-                let expected = format!("`{}`: `{}`", parameter.name, parameter.type_name);
+                assert!(
+                    !parameter.name.trim().is_empty(),
+                    "{language:?}: {parameter:?}"
+                );
+                let expected = if parameter.type_name == "?" {
+                    format!("`{}`", parameter.name)
+                } else {
+                    assert_symbol_type_is_resolved(language, parameter);
+                    format!("`{}`: `{}`", parameter.name, parameter.type_name)
+                };
                 assert!(
                     copy.0.contains(&expected),
                     "{language:?} omitted parameter facts {expected:?}: {}",
                     copy.0
                 );
+                if parameter.type_name == "?" {
+                    assert!(!copy.0.contains("`?`"), "{language:?}: {}", copy.0);
+                }
             }
         }
     }
@@ -1751,6 +1769,135 @@ fim";
             );
             assert!(!loop_experiment.is_empty(), "{dialect:?}");
         }
+    }
+
+    #[test]
+    fn new_language_panels_explain_their_while_conditions() {
+        let cases = [
+            (
+                Language::PseInt,
+                crate::languages::pseint::examples::SAMPLE,
+                6,
+                "contador <= limite",
+                "testa a condição",
+            ),
+            (
+                Language::Sl,
+                "programa ejemplo\nvar\nx: numerico\ninicio\nx = 1\nmientras (x > 0) {\nx = x - 1\n}\nfin",
+                6,
+                "x > 0",
+                "testa a condição",
+            ),
+            (
+                Language::ApCsp,
+                "score ← 1\nREPEAT UNTIL (score > 0) {\n  score ← score - 1\n}",
+                2,
+                "score > 0",
+                "verifica a condição",
+            ),
+        ];
+
+        for (language, source, line, expression, expected_explanation) in cases {
+            let hint = learning_hint(source, line, language);
+            assert_eq!(hint.topic, LearningTopic::Loop, "{language:?}");
+            assert!(
+                hint.expression
+                    .as_deref()
+                    .is_some_and(|actual| actual.contains(expression)),
+                "{language:?}: {:?}",
+                hint.expression
+            );
+            let (copy, _, _) = learning_copy(&hint, UiLanguage::Portuguese);
+            assert!(copy.contains(expected_explanation), "{language:?}: {copy}");
+            assert!(copy.contains(expression), "{language:?}: {copy}");
+        }
+    }
+
+    #[test]
+    fn new_language_panels_explain_assignment_targets_and_operators() {
+        let cases = [
+            (
+                Language::PseInt,
+                crate::languages::pseint::examples::SAMPLE,
+                5,
+                "contador",
+                "<-",
+            ),
+            (
+                Language::Sl,
+                "programa ejemplo\nvar\nx: numerico\ninicio\nx = 1\nfin",
+                5,
+                "x",
+                "=",
+            ),
+            (Language::ApCsp, "score ← 1", 1, "score", "←"),
+        ];
+
+        for (language, source, line, target, operator) in cases {
+            let hint = learning_hint(source, line, language);
+            assert_eq!(hint.topic, LearningTopic::Assignment, "{language:?}");
+            assert_eq!(hint.name.as_deref(), Some(target), "{language:?}");
+            let (copy, _, _) = learning_copy(&hint, UiLanguage::Portuguese);
+            assert!(copy.contains(operator), "{language:?}: {copy}");
+            assert!(copy.contains(target), "{language:?}: {copy}");
+        }
+    }
+
+    #[test]
+    fn new_language_panels_explain_routine_names_and_parameters() {
+        let cases = [
+            (
+                Language::PseInt,
+                "Funcion resultado <- Factorial(numero)\nRetornar 1\nFin Funcion",
+                1,
+                LearningTopic::Function,
+                "Factorial",
+                "numero",
+            ),
+            (
+                Language::Sl,
+                "programa demo\ninicio\nfin\nsubrutina saludar(nombre: cadena)\ninicio\nimprimir(nombre)\nfin",
+                4,
+                LearningTopic::Procedure,
+                "saludar",
+                "nombre",
+            ),
+            (
+                Language::ApCsp,
+                "PROCEDURE greet(name) {\nDISPLAY(name)\n}\ngreet(\"Ana\")",
+                1,
+                LearningTopic::Procedure,
+                "greet",
+                "name",
+            ),
+        ];
+
+        for (language, source, line, topic, name, parameter) in cases {
+            let hint = learning_hint(source, line, language);
+            assert_eq!(hint.topic, topic, "{language:?}: {:?}", hint.problems);
+            assert_eq!(hint.name.as_deref(), Some(name), "{language:?}");
+            assert_eq!(hint.parameters[0].name, parameter, "{language:?}");
+            let (copy, _, _) = learning_copy(&hint, UiLanguage::Portuguese);
+            assert!(copy.contains(name), "{language:?}: {copy}");
+            assert!(copy.contains(parameter), "{language:?}: {copy}");
+            assert!(!copy.contains("`?`"), "{language:?}: {copy}");
+        }
+    }
+
+    #[test]
+    fn pseint_array_declaration_copy_uses_bounds_without_guessing_a_type() {
+        let hint = learning_hint(
+            "Algoritmo Arreglo\nDimension valores[3]\nFinAlgoritmo",
+            2,
+            Language::PseInt,
+        );
+        assert_eq!(hint.variables.len(), 1);
+
+        let (copy, _, _) = learning_copy(&hint, UiLanguage::Portuguese);
+        assert!(copy.contains("`valores`"), "{copy}");
+        assert!(copy.contains("3 posições"), "{copy}");
+        assert!(!copy.contains("`?`"), "{copy}");
+        assert!(!copy.contains("não especificado"), "{copy}");
     }
 
     #[test]

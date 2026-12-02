@@ -4,7 +4,8 @@ use crate::languages::model::{Language, SourceCall};
 pub(crate) fn assignment_operator(language: Language) -> &'static str {
     match language {
         Language::Portugol | Language::Calango => "=",
-        Language::Visualg | Language::Mapler | Language::PseInt | Language::ApCsp => "<-",
+        Language::Visualg | Language::Mapler | Language::PseInt => "<-",
+        Language::ApCsp => "←",
         Language::Sl => "=",
         Language::Potigol | Language::GPortugol => ":=",
     }
@@ -48,14 +49,30 @@ pub(super) fn input_target(
 
 pub(super) fn loop_condition(line: &str) -> Option<String> {
     let trimmed = line.trim();
-    let keyword = "enquanto";
-    if !trimmed.to_lowercase().starts_with(keyword) {
+    let lowercase = trimmed.to_lowercase();
+    let mut condition = if let Some(rest) =
+        ["enquanto", "mientras", "while"]
+            .iter()
+            .find_map(|keyword| {
+                lowercase
+                    .starts_with(keyword)
+                    .then(|| trimmed[keyword.len()..].trim_start())
+            }) {
+        rest
+    } else if ["repetir", "repeat"]
+        .iter()
+        .any(|keyword| lowercase.starts_with(keyword))
+    {
+        let marker = lowercase
+            .find("hasta")
+            .map(|offset| offset + "hasta".len())
+            .or_else(|| lowercase.find("until").map(|offset| offset + "until".len()))?;
+        trimmed[marker..].trim_start()
+    } else {
         return None;
-    }
-
-    let mut condition = trimmed[keyword.len()..].trim_start();
+    };
     let lowercase = condition.to_lowercase();
-    let boundary = [" faça", " faca", " {"]
+    let boundary = [" faça", " faca", " hacer", " do", " {"]
         .iter()
         .filter_map(|marker| lowercase.find(marker))
         .min();

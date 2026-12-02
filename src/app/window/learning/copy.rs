@@ -195,7 +195,7 @@ pub(in crate::app::window) fn learning_copy(
             .as_deref()
             .and_then(|name| name.split_whitespace().next())
         {
-            Some("enquanto") => match hint.expression.as_deref() {
+            Some("enquanto" | "mientras" | "while") => match hint.expression.as_deref() {
                 Some(expression) => format!(
                     "{} `{name}` {} `{expression}` {}.",
                     text("O laço"),
@@ -208,12 +208,25 @@ pub(in crate::app::window) fn learning_copy(
                     text("testa a condição antes de cada repetição")
                 ),
             },
+            Some("repetir" | "repeat") => match hint.expression.as_deref() {
+                Some(expression) => format!(
+                    "{} `{name}` {} `{expression}` {}.",
+                    text("O laço"),
+                    text("verifica a condição"),
+                    text("depois de executar o bloco")
+                ),
+                None => format!(
+                    "{} `{name}` {}.",
+                    text("O laço"),
+                    text("verifica a condição depois de executar o bloco")
+                ),
+            },
             Some("repita" | "faca") => format!(
                 "{} `{name}` {}.",
                 text("O laço"),
                 text("verifica a condição depois de executar o bloco")
             ),
-            Some("para") => format!(
+            Some("para" | "desde" | "for") => format!(
                 "{} `{name}` {}.",
                 text("O laço"),
                 text("percorre os valores definidos para a variável de controle")
@@ -673,7 +686,11 @@ pub(super) fn format_learning_symbol(
                     text("vetor com índices de"),
                     text("até")
                 ),
-                (Language::Portugol | Language::GPortugol, Some(lower), Some(upper)) => format!(
+                (
+                    Language::Portugol | Language::PseInt | Language::GPortugol,
+                    Some(lower),
+                    Some(upper),
+                ) => format!(
                     "; {} {} {} {}",
                     text("vetor com"),
                     upper.saturating_sub(lower).saturating_add(1),
@@ -722,9 +739,20 @@ pub(super) fn format_learning_symbol(
             format!("; {} `{value}`", text("valor inicial"))
         });
     if parameter {
+        if symbol.type_name == "?" {
+            return format!("`{}`{}", symbol.name, reference);
+        }
         format!(
             "`{}`: `{}`{}{}{}{}",
             symbol.name, symbol.type_name, type_explanation, dimensions, reference, initial
+        )
+    } else if symbol.type_name == "não especificado" {
+        format!(
+            "`{}` {}{}{}.",
+            symbol.name,
+            text("é uma variável"),
+            dimensions,
+            initial
         )
     } else {
         format!(

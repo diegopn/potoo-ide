@@ -166,7 +166,9 @@ fn character_column(line: &str, fragment: &str) -> usize {
 pub(super) fn extract_condition(line: &str) -> String {
     let mut condition = line.trim();
     let lowercase = condition.to_lowercase();
-    let keyword_length = if lowercase.starts_with("se ") {
+    let keyword_length = if lowercase.starts_with("se ") || lowercase.starts_with("si ") {
+        Some(3)
+    } else if lowercase.starts_with("if ") {
         Some(3)
     } else if lowercase.starts_with("escolha ") {
         Some("escolha ".len())
@@ -180,6 +182,7 @@ pub(super) fn extract_condition(line: &str) -> String {
         .to_lowercase()
         .find(" então")
         .or_else(|| condition.to_lowercase().find(" entao"))
+        .or_else(|| condition.to_lowercase().find(" entonces"))
     {
         condition = condition[..end].trim();
     }

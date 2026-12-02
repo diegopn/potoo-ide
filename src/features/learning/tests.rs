@@ -12,6 +12,159 @@ use potoo_gportugol_interpreter::parse;
 mod coverage_matrix_tests;
 
 #[test]
+fn new_languages_explain_the_selected_output_line() {
+    let cases = [
+        (
+            Language::PseInt,
+            crate::languages::pseint::examples::SAMPLE,
+            3,
+            "Ingrese un límite:",
+        ),
+        (
+            Language::Sl,
+            crate::languages::sl::examples::SAMPLE,
+            3,
+            "42",
+        ),
+        (
+            Language::ApCsp,
+            crate::languages::ap_csp::examples::SAMPLE,
+            1,
+            "Hello, AP CSP!",
+        ),
+    ];
+
+    for (language, source, line, expected_expression) in cases {
+        assert!(super::is_available(language), "{language:?}");
+        let hint = learning_hint(source, line, language);
+        assert_eq!(hint.topic, LearningTopic::Output, "{language:?}");
+        assert!(
+            hint.expression
+                .as_deref()
+                .is_some_and(|expression| expression.contains(expected_expression)),
+            "{language:?}: {:?}",
+            hint.expression
+        );
+    }
+}
+
+#[test]
+fn new_languages_explain_selected_input_decision_and_loop_lines() {
+    let pseint = crate::languages::pseint::examples::SAMPLE;
+    assert_eq!(
+        learning_hint(pseint, 4, Language::PseInt).topic,
+        LearningTopic::Input
+    );
+    let loop_hint = learning_hint(pseint, 6, Language::PseInt);
+    assert_eq!(loop_hint.topic, LearningTopic::Loop);
+    assert_eq!(loop_hint.expression.as_deref(), Some("contador <= limite"));
+    let decision_hint = learning_hint(pseint, 7, Language::PseInt);
+    assert_eq!(decision_hint.topic, LearningTopic::Decision);
+    assert_eq!(
+        decision_hint.expression.as_deref(),
+        Some("contador MOD 2 = 0")
+    );
+
+    let sl = "programa ejemplo\nvar\nx: numerico\ninicio\nx = 1\nsi (x > 0) {\nimprimir(x)\n}\nfin";
+    let sl_hint = learning_hint(sl, 6, Language::Sl);
+    assert_eq!(sl_hint.topic, LearningTopic::Decision);
+    assert_eq!(sl_hint.expression.as_deref(), Some("x > 0"));
+
+    let ap_csp = "score ← 1\nIF (score > 0) {\n  DISPLAY(score)\n}";
+    let ap_hint = learning_hint(ap_csp, 2, Language::ApCsp);
+    assert_eq!(ap_hint.topic, LearningTopic::Decision);
+    assert_eq!(ap_hint.expression.as_deref(), Some("score > 0"));
+}
+
+#[test]
+fn new_languages_explain_selected_assignment_targets() {
+    for (language, source, line, target, expression) in [
+        (
+            Language::PseInt,
+            crate::languages::pseint::examples::SAMPLE,
+            5,
+            "contador",
+            "1",
+        ),
+        (
+            Language::Sl,
+            "programa ejemplo\nvar\nx: numerico\ninicio\nx = 1\nfin",
+            5,
+            "x",
+            "1",
+        ),
+        (Language::ApCsp, "score ← 1", 1, "score", "1"),
+    ] {
+        let hint = learning_hint(source, line, language);
+        assert_eq!(hint.topic, LearningTopic::Assignment, "{language:?}");
+        assert_eq!(hint.name.as_deref(), Some(target), "{language:?}");
+        assert_eq!(hint.expression.as_deref(), Some(expression), "{language:?}");
+    }
+}
+
+#[test]
+fn pseint_learning_extracts_function_names_and_parameters() {
+    let source = r#"Funcion resultado <- Factorial(numero)
+    Si numero <= 1 Entonces
+        resultado <- 1
+    Sino
+        resultado <- numero * Factorial(numero - 1)
+    Fin Si
+Fin Funcion
+
+Algoritmo Recursion
+    Escribir Factorial(5)
+FinAlgoritmo
+"#;
+    let hint = learning_hint(source, 1, Language::PseInt);
+
+    assert_eq!(hint.topic, LearningTopic::Function);
+    assert_eq!(hint.name.as_deref(), Some("Factorial"));
+    assert_eq!(hint.parameters.len(), 1);
+    assert_eq!(hint.parameters[0].name, "numero");
+}
+
+#[test]
+fn new_languages_learning_includes_declared_variable_names() {
+    let pseint = learning_hint(
+        crate::languages::pseint::examples::SAMPLE,
+        2,
+        Language::PseInt,
+    );
+    assert_eq!(pseint.topic, LearningTopic::Variable);
+    assert_eq!(
+        pseint
+            .variables
+            .iter()
+            .map(|variable| variable.name.as_str())
+            .collect::<Vec<_>>(),
+        ["limite", "contador"]
+    );
+
+    let sl = learning_hint(
+        "programa ejemplo\nvar\nx: numerico\ninicio\nx = 1\nfin",
+        3,
+        Language::Sl,
+    );
+    assert_eq!(sl.topic, LearningTopic::Variable);
+    assert_eq!(sl.variables[0].name, "x");
+    assert_eq!(sl.variables[0].type_name, "numerico");
+}
+
+#[test]
+fn pseint_learning_describes_dimension_array_declarations() {
+    let source = "Algoritmo Arreglo\nDimension valores[3]\nFinAlgoritmo";
+    let hint = learning_hint(source, 2, Language::PseInt);
+
+    assert_eq!(hint.topic, LearningTopic::Variable);
+    assert_eq!(hint.variables.len(), 1);
+    assert_eq!(hint.variables[0].name, "valores");
+    assert_eq!(hint.variables[0].dimensions.len(), 1);
+    assert_eq!(hint.variables[0].dimensions[0].lower_bound, Some(1));
+    assert_eq!(hint.variables[0].dimensions[0].upper_bound, Some(3));
+}
+
+#[test]
 fn learning_hint_tracks_active_line_and_updated_condition() {
     let source = "algoritmo \"votacao\"\nvar\nidade: inteiro\ninicio\nescreva(\"idade?\")\nleia(idade)\nse idade >= 18 entao\nescreval(\"sim\")\nfimse\nfimalgoritmo";
     let decision = learning_hint(source, 7, Language::Visualg);

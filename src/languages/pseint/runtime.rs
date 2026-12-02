@@ -104,11 +104,27 @@ impl pseint::Host for PseintHost<'_> {
             .next_pause_reason
             .take()
             .unwrap_or(DebugPauseReason::Debug);
+        let variables = step.variables().into_iter().map(|(name, variable)| {
+            let value = variable.value.unwrap_or_else(|| {
+                if variable.dimensions.is_empty() {
+                    "—".to_owned()
+                } else {
+                    let dimensions = variable
+                        .dimensions
+                        .iter()
+                        .map(|upper| format!("1..{upper}"))
+                        .collect::<Vec<_>>()
+                        .join(", ");
+                    format!("Array[{dimensions}]")
+                }
+            });
+            (name, value)
+        });
         let action = io
             .await_action(WorkerIo::execution_snapshot(
                 step.line,
                 step.column,
-                [],
+                variables,
                 Some(pause_reason),
             ))
             .map_err(io::Error::other)?;

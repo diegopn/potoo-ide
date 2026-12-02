@@ -11,8 +11,9 @@ use crate::features::media::audio::AudioCommand;
 use gtk::gio::prelude::CancellableExt;
 
 use super::{
-    ControlAction, DiagnosticKind as ExecutionDiagnosticKind, ExecutionEvent, HostRequest,
-    MAX_FILE_BYTES, RunningProgram, STOP_SENTINEL, WorkerIo, portugol, potigol, start, visualg,
+    ControlAction, DebugPauseReason, DiagnosticKind as ExecutionDiagnosticKind, ExecutionEvent,
+    HostRequest, MAX_FILE_BYTES, RunningProgram, STOP_SENTINEL, WorkerIo, portugol, potigol, start,
+    visualg,
 };
 use crate::features::execution::ExecutionDiagnostic;
 use crate::languages::model::Language;
@@ -2327,6 +2328,80 @@ fn gportugol_debugger_recognizes_subtraction_after_the_if_keyword() {
     assert!(debugger_lines.contains(&expected.span.start.line));
     assert_eq!(diagnostics.len(), 1);
     assert_eq!(diagnostics[0].message, expected.message);
+}
+
+#[test]
+fn new_interpreters_step_through_source_and_report_live_variables() {
+    let cases = [
+        (
+            Language::PseInt,
+            "Algoritmo Debug\nDefinir score Como Entero\nscore <- 7\nEscribir score\nFinAlgoritmo\n",
+            4,
+        ),
+        (
+            Language::Sl,
+            "programa debug\nvar\nscore: numerico\ninicio\nscore = 7\nimprimir(score)\nfin\n",
+            6,
+        ),
+        (Language::ApCsp, "score ← 7\nDISPLAY(score)\n", 2),
+    ];
+
+    for (language, source, target_line) in cases {
+        let program = start(source.to_owned(), language, None, None, true);
+        let mut snapshots = Vec::new();
+        loop {
+            match program
+                .events
+                .recv_timeout(Duration::from_secs(2))
+                .expect("debugger should emit a source snapshot")
+            {
+                ExecutionEvent::Debugger(snapshot) => {
+                    snapshots.push(snapshot);
+                    program.control.send(ControlAction::Step).unwrap();
+                }
+                ExecutionEvent::InputRequested(_) => {
+                    panic!("debugger fixture unexpectedly requested input for {language:?}");
+                }
+                ExecutionEvent::HostRequest { response, .. } => {
+                    let _ = response.send(Err("test host does not provide this operation".into()));
+                }
+                ExecutionEvent::AudioRequest { response, .. } => {
+                    let _ = response.send(Err("test host does not provide audio".into()));
+                }
+                ExecutionEvent::Finished { result, stopped } => {
+                    result
+                        .as_ref()
+                        .expect("debugged program should finish successfully");
+                    assert!(!stopped, "{language:?} should not be stopped");
+                    break;
+                }
+                ExecutionEvent::Output(_)
+                | ExecutionEvent::ClearOutput
+                | ExecutionEvent::FileSelectionRequested { .. }
+                | ExecutionEvent::LineChanged(_) => {}
+            }
+        }
+
+        let snapshot = snapshots
+            .iter()
+            .find(|snapshot| snapshot.line == target_line)
+            .unwrap_or_else(|| {
+                panic!("{language:?} did not pause on line {target_line}: {snapshots:?}")
+            });
+        assert_eq!(
+            snapshot.pause_reason,
+            Some(DebugPauseReason::Step),
+            "{language:?}"
+        );
+        assert!(
+            snapshot
+                .variables
+                .iter()
+                .any(|(name, value)| name.eq_ignore_ascii_case("score") && value == "7"),
+            "{language:?} snapshot omitted score=7: {:?}",
+            snapshot.variables
+        );
+    }
 }
 
 #[test]

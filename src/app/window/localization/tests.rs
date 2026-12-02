@@ -374,6 +374,7 @@ pub(in crate::app::window) const UI_TRANSLATION_KEYS: &[&str] = &[
     "um caractere",
     "é uma constante do tipo",
     "é uma variável do tipo",
+    "é uma variável",
     "passado por referência, pode alterar o valor original",
     "valor inicial",
     "seu valor não muda durante a execução",

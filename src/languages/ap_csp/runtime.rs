@@ -1,16 +1,56 @@
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use crate::features::execution::{
-    DiagnosticKind, ExecutionDiagnostic, InputPrompt, STOP_SENTINEL, WorkerIo,
+    ControlAction, DebugPauseReason, DiagnosticKind, ExecutionDiagnostic, InputPrompt,
+    STOP_SENTINEL, WorkerIo,
 };
 use potoo_ap_csp_pseudocode_interpreter as ap_csp;
 
 struct ApCspHost<'a> {
     io: &'a mut WorkerIo,
     random_state: u64,
+    next_pause_reason: Option<DebugPauseReason>,
+    last_location: (usize, usize),
 }
 
 impl ap_csp::Host for ApCspHost<'_> {
+    fn on_line(
+        &mut self,
+        line: usize,
+        column: usize,
+        variables: &std::collections::HashMap<String, ap_csp::Value>,
+    ) -> Result<(), String> {
+        self.last_location = (line, column);
+        if self.io.poll_stop() {
+            self.io.stopped = true;
+            return Err(STOP_SENTINEL.to_owned());
+        }
+        if !self.io.debugging {
+            return Ok(());
+        }
+        let reason = self
+            .next_pause_reason
+            .take()
+            .unwrap_or(DebugPauseReason::Debug);
+        let snapshot = WorkerIo::execution_snapshot(
+            line,
+            column,
+            variables
+                .iter()
+                .map(|(name, value)| (name.clone(), value.to_string())),
+            Some(reason),
+        );
+        match self.io.await_action(snapshot)? {
+            ControlAction::Continue => self.io.debugging = false,
+            ControlAction::Step => self.next_pause_reason = Some(DebugPauseReason::Step),
+            ControlAction::Stop => {
+                self.io.stopped = true;
+                return Err(STOP_SENTINEL.to_owned());
+            }
+        }
+        Ok(())
+    }
+
     fn input(&mut self) -> Result<ap_csp::Value, String> {
         if self.io.poll_stop() {
             self.io.stopped = true;
@@ -69,8 +109,13 @@ pub(crate) fn execute(source: &str, io: &mut WorkerIo) -> Result<(), Vec<Executi
     let mut interpreter = ap_csp::Interpreter::new(ApCspHost {
         io,
         random_state: seed,
+        next_pause_reason: None,
+        last_location: (1, 1),
     });
-    interpreter.run(&checked).map(|_| ()).map_err(|error| {
+    let result = interpreter.run(&checked).map(|_| ());
+    let location = interpreter.host().last_location;
+    drop(interpreter);
+    result.map_err(|error| {
         if error.message == STOP_SENTINEL {
             io.stopped = true;
         }
@@ -83,8 +128,8 @@ pub(crate) fn execute(source: &str, io: &mut WorkerIo) -> Result<(), Vec<Executi
         vec![ExecutionDiagnostic {
             kind: DiagnosticKind::Runtime,
             message,
-            line: 1,
-            column: 1,
+            line: location.0,
+            column: location.1,
         }]
     })
 }

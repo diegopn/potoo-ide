@@ -669,6 +669,7 @@ pub(super) fn translate(portuguese: &'static str) -> &'static str {
         "um caractere" => "one character",
         "é uma constante do tipo" => "is a constant of type",
         "é uma variável do tipo" => "is a variable of type",
+        "é uma variável" => "is a variable",
         "passado por referência, pode alterar o valor original" => {
             "passed by reference, so it can change the original value"
         }

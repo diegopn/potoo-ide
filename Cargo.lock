@@ -592,7 +592,7 @@ checksum = "f6b464fbc74e149a392436b17d523f769e057cb6877f6a5c4618bc6f11800548"
 [[package]]
 name = "potoo-ap-csp-pseudocode-interpreter"
 version = "0.3.0"
-source = "git+https://github.com/diegopn/potoo-ap-csp-pseudocode-interpreter.git?rev=eb95d80eb49870fb44e466dbfa6b59e3942a9a01#eb95d80eb49870fb44e466dbfa6b59e3942a9a01"
+source = "git+https://github.com/diegopn/potoo-ap-csp-pseudocode-interpreter.git?rev=f5337586cf1a9ae61fc985dc5a6fa5c40f7e0e83#f5337586cf1a9ae61fc985dc5a6fa5c40f7e0e83"
 
 [[package]]
 name = "potoo-calango-interpreter"
@@ -646,12 +646,12 @@ dependencies = [
 [[package]]
 name = "potoo-pseint-interpreter"
 version = "0.3.0"
-source = "git+https://github.com/diegopn/potoo-pseint-interpreter.git?rev=40c7ca01535e97356ab9ed0568b8fd2fe5972720#40c7ca01535e97356ab9ed0568b8fd2fe5972720"
+source = "git+https://github.com/diegopn/potoo-pseint-interpreter.git?rev=e70b3961d72b5126f20d4f79965f2390d3b96077#e70b3961d72b5126f20d4f79965f2390d3b96077"
 
 [[package]]
 name = "potoo-sl-interpreter"
 version = "0.3.0"
-source = "git+https://github.com/diegopn/potoo-sl-interpreter.git?rev=959af03f18a0692de81bc048e296e7a3c384274c#959af03f18a0692de81bc048e296e7a3c384274c"
+source = "git+https://github.com/diegopn/potoo-sl-interpreter.git?rev=14c5e7802cde05ebff3f7505ee6ceb7b16794daf#14c5e7802cde05ebff3f7505ee6ceb7b16794daf"
 
 [[package]]
 name = "potoo-visualg-interpreter"
