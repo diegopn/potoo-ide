@@ -7,6 +7,13 @@ pub(super) fn translate(portuguese: &'static str) -> &'static str {
             "Pick up where you left off or start turning your ideas into algorithms."
         }
         "Programas recentes" => "Recent programs",
+        "Nenhum projeto recente" => "No recent projects",
+        "Seus projetos aparecerão aqui quando você criar ou abrir um." => {
+            "Your projects will appear here when you create or open one."
+        }
+        "Escolha uma linguagem e configure seu projeto." => {
+            "Choose a language and set up your project."
+        }
         "Ver todos os programas recentes" => "View all recent programs",
         "Remover dos recentes" => "Remove from recent list",
         "Comece um novo programa" => "Start a new program",
@@ -22,6 +29,7 @@ pub(super) fn translate(portuguese: &'static str) -> &'static str {
         }
         "4 variantes" => "4 variants",
         "2 variantes" => "2 variants",
+        "variantes" => "variants",
         "Criar programa inicial (.clg)" => "Create a starter program (.clg)",
         "Criar programa inicial (.poti)" => "Create a starter program (.poti)",
         "Selecionar uma pasta" => "Choose a folder",
@@ -77,6 +85,20 @@ pub(super) fn translate(portuguese: &'static str) -> &'static str {
         "Criar item no projeto" => "Create project item",
         "Novo projeto" => "New project",
         "Criar projeto" => "Create project",
+        "1. Linguagem" => "1. Language",
+        "2. Detalhes do projeto" => "2. Project details",
+        "Escolha uma linguagem ou pseudolinguagem para o projeto." => {
+            "Choose a language or pseudolanguage for your project."
+        }
+        "Buscar linguagem ou variante" => "Search languages or variants",
+        "Todas" => "All",
+        "Pseudolinguagens" => "Pseudolanguages",
+        "Linguagens educacionais" => "Educational languages",
+        "Nenhuma linguagem encontrada." => "No languages found.",
+        "Defina o nome e a pasta onde o projeto será criado." => {
+            "Set the name and folder where the project will be created."
+        }
+        "A pasta do projeto será criada em" => "The project folder will be created at",
         "Criar um projeto Calango, G-Portugol, VisuAlg, Portugol Studio 2.0, Mapler ou Potigol" => {
             "Create a Calango, G-Portugol, VisuAlg, Portugol Studio 2.0, Mapler, or Potigol project"
         }
@@ -86,6 +108,7 @@ pub(super) fn translate(portuguese: &'static str) -> &'static str {
         "Linguagem/pseudolinguagem" => "Language/pseudolanguage",
         "Depuração encerrada com erro" => "Debugging ended with an error",
         "Variante do Portugol" => "Portugol variant",
+        "Variante" => "Variant",
         "Mapler" => "Mapler",
         "Variante do Potigol" => "Potigol variant",
         "Uma rotina executa ações sem devolver um resultado; cada linguagem define como seus parâmetros são passados." => {
@@ -106,7 +129,9 @@ pub(super) fn translate(portuguese: &'static str) -> &'static str {
         "Nome do projeto" => "Project name",
         "Por exemplo: Meu primeiro projeto" => "For example: My first project",
         "Meu projeto" => "My project",
+        "Meu Projeto" => "My Project",
         "Local do projeto" => "Project location",
+        "Voltar" => "Back",
         "Pasta" => "Folder",
         "Criar dentro de" => "Create inside",
         "Pasta do projeto" => "Project folder",
@@ -746,6 +771,12 @@ pub(super) fn translate(portuguese: &'static str) -> &'static str {
         "Crie um arquivo dentro do projeto atual." => "Create a file in the current project.",
         "Nome do arquivo" => "File name",
         "Nome do arquivo, por exemplo: exercicio-1" => "File name, for example: exercise-1",
+        "Nome sem extensão, por exemplo: exercicio-1" => {
+            "Name without extension, for example: exercise-1"
+        }
+        "Linguagem do projeto" => "Project language",
+        "Os novos arquivos usarão a extensão" => "New files will use the extension",
+        "Use a extensão deste projeto:" => "Use this project's extension:",
         "Linguagem" => "Language",
         "Cancelar" => "Cancel",
         "Alterações não salvas" => "Unsaved changes",

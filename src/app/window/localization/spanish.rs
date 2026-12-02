@@ -7,6 +7,13 @@ pub(super) fn translate(portuguese: &'static str) -> &'static str {
             "Continúa donde lo dejaste o empieza a convertir tus ideas en algoritmos."
         }
         "Programas recentes" => "Programas recientes",
+        "Nenhum projeto recente" => "No hay proyectos recientes",
+        "Seus projetos aparecerão aqui quando você criar ou abrir um." => {
+            "Tus proyectos aparecerán aquí cuando crees o abras uno."
+        }
+        "Escolha uma linguagem e configure seu projeto." => {
+            "Elige un lenguaje y configura tu proyecto."
+        }
         "Ver todos os programas recentes" => "Ver todos los programas recientes",
         "Remover dos recentes" => "Quitar de recientes",
         "Comece um novo programa" => "Empieza un programa nuevo",
@@ -22,6 +29,7 @@ pub(super) fn translate(portuguese: &'static str) -> &'static str {
         }
         "4 variantes" => "4 variantes",
         "2 variantes" => "2 variantes",
+        "variantes" => "variantes",
         "Criar programa inicial (.clg)" => "Crear un programa inicial (.clg)",
         "Criar programa inicial (.poti)" => "Crear un programa inicial (.poti)",
         "Selecionar uma pasta" => "Seleccionar una carpeta",
@@ -79,6 +87,20 @@ pub(super) fn translate(portuguese: &'static str) -> &'static str {
         "Criar item no projeto" => "Crear elemento del proyecto",
         "Novo projeto" => "Nuevo proyecto",
         "Criar projeto" => "Crear proyecto",
+        "1. Linguagem" => "1. Lenguaje",
+        "2. Detalhes do projeto" => "2. Detalles del proyecto",
+        "Escolha uma linguagem ou pseudolinguagem para o projeto." => {
+            "Elige un lenguaje o pseudolenguaje para el proyecto."
+        }
+        "Buscar linguagem ou variante" => "Buscar lenguajes o variantes",
+        "Todas" => "Todas",
+        "Pseudolinguagens" => "Pseudolenguajes",
+        "Linguagens educacionais" => "Lenguajes educativos",
+        "Nenhuma linguagem encontrada." => "No se encontraron lenguajes.",
+        "Defina o nome e a pasta onde o projeto será criado." => {
+            "Define el nombre y la carpeta donde se creará el proyecto."
+        }
+        "A pasta do projeto será criada em" => "La carpeta del proyecto se creará en",
         "Criar um projeto Calango, G-Portugol, VisuAlg, Portugol Studio 2.0, Mapler ou Potigol" => {
             "Crear un proyecto de Calango, G-Portugol, VisuAlg, Portugol Studio 2.0, Mapler o Potigol"
         }
@@ -88,6 +110,7 @@ pub(super) fn translate(portuguese: &'static str) -> &'static str {
         "Linguagem/pseudolinguagem" => "Lenguaje/pseudolenguaje",
         "Depuração encerrada com erro" => "La depuración terminó con un error",
         "Variante do Portugol" => "Variante de Portugol",
+        "Variante" => "Variante",
         "Mapler" => "Mapler",
         "Variante do Potigol" => "Variante de Potigol",
         "Uma rotina executa ações sem devolver um resultado; cada linguagem define como seus parâmetros são passados." => {
@@ -108,7 +131,9 @@ pub(super) fn translate(portuguese: &'static str) -> &'static str {
         "Nome do projeto" => "Nombre del proyecto",
         "Por exemplo: Meu primeiro projeto" => "Por ejemplo: Mi primer proyecto",
         "Meu projeto" => "Mi proyecto",
+        "Meu Projeto" => "Mi proyecto",
         "Local do projeto" => "Ubicación del proyecto",
+        "Voltar" => "Volver",
         "Pasta" => "Carpeta",
         "Criar dentro de" => "Crear dentro de",
         "Pasta do projeto" => "Carpeta del proyecto",
@@ -764,6 +789,12 @@ pub(super) fn translate(portuguese: &'static str) -> &'static str {
         "Nome do arquivo, por exemplo: exercicio-1" => {
             "Nombre del archivo, por ejemplo: ejercicio-1"
         }
+        "Nome sem extensão, por exemplo: exercicio-1" => {
+            "Nombre sin extensión, por ejemplo: ejercicio-1"
+        }
+        "Linguagem do projeto" => "Lenguaje del proyecto",
+        "Os novos arquivos usarão a extensão" => "Los archivos nuevos usarán la extensión",
+        "Use a extensão deste projeto:" => "Usa la extensión de este proyecto:",
         "Linguagem" => "Lenguaje",
         "Cancelar" => "Cancelar",
         "Alterações não salvas" => "Cambios sin guardar",

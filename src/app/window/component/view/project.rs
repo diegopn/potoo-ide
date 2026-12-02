@@ -7,7 +7,29 @@ impl MainWindow {
             .replace(self.project_root.clone());
         ui.project_files_for_new_items
             .replace(self.project_files.clone());
-        ui.default_new_language.set(self.new_file_language);
+        let active_project_language = self
+            .active_document_id
+            .and_then(|active_id| {
+                self.documents
+                    .iter()
+                    .find(|document| document.id == active_id)
+            })
+            .filter(|document| {
+                document.path.as_deref().is_some_and(|path| {
+                    self.project_root
+                        .as_deref()
+                        .is_some_and(|root| path.starts_with(root))
+                })
+            })
+            .map(|document| document.language)
+            .or_else(|| {
+                self.project_files
+                    .iter()
+                    .filter(|file| !file.is_directory)
+                    .find_map(|file| Language::from_path(&file.path))
+            })
+            .unwrap_or(self.new_file_language);
+        ui.default_new_language.set(active_project_language);
     }
     pub(super) fn sync_workspace_view(
         &self,
@@ -47,9 +69,6 @@ impl MainWindow {
 
         if ui.displayed_recent_paths != self.recent_paths {
             let recent_preview = &self.recent_paths[..self.recent_paths.len().min(2)];
-            ui.start_page
-                .recent_section
-                .set_visible(!self.recent_paths.is_empty());
             start_page::rebuild_recent_items(
                 &ui.start_page.recent_list,
                 recent_preview,

@@ -1,5 +1,4 @@
 use super::*;
-use crate::languages::project_templates::ProjectTemplateGroup;
 
 pub(in crate::app::window) fn show_open_file_dialog(
     parent: &gtk::ApplicationWindow,
@@ -129,7 +128,7 @@ pub(in crate::app::window) fn show_new_file_dialog(
 ) {
     let dialog = gtk::Window::new();
     dialog.set_title(Some(tr(ui_language, "Novo arquivo")));
-    dialog.set_default_size(680, 510);
+    dialog.set_default_size(600, 420);
     dialog.set_resizable(false);
     dialog.set_transient_for(Some(parent));
     dialog.set_modal(true);
@@ -142,32 +141,32 @@ pub(in crate::app::window) fn show_new_file_dialog(
 
     let dialog_content = gtk::Box::new(gtk::Orientation::Vertical, 0);
     dialog_content.add_css_class("potoo-dialog-surface");
-    let content = gtk::Box::new(gtk::Orientation::Vertical, 0);
+    let content = gtk::Box::new(gtk::Orientation::Vertical, 14);
     content.add_css_class("potoo-dialog-body");
     content.set_vexpand(true);
     content.set_margin_start(22);
     content.set_margin_end(22);
     content.set_margin_top(20);
     content.set_margin_bottom(20);
+
     let description = gtk::Label::new(Some(tr(
         ui_language,
         "Crie um arquivo dentro do projeto atual.",
     )));
     description.set_xalign(0.0);
+    description.set_wrap(true);
     description.add_css_class("potoo-dialog-intro");
-    description.set_margin_bottom(18);
     content.append(&description);
 
     let name_field = gtk::Box::new(gtk::Orientation::Vertical, 6);
     name_field.add_css_class("potoo-dialog-field");
-    name_field.set_margin_bottom(16);
     let name_label = gtk::Label::new(Some(tr(ui_language, "Nome do arquivo")));
     name_label.set_xalign(0.0);
     name_label.add_css_class("potoo-project-field-label");
     let name = gtk::Entry::new();
     name.set_placeholder_text(Some(tr(
         ui_language,
-        "Nome do arquivo, por exemplo: exercicio-1",
+        "Nome sem extensão, por exemplo: exercicio-1",
     )));
     name.set_text(tr(ui_language, "novo-arquivo"));
     name.add_css_class("potoo-project-name-entry");
@@ -175,152 +174,36 @@ pub(in crate::app::window) fn show_new_file_dialog(
     name_field.append(&name);
     content.append(&name_field);
 
-    let language_field = gtk::Box::new(gtk::Orientation::Vertical, 6);
-    language_field.add_css_class("potoo-dialog-field");
-    language_field.set_margin_bottom(16);
-    let language_label = gtk::Label::new(Some(tr(ui_language, "Linguagem/pseudolinguagem")));
-    language_label.set_xalign(0.0);
-    language_label.add_css_class("potoo-project-field-label");
-    let language_row = gtk::Box::new(gtk::Orientation::Horizontal, 8);
-    language_row.set_margin_top(1);
-    let portugol_button = language_option_button("Portugol", tr(ui_language, "4 variantes"));
-    let calango_button = language_option_button("Calango", ".clg");
-    let potigol_button = language_option_button("Potigol", tr(ui_language, "2 variantes"));
-    for button in [&portugol_button, &calango_button, &potigol_button] {
-        button.add_css_class("potoo-project-language-choice");
-        button.set_hexpand(true);
-    }
-    let default_template = ProjectTemplate::default_for_language(default_language);
-    match ProjectTemplateGroup::for_language(default_language) {
-        ProjectTemplateGroup::Portugol => portugol_button.add_css_class("selected"),
-        ProjectTemplateGroup::Potigol => potigol_button.add_css_class("selected"),
-        ProjectTemplateGroup::Calango => calango_button.add_css_class("selected"),
-    }
-    language_row.append(&portugol_button);
-    language_row.append(&calango_button);
-    language_row.append(&potigol_button);
-    language_field.append(&language_label);
-    language_field.append(&language_row);
-    content.append(&language_field);
+    let extension = default_language.extension();
+    let extension_field = gtk::Box::new(gtk::Orientation::Vertical, 4);
+    extension_field.add_css_class("potoo-project-selection-summary");
+    let extension_title = gtk::Label::new(Some(tr(ui_language, "Linguagem do projeto")));
+    extension_title.set_xalign(0.0);
+    extension_title.add_css_class("potoo-project-selection-title");
+    let language_name = gtk::Label::new(Some(default_language.label()));
+    language_name.set_xalign(0.0);
+    language_name.add_css_class("potoo-project-selection-detail");
+    let extension_detail = gtk::Label::new(Some(&format!(
+        "{} .{}",
+        tr(ui_language, "Os novos arquivos usarão a extensão"),
+        extension
+    )));
+    extension_detail.set_xalign(0.0);
+    extension_detail.add_css_class("potoo-project-destination-preview");
+    extension_field.append(&extension_title);
+    extension_field.append(&language_name);
+    extension_field.append(&extension_detail);
+    content.append(&extension_field);
 
-    let selected_template = Rc::new(Cell::new(default_template));
-    let variant_field = gtk::Box::new(gtk::Orientation::Vertical, 6);
-    variant_field.add_css_class("potoo-dialog-field");
-    variant_field.set_margin_bottom(16);
-    let variant_label = gtk::Label::new(None);
-    variant_label.set_xalign(0.0);
-    variant_label.add_css_class("potoo-project-field-label");
-    let portugol_variant_picker = gtk::DropDown::from_strings(
-        &super::project::project_template_variant_labels(ProjectTemplateGroup::Portugol),
-    );
-    portugol_variant_picker.add_css_class("potoo-settings-picker");
-    portugol_variant_picker.set_hexpand(true);
-    portugol_variant_picker.set_selected(project_template_variant_index(default_template));
-    let potigol_variant_picker = gtk::DropDown::from_strings(
-        &super::project::project_template_variant_labels(ProjectTemplateGroup::Potigol),
-    );
-    potigol_variant_picker.add_css_class("potoo-settings-picker");
-    potigol_variant_picker.set_hexpand(true);
-    potigol_variant_picker.set_selected(super::project::project_template_variant_index(
-        default_template,
-    ));
-    variant_field.append(&variant_label);
-    variant_field.append(&portugol_variant_picker);
-    variant_field.append(&potigol_variant_picker);
-    content.append(&variant_field);
-    match default_template.group() {
-        ProjectTemplateGroup::Portugol => {
-            variant_label.set_text(tr(ui_language, "Variante do Portugol"));
-            potigol_variant_picker.set_visible(false);
-        }
-        ProjectTemplateGroup::Potigol => {
-            variant_label.set_text(tr(ui_language, "Variante do Potigol"));
-            portugol_variant_picker.set_visible(false);
-        }
-        ProjectTemplateGroup::Calango => {
-            variant_field.set_visible(false);
-            portugol_variant_picker.set_visible(false);
-            potigol_variant_picker.set_visible(false);
-        }
-    }
-    portugol_variant_picker.connect_selected_notify({
-        let selected_template = selected_template.clone();
-        move |picker| {
-            if let Some(template) =
-                project_template_for_variant(Language::Portugol, picker.selected())
-            {
-                selected_template.set(template);
-            }
-        }
-    });
-    potigol_variant_picker.connect_selected_notify({
-        let selected_template = selected_template.clone();
-        move |picker| {
-            if let Some(template) =
-                project_template_for_variant(Language::Potigol, picker.selected())
-            {
-                selected_template.set(template);
-            }
-        }
-    });
-
-    let potigol_for_portugol = potigol_button.clone();
-    let calango_for_portugol = calango_button.clone();
-    let selected_for_portugol = selected_template.clone();
-    let variant_for_portugol = variant_field.clone();
-    let variant_label_for_portugol = variant_label.clone();
-    let portugol_picker_for_portugol = portugol_variant_picker.clone();
-    let potigol_picker_for_portugol = potigol_variant_picker.clone();
-    portugol_button.connect_clicked(move |button| {
-        button.add_css_class("selected");
-        potigol_for_portugol.remove_css_class("selected");
-        calango_for_portugol.remove_css_class("selected");
-        let template = ProjectTemplate::Portugol20;
-        selected_for_portugol.set(template);
-        variant_for_portugol.set_visible(true);
-        variant_label_for_portugol.set_text(tr(ui_language, "Variante do Portugol"));
-        portugol_picker_for_portugol.set_visible(true);
-        potigol_picker_for_portugol.set_visible(false);
-        portugol_picker_for_portugol.set_selected(super::project::project_template_variant_index(
-            ProjectTemplate::Visualg,
-        ));
-    });
-    let portugol_for_potigol = portugol_button.clone();
-    let calango_for_potigol = calango_button.clone();
-    let selected_for_potigol = selected_template.clone();
-    let variant_for_potigol = variant_field.clone();
-    let variant_label_for_potigol = variant_label.clone();
-    let portugol_picker_for_potigol = portugol_variant_picker.clone();
-    let potigol_picker_for_potigol = potigol_variant_picker.clone();
-    potigol_button.connect_clicked(move |button| {
-        button.add_css_class("selected");
-        portugol_for_potigol.remove_css_class("selected");
-        calango_for_potigol.remove_css_class("selected");
-        let template = ProjectTemplate::PotigolClassic;
-        selected_for_potigol.set(template);
-        variant_for_potigol.set_visible(true);
-        variant_label_for_potigol.set_text(tr(ui_language, "Variante do Potigol"));
-        portugol_picker_for_potigol.set_visible(false);
-        potigol_picker_for_potigol.set_visible(true);
-        potigol_picker_for_potigol.set_selected(super::project::project_template_variant_index(
-            ProjectTemplate::PotigolClassic,
-        ));
-    });
-    let portugol_for_calango = portugol_button.clone();
-    let potigol_for_calango = potigol_button.clone();
-    let selected_for_calango = selected_template.clone();
-    let variant_for_calango = variant_field.clone();
-    let portugol_picker_for_calango = portugol_variant_picker.clone();
-    let potigol_picker_for_calango = potigol_variant_picker.clone();
-    calango_button.connect_clicked(move |button| {
-        button.add_css_class("selected");
-        portugol_for_calango.remove_css_class("selected");
-        potigol_for_calango.remove_css_class("selected");
-        selected_for_calango.set(ProjectTemplate::Calango);
-        variant_for_calango.set_visible(false);
-        portugol_picker_for_calango.set_visible(false);
-        potigol_picker_for_calango.set_visible(false);
-    });
+    let error_label = gtk::Label::new(Some(&format!(
+        "{} .{}",
+        tr(ui_language, "Use a extensão deste projeto:"),
+        extension
+    )));
+    error_label.set_xalign(0.0);
+    error_label.add_css_class("potoo-project-error");
+    error_label.set_visible(false);
+    content.append(&error_label);
 
     let folder_field = gtk::Box::new(gtk::Orientation::Vertical, 6);
     folder_field.add_css_class("potoo-dialog-field");
@@ -334,7 +217,6 @@ pub(in crate::app::window) fn show_new_file_dialog(
     let folder_picker = gtk::DropDown::from_strings(&folder_names);
     folder_picker.add_css_class("potoo-settings-picker");
     folder_picker.set_hexpand(true);
-    folder_picker.set_margin_top(1);
     folder_field.append(&folder_label);
     folder_field.append(&folder_picker);
     content.append(&folder_field);
@@ -355,20 +237,41 @@ pub(in crate::app::window) fn show_new_file_dialog(
     dialog_content.append(&actions);
     dialog.set_child(Some(&dialog_content));
 
+    let is_matching_extension = |file_name: &str| {
+        Path::new(file_name)
+            .extension()
+            .and_then(|value| value.to_str())
+            .map_or(true, |value| value.eq_ignore_ascii_case(extension))
+    };
+    name.connect_changed({
+        let create_button = create_button.clone();
+        let error_label = error_label.clone();
+        move |entry| {
+            let file_name = entry.text();
+            let has_content = !file_name.trim().is_empty();
+            let extension_matches = is_matching_extension(file_name.as_str());
+            create_button.set_sensitive(has_content && extension_matches);
+            error_label.set_visible(has_content && !extension_matches);
+        }
+    });
+
     let dialog_for_cancel = dialog.clone();
     cancel_button.connect_clicked(move |_| dialog_for_cancel.close());
     let dialog_for_create = dialog.clone();
     let name_for_create = name.clone();
-    let selected_template_for_create = selected_template.clone();
     let folder_picker_for_create = folder_picker.clone();
     create_button.connect_clicked(move |_| {
+        let file_name = name_for_create.text().to_string();
+        if !is_matching_extension(&file_name) {
+            return;
+        }
         let relative_folder = folder_options
             .get(folder_picker_for_create.selected() as usize)
             .map(|(_, path)| path.clone())
             .unwrap_or_default();
         sender.input(MainWindowMsg::CreateFile(
-            name_for_create.text().to_string(),
-            selected_template_for_create.get(),
+            file_name,
+            ProjectTemplate::default_for_language(default_language),
             relative_folder,
         ));
         dialog_for_create.close();

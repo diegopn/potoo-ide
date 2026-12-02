@@ -221,10 +221,6 @@ pub(super) fn init(
         sender.input(MainWindowMsg::CursorMoved(1));
     }
     let recent_preview = &model.recent_paths[..model.recent_paths.len().min(2)];
-    widgets
-        .start_page
-        .recent_section
-        .set_visible(!model.recent_paths.is_empty());
     start_page::rebuild_recent_items(
         &widgets.start_page.recent_list,
         recent_preview,

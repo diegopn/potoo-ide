@@ -168,54 +168,23 @@ pub(super) fn build_window_content(
             &window_for_new_project,
             language_for_new_project.get(),
             ProjectTemplate::default_for_language(default_new_language_for_project.get()),
-            true,
             dark_theme_for_project.get(),
             sender_for_new_project.clone(),
         );
     });
 
-    let sender_for_start_portugol = sender.clone();
-    let window_for_start_portugol = window.clone();
-    let dark_for_start_portugol = dark_theme.clone();
-    let language_for_start_portugol = ui_language_state.clone();
-    start_page.portugol_button.connect_clicked(move |_| {
+    let sender_for_start_new_project = sender.clone();
+    let window_for_start_new_project = window.clone();
+    let default_language_for_start_project = default_new_language.clone();
+    let dark_for_start_new_project = dark_theme.clone();
+    let language_for_start_new_project = ui_language_state.clone();
+    start_page.new_project_button.connect_clicked(move |_| {
         show_new_project_dialog(
-            &window_for_start_portugol,
-            language_for_start_portugol.get(),
-            ProjectTemplate::GPortugol,
-            false,
-            dark_for_start_portugol.get(),
-            sender_for_start_portugol.clone(),
-        );
-    });
-
-    let sender_for_start_potigol = sender.clone();
-    let window_for_start_potigol = window.clone();
-    let dark_for_start_potigol = dark_theme.clone();
-    let language_for_start_potigol = ui_language_state.clone();
-    start_page.potigol_button.connect_clicked(move |_| {
-        show_new_project_dialog(
-            &window_for_start_potigol,
-            language_for_start_potigol.get(),
-            ProjectTemplate::PotigolClassic,
-            false,
-            dark_for_start_potigol.get(),
-            sender_for_start_potigol.clone(),
-        );
-    });
-
-    let sender_for_start_calango = sender.clone();
-    let window_for_start_calango = window.clone();
-    let dark_for_start_calango = dark_theme.clone();
-    let language_for_start_calango = ui_language_state.clone();
-    start_page.calango_button.connect_clicked(move |_| {
-        show_new_project_dialog(
-            &window_for_start_calango,
-            language_for_start_calango.get(),
-            ProjectTemplate::Calango,
-            false,
-            dark_for_start_calango.get(),
-            sender_for_start_calango.clone(),
+            &window_for_start_new_project,
+            language_for_start_new_project.get(),
+            ProjectTemplate::default_for_language(default_language_for_start_project.get()),
+            dark_for_start_new_project.get(),
+            sender_for_start_new_project.clone(),
         );
     });
 

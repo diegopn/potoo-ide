@@ -71,6 +71,7 @@ impl ProjectTemplate {
             .collect()
     }
 
+    #[cfg(test)]
     pub(crate) fn for_group_order(group: ProjectTemplateGroup, order: u32) -> Option<Self> {
         if group == ProjectTemplateGroup::Calango {
             return None;
@@ -89,9 +90,35 @@ pub(crate) enum ProjectTemplateGroup {
 }
 
 impl ProjectTemplateGroup {
+    pub(crate) const ALL: [Self; 3] = [Self::Portugol, Self::Calango, Self::Potigol];
+
+    #[cfg(test)]
     pub(crate) fn for_language(language: Language) -> Self {
         language.profile().default_template.group()
     }
+
+    pub(crate) fn display_name(self) -> &'static str {
+        match self {
+            Self::Portugol => "Portugol",
+            Self::Calango => "Calango",
+            Self::Potigol => "Potigol",
+        }
+    }
+
+    pub(crate) fn category(self) -> ProjectTemplateCategory {
+        match self {
+            Self::Portugol => ProjectTemplateCategory::Portugol,
+            Self::Calango => ProjectTemplateCategory::Pseudolanguage,
+            Self::Potigol => ProjectTemplateCategory::EducationalLanguage,
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum ProjectTemplateCategory {
+    Portugol,
+    Pseudolanguage,
+    EducationalLanguage,
 }
 
 #[derive(Clone, Copy, Debug)]
