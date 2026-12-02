@@ -14,6 +14,11 @@
     <p>O suporte atual inclui Portugol Studio, VisuAlg, G-Portugol, Portugol Mapler, Calango e Potigol. Cada linguagem usa seu próprio interpretador, preservando suas regras e sua sintaxe. A interface está disponível em português, inglês e espanhol.</p>
   </description>
   <releases>
+    <release version="0.4.0" date="2026-12-02" type="stable">
+      <description>
+        <p>Torna a tela inicial mais compacta e inclui nela um assistente em etapas para criar projetos. A seleção de linguagem pode ser pesquisada e filtrada, e novos arquivos seguem a extensão do projeto ativo.</p>
+      </description>
+    </release>
     <release version="0.3.1" date="2026-11-30" type="stable">
       <description>
         <p>Melhora a distribuição dos instaladores com assinatura e verificação de integridade, além de ajustes de compatibilidade.</p>
