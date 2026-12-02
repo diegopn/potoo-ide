@@ -649,11 +649,6 @@ button.potoo-project-filter-chip.selected {
   border: 1px solid var(--potoo-border);
 }
 
-.potoo-new-file-language-info {
-  padding: 2px 0;
-  background-color: transparent;
-}
-
 .potoo-new-file-path {
   padding: 2px 0;
   color: var(--potoo-text-muted);
@@ -1951,6 +1946,19 @@ button.potoo-about-link:hover image.potoo-icon {
   border-color: var(--potoo-accent);
   outline-style: none;
   box-shadow: inset 0 -2px var(--potoo-accent);
+}
+
+.potoo-dialog-surface entry.potoo-new-file-name-entry {
+  border-right: 0;
+}
+
+.potoo-new-file-language-suffix {
+  min-height: 38px;
+  padding: 0 11px;
+  background-color: var(--potoo-surface-bg);
+  border: 1px solid var(--potoo-border);
+  color: var(--potoo-text-secondary);
+  font-size: 13px;
 }
 
 window.potoo-window dropdown.potoo-settings-picker,

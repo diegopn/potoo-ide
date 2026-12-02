@@ -153,44 +153,32 @@ pub(in crate::app::window) fn show_new_file_dialog(
     content.append(&description);
 
     let extension = default_language.extension();
-    let default_file_name = format!("{}.{}", tr(ui_language, "novo-arquivo"), extension);
-    let example_file_name = format!(
-        "{}.{}",
-        tr(ui_language, "Nome do arquivo, por exemplo: exercicio-1"),
-        extension
-    );
+    let default_file_name = tr(ui_language, "novo-arquivo");
+    let example_file_name = tr(ui_language, "Nome do arquivo, por exemplo: exercicio-1");
     let name_field = gtk::Box::new(gtk::Orientation::Vertical, 6);
     name_field.add_css_class("potoo-dialog-field");
     let name_label = gtk::Label::new(Some(tr(ui_language, "Nome do arquivo")));
     name_label.set_xalign(0.0);
     name_label.add_css_class("potoo-project-field-label");
+    let name_row = gtk::Box::new(gtk::Orientation::Horizontal, 0);
+    name_row.set_hexpand(true);
     let name = gtk::Entry::new();
     name.set_placeholder_text(Some(&example_file_name));
-    name.set_text(&default_file_name);
+    name.set_text(default_file_name);
+    name.set_hexpand(true);
     name.add_css_class("potoo-project-name-entry");
+    name.add_css_class("potoo-new-file-name-entry");
+    let language_suffix_text = format!("{} · .{extension}", default_language.label());
+    let language_suffix = gtk::Label::new(Some(&language_suffix_text));
+    language_suffix.set_xalign(1.0);
+    language_suffix.set_valign(gtk::Align::Center);
+    language_suffix.set_tooltip_text(Some(&language_suffix_text));
+    language_suffix.add_css_class("potoo-new-file-language-suffix");
+    name_row.append(&name);
+    name_row.append(&language_suffix);
     name_field.append(&name_label);
-    name_field.append(&name);
+    name_field.append(&name_row);
     content.append(&name_field);
-
-    let extension_field = gtk::Box::new(gtk::Orientation::Vertical, 4);
-    extension_field.add_css_class("potoo-new-file-language-info");
-    let extension_title = gtk::Label::new(Some(tr(ui_language, "Linguagem do projeto")));
-    extension_title.set_xalign(0.0);
-    extension_title.add_css_class("potoo-project-selection-title");
-    let language_name = gtk::Label::new(Some(default_language.label()));
-    language_name.set_xalign(0.0);
-    language_name.add_css_class("potoo-project-selection-detail");
-    let extension_detail = gtk::Label::new(Some(&format!(
-        "{} .{}",
-        tr(ui_language, "Os novos arquivos usarão a extensão"),
-        extension
-    )));
-    extension_detail.set_xalign(0.0);
-    extension_detail.add_css_class("potoo-project-destination-preview");
-    extension_field.append(&extension_title);
-    extension_field.append(&language_name);
-    extension_field.append(&extension_detail);
-    content.append(&extension_field);
 
     let error_label = gtk::Label::new(Some(&format!(
         "{} .{}",
@@ -244,12 +232,15 @@ pub(in crate::app::window) fn show_new_file_dialog(
     name.connect_changed({
         let create_button = create_button.clone();
         let error_label = error_label.clone();
+        let language_suffix = language_suffix.clone();
         move |entry| {
             let file_name = entry.text();
             let has_content = !file_name.trim().is_empty();
             let extension_matches = is_matching_extension(file_name.as_str());
+            let has_explicit_extension = Path::new(file_name.as_str()).extension().is_some();
             create_button.set_sensitive(has_content && extension_matches);
             error_label.set_visible(has_content && !extension_matches);
+            language_suffix.set_visible(!(has_explicit_extension && extension_matches));
         }
     });
 
