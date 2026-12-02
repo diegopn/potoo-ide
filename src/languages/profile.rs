@@ -387,6 +387,7 @@ mod tests {
                 Language::Calango,
                 crate::languages::calango::diagnostics::analyze,
                 crate::languages::calango::syntax_analysis::views::source_line_code,
+                crate::languages::calango::syntax_analysis::views::is_blank_or_line_comment,
                 crate::languages::calango::syntax_analysis::views::without_literals_and_comments,
                 Some(crate::languages::calango::learning::profile_declared_array_bounds),
                 Some(crate::languages::calango::syntax_analysis::views::debugger_prefix),

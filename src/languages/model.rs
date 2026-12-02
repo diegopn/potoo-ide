@@ -494,6 +494,10 @@ mod project_template_catalog_tests {
             assert_eq!(profile.template, template);
             assert_eq!(profile.language, language);
             assert_eq!(profile.group, group);
+            assert_eq!(
+                ProjectTemplate::for_group_order(group, order),
+                (group != ProjectTemplateGroup::Calango).then_some(template)
+            );
             assert_eq!(profile.sample, sample);
             assert_eq!(profile.new_file_sample, new_file_sample);
             assert_eq!(template.file_name(), language.file_name());
