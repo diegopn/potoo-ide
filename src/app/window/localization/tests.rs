@@ -32,6 +32,7 @@ pub(in crate::app::window) const UI_TRANSLATION_KEYS: &[&str] = &[
     "Aguardando a próxima linha…",
     "Selecionar uma pasta",
     "Abra um projeto que não aparece na lista.",
+    "Abra um arquivo existente.",
     "Abra um arquivo .por, .alg, .poti, .gpt, .clg ou .mapler.",
     "Projeto",
     "Abrir um programa recente",

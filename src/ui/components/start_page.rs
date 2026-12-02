@@ -65,7 +65,7 @@ pub(crate) fn build_start_page(language: UiLanguage) -> StartPageUi {
     home.append(&intro);
 
     let recent_section = gtk::Box::new(gtk::Orientation::Vertical, 0);
-    recent_section.set_margin_top(20);
+    recent_section.set_margin_top(28);
 
     let recent_heading = gtk::Label::new(Some(tr(language, "Programas recentes")));
     recent_heading.set_xalign(0.0);
@@ -109,7 +109,7 @@ pub(crate) fn build_start_page(language: UiLanguage) -> StartPageUi {
     home.insert_child_after(&new_project_button, Some(&intro));
 
     let existing_section = gtk::Box::new(gtk::Orientation::Vertical, 0);
-    existing_section.set_margin_top(22);
+    existing_section.set_margin_top(30);
     let existing_heading = gtk::Label::new(Some(tr(language, "Retome um trabalho existente")));
     existing_heading.set_xalign(0.0);
     existing_heading.set_margin_bottom(8);
@@ -129,7 +129,7 @@ pub(crate) fn build_start_page(language: UiLanguage) -> StartPageUi {
         language,
         "open-document",
         "Abrir arquivo",
-        "Abra um arquivo .por, .alg, .poti, .gpt, .clg ou .mapler.",
+        "Abra um arquivo existente.",
         "potoo-start-open-file",
     );
     open_actions.append(&open_folder_button);

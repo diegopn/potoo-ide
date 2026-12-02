@@ -39,6 +39,7 @@ pub(super) fn translate(portuguese: &'static str) -> &'static str {
         "Abra um arquivo .por, .alg, .poti, .gpt, .clg ou .mapler." => {
             "Abre un archivo .por, .alg, .poti, .gpt, .clg o .mapler."
         }
+        "Abra um arquivo existente." => "Abre un archivo existente.",
         "Projeto" => "Proyecto",
         "Abrir um programa recente" => "Abrir un programa reciente",
         "O arquivo ou a pasta recente não está mais disponível." => {
