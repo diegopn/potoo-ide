@@ -542,15 +542,15 @@ button.potoo-project-variant-choice {
 }
 
 button.potoo-project-language-result {
-  min-height: 48px;
-  padding: 7px 14px;
+  min-height: 42px;
+  padding: 5px 14px;
   background-color: var(--potoo-surface-bg);
   border: 1px solid var(--potoo-border);
 }
 
 button.potoo-project-variant-choice {
   min-height: 48px;
-  padding: 7px 14px;
+  padding: 10px 14px 7px;
 }
 
 .potoo-project-wizard-steps {
@@ -599,7 +599,7 @@ button.potoo-project-filter-chip.selected {
 }
 
 .potoo-project-language-scroll,
-.potoo-project-language-grid {
+.potoo-project-language-list {
   background-color: transparent;
 }
 

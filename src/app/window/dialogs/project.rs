@@ -287,14 +287,9 @@ pub(in crate::app::window) fn build_new_project_wizard(
         .vscrollbar_policy(gtk::PolicyType::Automatic)
         .build();
     language_scroll.add_css_class("potoo-project-language-scroll");
-    let language_grid = gtk::Grid::new();
-    language_grid.set_row_spacing(8);
-    language_grid.set_column_spacing(8);
-    language_grid.set_column_homogeneous(true);
-    language_grid.set_row_homogeneous(true);
-    language_grid.set_hexpand(true);
-    language_grid.add_css_class("potoo-project-language-grid");
-    language_scroll.set_child(Some(&language_grid));
+    let language_list = gtk::Box::new(gtk::Orientation::Vertical, 8);
+    language_list.add_css_class("potoo-project-language-list");
+    language_scroll.set_child(Some(&language_list));
     language_page.append(&language_scroll);
 
     let empty_language_state =
@@ -319,7 +314,7 @@ pub(in crate::app::window) fn build_new_project_wizard(
     let selected_template = Rc::new(Cell::new(default_template));
     let selected_group = default_template.group();
     let mut language_choices = Vec::new();
-    for (index, (group, detail)) in language_groups.into_iter().enumerate() {
+    for (group, detail) in language_groups {
         let group_name = project_template_group_name(group);
         let button = language_option_button(group_name, &detail);
         button.add_css_class("potoo-project-language-choice");
@@ -329,7 +324,7 @@ pub(in crate::app::window) fn build_new_project_wizard(
         if group == selected_group {
             button.add_css_class("selected");
         }
-        language_grid.attach(&button, (index % 3) as i32, (index / 3) as i32, 1, 1);
+        language_list.append(&button);
 
         let variants = ProjectTemplate::in_group(group)
             .into_iter()
