@@ -192,6 +192,38 @@ fn update_project_destination_preview(
     preview.set_tooltip_text(Some(&text));
 }
 
+fn update_project_wizard_step(
+    step: u8,
+    language_indicator: &gtk::Label,
+    details_indicator: &gtk::Label,
+    progress: &gtk::Box,
+    language_label: &gtk::Label,
+    details_label: &gtk::Label,
+) {
+    let language_complete = step > 1;
+    if language_complete {
+        language_indicator.remove_css_class("selected");
+        language_indicator.add_css_class("completed");
+        language_label.remove_css_class("selected");
+        language_label.add_css_class("completed");
+    } else {
+        language_indicator.remove_css_class("completed");
+        language_indicator.add_css_class("selected");
+        language_label.remove_css_class("completed");
+        language_label.add_css_class("selected");
+    }
+
+    if step > 1 {
+        details_indicator.add_css_class("selected");
+        details_label.add_css_class("selected");
+    } else {
+        details_indicator.remove_css_class("selected");
+        details_label.remove_css_class("selected");
+    }
+
+    progress.set_size_request(if step > 1 { 292 } else { 146 }, 2);
+}
+
 pub(in crate::app::window) fn show_new_project_dialog(
     parent: &gtk::ApplicationWindow,
     ui_language: UiLanguage,
@@ -201,7 +233,7 @@ pub(in crate::app::window) fn show_new_project_dialog(
 ) {
     let dialog = gtk::Window::new();
     dialog.set_title(Some(tr(ui_language, "Criar projeto")));
-    dialog.set_default_size(940, 700);
+    dialog.set_default_size(940, 650);
     dialog.set_resizable(true);
     dialog.set_transient_for(Some(parent));
     dialog.set_modal(true);
@@ -247,15 +279,67 @@ pub(in crate::app::window) fn build_new_project_wizard(
     content.set_margin_top(20);
     content.set_margin_bottom(20);
 
-    let step_row = gtk::Box::new(gtk::Orientation::Horizontal, 8);
+    let step_row = gtk::Box::new(gtk::Orientation::Vertical, 3);
     step_row.add_css_class("potoo-project-wizard-steps");
-    let language_step = gtk::Label::new(Some(tr(ui_language, "1. Linguagem")));
-    language_step.add_css_class("potoo-project-wizard-step");
-    language_step.add_css_class("selected");
-    let details_step = gtk::Label::new(Some(tr(ui_language, "2. Detalhes do projeto")));
-    details_step.add_css_class("potoo-project-wizard-step");
-    step_row.append(&language_step);
-    step_row.append(&details_step);
+    step_row.set_width_request(584);
+    step_row.set_halign(gtk::Align::Center);
+
+    let step_track = gtk::Overlay::new();
+    step_track.set_size_request(584, 26);
+    let step_track_line = gtk::Box::new(gtk::Orientation::Horizontal, 0);
+    step_track_line.add_css_class("potoo-project-stepper-track");
+    step_track_line.set_size_request(292, 2);
+    step_track_line.set_halign(gtk::Align::Center);
+    step_track_line.set_valign(gtk::Align::Center);
+    step_track.set_child(Some(&step_track_line));
+
+    let step_progress = gtk::Box::new(gtk::Orientation::Horizontal, 0);
+    step_progress.add_css_class("potoo-project-stepper-progress");
+    step_progress.set_size_request(146, 2);
+    step_progress.set_margin_start(146);
+    step_progress.set_halign(gtk::Align::Start);
+    step_progress.set_valign(gtk::Align::Center);
+    step_track.add_overlay(&step_progress);
+
+    let indicator_row = gtk::Box::new(gtk::Orientation::Horizontal, 0);
+    indicator_row.set_hexpand(true);
+    indicator_row.set_vexpand(true);
+    let language_indicator = gtk::Label::new(Some("1"));
+    language_indicator.add_css_class("potoo-project-step-indicator");
+    language_indicator.set_size_request(24, 24);
+    language_indicator.set_hexpand(true);
+    language_indicator.set_halign(gtk::Align::Center);
+    language_indicator.set_valign(gtk::Align::Center);
+    let details_indicator = gtk::Label::new(Some("2"));
+    details_indicator.add_css_class("potoo-project-step-indicator");
+    details_indicator.set_size_request(24, 24);
+    details_indicator.set_hexpand(true);
+    details_indicator.set_halign(gtk::Align::Center);
+    details_indicator.set_valign(gtk::Align::Center);
+    indicator_row.append(&language_indicator);
+    indicator_row.append(&details_indicator);
+    step_track.add_overlay(&indicator_row);
+    step_row.append(&step_track);
+
+    let step_labels = gtk::Box::new(gtk::Orientation::Horizontal, 0);
+    step_labels.set_size_request(584, -1);
+    let language_step = gtk::Label::new(Some(tr(ui_language, "Linguagem")));
+    language_step.add_css_class("potoo-project-step-label");
+    language_step.set_hexpand(true);
+    let details_step = gtk::Label::new(Some(tr(ui_language, "Detalhes do projeto")));
+    details_step.add_css_class("potoo-project-step-label");
+    details_step.set_hexpand(true);
+    step_labels.append(&language_step);
+    step_labels.append(&details_step);
+    step_row.append(&step_labels);
+    update_project_wizard_step(
+        1,
+        &language_indicator,
+        &details_indicator,
+        &step_progress,
+        &language_step,
+        &details_step,
+    );
     content.append(&step_row);
 
     let pages = gtk::Stack::new();
@@ -264,17 +348,30 @@ pub(in crate::app::window) fn build_new_project_wizard(
     pages.set_transition_type(gtk::StackTransitionType::SlideLeftRight);
 
     let language_page = gtk::Box::new(gtk::Orientation::Vertical, 12);
+    let language_intro = gtk::Box::new(gtk::Orientation::Vertical, 2);
+    let language_heading =
+        gtk::Label::new(Some(tr(ui_language, "Escolha uma linguagem para começar")));
+    language_heading.set_xalign(0.0);
+    language_heading.set_wrap(true);
+    language_heading.add_css_class("potoo-project-language-heading");
     let language_description = gtk::Label::new(Some(tr(
         ui_language,
-        "Escolha uma linguagem ou pseudolinguagem para o projeto.",
+        "Filtre por grupo e selecione a linguagem do projeto.",
     )));
     language_description.set_xalign(0.0);
     language_description.set_wrap(true);
     language_description.add_css_class("potoo-dialog-intro");
-    language_page.append(&language_description);
+    language_intro.append(&language_heading);
+    language_intro.append(&language_description);
+    language_page.append(&language_intro);
 
     let search = gtk::Entry::new();
-    search.set_placeholder_text(Some(tr(ui_language, "Buscar linguagem ou variante")));
+    search.set_placeholder_text(Some(tr(ui_language, "Buscar linguagem")));
+    search.set_icon_from_icon_name(
+        gtk::EntryIconPosition::Primary,
+        Some("system-search-symbolic"),
+    );
+    search.set_icon_activatable(gtk::EntryIconPosition::Primary, false);
     search.add_css_class("potoo-project-search");
     language_page.append(&search);
 
@@ -297,7 +394,8 @@ pub(in crate::app::window) fn build_new_project_wizard(
     language_page.append(&filter_row);
 
     let language_scroll = gtk::ScrolledWindow::builder()
-        .vexpand(true)
+        .max_content_height(275)
+        .propagate_natural_height(true)
         .hscrollbar_policy(gtk::PolicyType::Never)
         .vscrollbar_policy(gtk::PolicyType::Automatic)
         .build();
@@ -639,6 +737,9 @@ pub(in crate::app::window) fn build_new_project_wizard(
     cancel_button.connect_clicked(move |_| on_cancel());
 
     let pages_for_continue = pages.clone();
+    let language_indicator_for_continue = language_indicator.clone();
+    let details_indicator_for_continue = details_indicator.clone();
+    let progress_for_continue = step_progress.clone();
     let language_step_for_continue = language_step.clone();
     let details_step_for_continue = details_step.clone();
     let back_for_continue = back_button.clone();
@@ -646,14 +747,23 @@ pub(in crate::app::window) fn build_new_project_wizard(
     let create_for_continue = create_button.clone();
     continue_button.connect_clicked(move |_| {
         pages_for_continue.set_visible_child_name("details");
-        language_step_for_continue.remove_css_class("selected");
-        details_step_for_continue.add_css_class("selected");
+        update_project_wizard_step(
+            2,
+            &language_indicator_for_continue,
+            &details_indicator_for_continue,
+            &progress_for_continue,
+            &language_step_for_continue,
+            &details_step_for_continue,
+        );
         back_for_continue.set_visible(true);
         continue_for_continue.set_visible(false);
         create_for_continue.set_visible(true);
     });
 
     let pages_for_back = pages.clone();
+    let language_indicator_for_back = language_indicator.clone();
+    let details_indicator_for_back = details_indicator.clone();
+    let progress_for_back = step_progress.clone();
     let language_step_for_back = language_step.clone();
     let details_step_for_back = details_step.clone();
     let back_for_back = back_button.clone();
@@ -661,8 +771,14 @@ pub(in crate::app::window) fn build_new_project_wizard(
     let create_for_back = create_button.clone();
     back_button.connect_clicked(move |_| {
         pages_for_back.set_visible_child_name("language");
-        details_step_for_back.remove_css_class("selected");
-        language_step_for_back.add_css_class("selected");
+        update_project_wizard_step(
+            1,
+            &language_indicator_for_back,
+            &details_indicator_for_back,
+            &progress_for_back,
+            &language_step_for_back,
+            &details_step_for_back,
+        );
         back_for_back.set_visible(false);
         continue_for_back.set_visible(true);
         create_for_back.set_visible(false);

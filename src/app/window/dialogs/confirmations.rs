@@ -128,13 +128,16 @@ pub(in crate::app::window) fn show_potoo_confirmation(
     actions_row.add_css_class("potoo-dialog-actions");
     let spacer = gtk::Box::new(gtk::Orientation::Horizontal, 0);
     spacer.set_hexpand(true);
-    actions_row.append(&spacer);
 
     let response_sent = Rc::new(Cell::new(false));
     let on_response: Rc<dyn Fn(usize)> = Rc::new(on_response);
+    let mut cancel_buttons = Vec::new();
+    let mut other_buttons = Vec::new();
     for (index, label) in actions.into_iter().enumerate() {
         let button = gtk::Button::with_label(tr(language, label));
-        button.add_css_class(if Some(index) == destructive_action {
+        button.add_css_class(if label == "Cancelar" {
+            "potoo-destructive-button"
+        } else if Some(index) == destructive_action {
             "potoo-destructive-button"
         } else if Some(index) == primary_action {
             "potoo-run-button"
@@ -150,6 +153,17 @@ pub(in crate::app::window) fn show_potoo_confirmation(
             }
             dialog_for_button.close();
         });
+        if label == "Cancelar" {
+            cancel_buttons.push(button);
+        } else {
+            other_buttons.push(button);
+        }
+    }
+    for button in cancel_buttons {
+        actions_row.append(&button);
+    }
+    actions_row.append(&spacer);
+    for button in other_buttons {
         actions_row.append(&button);
     }
     surface.append(&actions_row);

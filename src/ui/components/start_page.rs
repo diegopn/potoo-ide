@@ -34,20 +34,22 @@ pub(crate) fn build_start_page(language: UiLanguage) -> StartPageUi {
     content.add_css_class("potoo-start-content");
     content.set_halign(gtk::Align::Center);
     content.set_size_request(860, -1);
+    content.set_vexpand(true);
     content.set_margin_start(24);
     content.set_margin_end(24);
-    content.set_margin_top(24);
-    content.set_margin_bottom(8);
+    content.set_margin_top(40);
+    content.set_margin_bottom(24);
 
     let pages = gtk::Stack::new();
     pages.set_hexpand(true);
     pages.set_vexpand(true);
     pages.set_vhomogeneous(false);
     let home = gtk::Box::new(gtk::Orientation::Vertical, 0);
+    home.set_vexpand(true);
 
     let intro = gtk::Box::new(gtk::Orientation::Vertical, 8);
     intro.add_css_class("potoo-start-intro");
-    intro.set_margin_bottom(16);
+    intro.set_margin_bottom(24);
     let title = gtk::Label::new(Some(tr(language, "Vamos programar?")));
     title.set_xalign(0.0);
     title.add_css_class("potoo-start-title");
@@ -63,13 +65,13 @@ pub(crate) fn build_start_page(language: UiLanguage) -> StartPageUi {
     home.append(&intro);
 
     let recent_section = gtk::Box::new(gtk::Orientation::Vertical, 0);
-    recent_section.set_margin_top(14);
+    recent_section.set_margin_top(20);
 
     let recent_heading = gtk::Label::new(Some(tr(language, "Programas recentes")));
     recent_heading.set_xalign(0.0);
     recent_heading.add_css_class("potoo-start-section-title");
     let recent_heading_row = gtk::Box::new(gtk::Orientation::Horizontal, 0);
-    recent_heading_row.set_margin_bottom(8);
+    recent_heading_row.set_margin_bottom(12);
     recent_heading_row.append(&recent_heading);
 
     let recent_list = gtk::Box::new(gtk::Orientation::Vertical, 0);
@@ -103,29 +105,37 @@ pub(crate) fn build_start_page(language: UiLanguage) -> StartPageUi {
         "Escolha uma linguagem e configure seu projeto.",
         "potoo-start-new-project",
     );
-    new_project_button.set_margin_top(14);
+    new_project_button.set_margin_top(18);
     home.insert_child_after(&new_project_button, Some(&intro));
 
+    let existing_section = gtk::Box::new(gtk::Orientation::Vertical, 0);
+    existing_section.set_margin_top(22);
+    let existing_heading = gtk::Label::new(Some(tr(language, "Retome um trabalho existente")));
+    existing_heading.set_xalign(0.0);
+    existing_heading.set_margin_bottom(8);
+    existing_heading.add_css_class("potoo-start-section-title");
+    existing_section.append(&existing_heading);
+
     let open_actions = gtk::Box::new(gtk::Orientation::Horizontal, 8);
-    open_actions.set_margin_top(14);
     open_actions.set_homogeneous(true);
     let open_folder_button = open_option(
         language,
         "folder-open",
-        "Abrir projeto",
-        "",
+        "Selecionar uma pasta",
+        "Abra um projeto que não aparece na lista.",
         "potoo-start-open-folder",
     );
     let open_file_button = open_option(
         language,
         "open-document",
         "Abrir arquivo",
-        "",
+        "Abra um arquivo .por, .alg, .poti, .gpt, .clg ou .mapler.",
         "potoo-start-open-file",
     );
     open_actions.append(&open_folder_button);
     open_actions.append(&open_file_button);
-    home.append(&open_actions);
+    existing_section.append(&open_actions);
+    home.append(&existing_section);
 
     pages.add_named(&home, Some("home"));
 

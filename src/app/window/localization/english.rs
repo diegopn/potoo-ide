@@ -85,12 +85,12 @@ pub(super) fn translate(portuguese: &'static str) -> &'static str {
         "Criar item no projeto" => "Create project item",
         "Novo projeto" => "New project",
         "Criar projeto" => "Create project",
-        "1. Linguagem" => "1. Language",
-        "2. Detalhes do projeto" => "2. Project details",
-        "Escolha uma linguagem ou pseudolinguagem para o projeto." => {
-            "Choose a language or pseudolanguage for your project."
+        "Detalhes do projeto" => "Project details",
+        "Escolha uma linguagem para começar" => "Choose a language to get started",
+        "Filtre por grupo e selecione a linguagem do projeto." => {
+            "Filter by group and select the project language."
         }
-        "Buscar linguagem ou variante" => "Search languages or variants",
+        "Buscar linguagem" => "Search languages",
         "Todas" => "All",
         "Pseudolinguagens" => "Pseudolanguages",
         "Linguagens educacionais" => "Educational languages",
@@ -773,9 +773,6 @@ pub(super) fn translate(portuguese: &'static str) -> &'static str {
         "Crie um arquivo dentro do projeto atual." => "Create a file in the current project.",
         "Nome do arquivo" => "File name",
         "Nome do arquivo, por exemplo: exercicio-1" => "File name, for example: exercise-1",
-        "Nome sem extensão, por exemplo: exercicio-1" => {
-            "Name without extension, for example: exercise-1"
-        }
         "Linguagem do projeto" => "Project language",
         "Os novos arquivos usarão a extensão" => "New files will use the extension",
         "Use a extensão deste projeto:" => "Use this project's extension:",

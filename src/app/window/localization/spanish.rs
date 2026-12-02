@@ -87,12 +87,12 @@ pub(super) fn translate(portuguese: &'static str) -> &'static str {
         "Criar item no projeto" => "Crear elemento del proyecto",
         "Novo projeto" => "Nuevo proyecto",
         "Criar projeto" => "Crear proyecto",
-        "1. Linguagem" => "1. Lenguaje",
-        "2. Detalhes do projeto" => "2. Detalles del proyecto",
-        "Escolha uma linguagem ou pseudolinguagem para o projeto." => {
-            "Elige un lenguaje o pseudolenguaje para el proyecto."
+        "Detalhes do projeto" => "Detalles del proyecto",
+        "Escolha uma linguagem para começar" => "Elige un lenguaje para empezar",
+        "Filtre por grupo e selecione a linguagem do projeto." => {
+            "Filtra por grupo y selecciona el lenguaje del proyecto."
         }
-        "Buscar linguagem ou variante" => "Buscar lenguajes o variantes",
+        "Buscar linguagem" => "Buscar lenguajes",
         "Todas" => "Todas",
         "Pseudolinguagens" => "Pseudolenguajes",
         "Linguagens educacionais" => "Lenguajes educativos",
@@ -790,9 +790,6 @@ pub(super) fn translate(portuguese: &'static str) -> &'static str {
         "Nome do arquivo" => "Nombre del archivo",
         "Nome do arquivo, por exemplo: exercicio-1" => {
             "Nombre del archivo, por ejemplo: ejercicio-1"
-        }
-        "Nome sem extensão, por exemplo: exercicio-1" => {
-            "Nombre sin extensión, por ejemplo: ejercicio-1"
         }
         "Linguagem do projeto" => "Lenguaje del proyecto",
         "Os novos arquivos usarão a extensão" => "Los archivos nuevos usarán la extensión",

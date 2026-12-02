@@ -82,7 +82,7 @@ window.potoo-window {
 }
 
 .potoo-start-recent-row {
-  min-height: 42px;
+  min-height: 52px;
 }
 
 button.potoo-start-recent-more {
@@ -105,8 +105,8 @@ button.potoo-start-recent-more:hover {
 }
 
 button.potoo-start-recent-open {
-  min-height: 42px;
-  padding: 4px 12px;
+  min-height: 50px;
+  padding: 6px 14px;
   background-color: transparent;
   background-image: none;
   border: 0;
@@ -194,8 +194,8 @@ button.potoo-start-recent-open-action:hover {
 button.potoo-start-new-project,
 button.potoo-start-open-folder,
 button.potoo-start-open-file {
-  min-height: 40px;
-  padding: 3px 10px;
+  min-height: 48px;
+  padding: 6px 14px;
   background-color: var(--potoo-surface-bg);
   background-image: none;
   border: 1px solid var(--potoo-border);
@@ -205,7 +205,7 @@ button.potoo-start-open-file {
 }
 
 button.potoo-start-new-project {
-  min-height: 48px;
+  min-height: 60px;
   border-left: 3px solid var(--potoo-accent);
 }
 
@@ -554,20 +554,54 @@ button.potoo-project-variant-choice {
 }
 
 .potoo-project-wizard-steps {
-  padding-bottom: 12px;
-  border-bottom: 1px solid var(--potoo-border-subtle);
+  margin-bottom: 2px;
 }
 
-.potoo-project-wizard-step {
-  padding: 7px 12px;
+.potoo-project-stepper-track {
+  min-height: 2px;
+  background-color: var(--potoo-border);
+}
+
+.potoo-project-stepper-progress {
+  min-height: 2px;
+  background-color: var(--potoo-accent);
+}
+
+.potoo-project-step-indicator {
+  min-width: 24px;
+  min-height: 24px;
+  padding: 0;
+  border: 1px solid var(--potoo-border);
+  border-radius: 50%;
+  background-color: var(--potoo-control-bg);
   color: var(--potoo-text-muted);
-  font-size: 13px;
+  font-size: 12px;
   font-weight: 600;
 }
 
-.potoo-project-wizard-step.selected {
-  background-color: var(--potoo-accent-soft-bg);
+.potoo-project-step-indicator.selected,
+.potoo-project-step-indicator.completed {
+  border-color: var(--potoo-accent);
+  background-color: var(--potoo-accent);
+  color: #ffffff;
+}
+
+.potoo-project-step-label {
+  color: var(--potoo-text-muted);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.potoo-project-step-label.selected,
+.potoo-project-step-label.completed {
   color: var(--potoo-accent-text);
+  font-weight: 700;
+}
+
+.potoo-project-language-heading {
+  color: var(--potoo-text);
+  font-size: 18px;
+  font-weight: 700;
 }
 
 .potoo-project-filter-row {
@@ -613,6 +647,17 @@ button.potoo-project-filter-chip.selected {
   padding: 9px 12px;
   background-color: var(--potoo-surface-bg);
   border: 1px solid var(--potoo-border);
+}
+
+.potoo-new-file-language-info {
+  padding: 2px 0;
+  background-color: transparent;
+}
+
+.potoo-new-file-path {
+  padding: 2px 0;
+  color: var(--potoo-text-muted);
+  font-size: 13px;
 }
 
 .potoo-project-selection-title {
@@ -1127,7 +1172,6 @@ button.potoo-problem-row {
   border-radius: 0;
   box-shadow: none;
   color: var(--potoo-text);
-  text-align: start;
 }
 
 button.potoo-problem-row:hover,
@@ -1897,14 +1941,14 @@ button.potoo-about-link:hover image.potoo-icon {
 .potoo-dialog-surface entry {
   min-height: 38px;
   padding: 0 11px;
-  background-color: var(--potoo-surface-bg);
+  background-color: var(--potoo-editor-bg);
   border: 1px solid var(--potoo-border);
   border-radius: 0;
   color: var(--potoo-text);
 }
 
-.potoo-dialog-surface entry.potoo-project-name-entry:focus {
-  border-color: var(--potoo-border);
+.potoo-dialog-surface entry:focus {
+  border-color: var(--potoo-accent);
   outline-style: none;
   box-shadow: inset 0 -2px var(--potoo-accent);
 }
@@ -2228,9 +2272,14 @@ window.potoo-window.potoo-dark .potoo-dialog-surface {
 }
 
 window.potoo-window.potoo-dark .potoo-dialog-surface entry {
-  background-color: var(--potoo-surface-bg);
+  background-color: var(--potoo-editor-bg);
   border-color: var(--potoo-border);
   color: var(--potoo-text);
+}
+
+window.potoo-window.potoo-dark .potoo-dialog-surface entry:focus {
+  border-color: var(--potoo-accent);
+  box-shadow: inset 0 -2px var(--potoo-accent);
 }
 
 window.potoo-window.potoo-dark .potoo-settings-title,

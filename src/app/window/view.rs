@@ -236,7 +236,6 @@ pub(super) fn build_window_content(
     let window_for_new_file = window.clone();
     let default_new_language_for_new_file = default_new_language.clone();
     let project_root_for_new_file = project_root_for_new_items.clone();
-    let project_files_for_new_file = project_files_for_new_items.clone();
     let dark_theme_for_new_file = dark_theme.clone();
     let language_for_new_file = ui_language_state.clone();
     let popover_for_new_file = new_item_popover.clone();
@@ -247,13 +246,9 @@ pub(super) fn build_window_content(
         };
         show_new_file_dialog(
             &window_for_new_file,
+            project_root,
             default_new_language_for_new_file.get(),
             language_for_new_file.get(),
-            project_directory_options(
-                &project_root,
-                language_for_new_file.get(),
-                &project_files_for_new_file.borrow(),
-            ),
             dark_theme_for_new_file.get(),
             sender_for_new_file.clone(),
         );

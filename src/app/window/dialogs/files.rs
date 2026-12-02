@@ -114,9 +114,9 @@ pub(in crate::app::window) fn show_portugol_file_selection_dialog(
 
 pub(in crate::app::window) fn show_new_file_dialog(
     parent: &gtk::ApplicationWindow,
+    project_root: PathBuf,
     default_language: Language,
     ui_language: UiLanguage,
-    folder_options: Vec<(String, PathBuf)>,
     initial_dark: bool,
     sender: ComponentSender<MainWindow>,
 ) {
@@ -152,25 +152,28 @@ pub(in crate::app::window) fn show_new_file_dialog(
     description.add_css_class("potoo-dialog-intro");
     content.append(&description);
 
+    let extension = default_language.extension();
+    let default_file_name = format!("{}.{}", tr(ui_language, "novo-arquivo"), extension);
+    let example_file_name = format!(
+        "{}.{}",
+        tr(ui_language, "Nome do arquivo, por exemplo: exercicio-1"),
+        extension
+    );
     let name_field = gtk::Box::new(gtk::Orientation::Vertical, 6);
     name_field.add_css_class("potoo-dialog-field");
     let name_label = gtk::Label::new(Some(tr(ui_language, "Nome do arquivo")));
     name_label.set_xalign(0.0);
     name_label.add_css_class("potoo-project-field-label");
     let name = gtk::Entry::new();
-    name.set_placeholder_text(Some(tr(
-        ui_language,
-        "Nome sem extensão, por exemplo: exercicio-1",
-    )));
-    name.set_text(tr(ui_language, "novo-arquivo"));
+    name.set_placeholder_text(Some(&example_file_name));
+    name.set_text(&default_file_name);
     name.add_css_class("potoo-project-name-entry");
     name_field.append(&name_label);
     name_field.append(&name);
     content.append(&name_field);
 
-    let extension = default_language.extension();
     let extension_field = gtk::Box::new(gtk::Orientation::Vertical, 4);
-    extension_field.add_css_class("potoo-project-selection-summary");
+    extension_field.add_css_class("potoo-new-file-language-info");
     let extension_title = gtk::Label::new(Some(tr(ui_language, "Linguagem do projeto")));
     extension_title.set_xalign(0.0);
     extension_title.add_css_class("potoo-project-selection-title");
@@ -204,15 +207,16 @@ pub(in crate::app::window) fn show_new_file_dialog(
     let folder_label = gtk::Label::new(Some(tr(ui_language, "Pasta")));
     folder_label.set_xalign(0.0);
     folder_label.add_css_class("potoo-project-field-label");
-    let folder_names = folder_options
-        .iter()
-        .map(|(name, _)| name.as_str())
-        .collect::<Vec<_>>();
-    let folder_picker = gtk::DropDown::from_strings(&folder_names);
-    folder_picker.add_css_class("potoo-settings-picker");
-    folder_picker.set_hexpand(true);
+    let folder_path_text = project_root.display().to_string();
+    let folder_path = gtk::Label::new(Some(&folder_path_text));
+    folder_path.set_xalign(0.0);
+    folder_path.set_ellipsize(gtk::pango::EllipsizeMode::Middle);
+    folder_path.set_hexpand(true);
+    folder_path.set_selectable(true);
+    folder_path.add_css_class("potoo-new-file-path");
+    folder_path.set_tooltip_text(Some(&folder_path_text));
     folder_field.append(&folder_label);
-    folder_field.append(&folder_picker);
+    folder_field.append(&folder_path);
     content.append(&folder_field);
 
     let actions = gtk::Box::new(gtk::Orientation::Horizontal, 8);
@@ -221,11 +225,11 @@ pub(in crate::app::window) fn show_new_file_dialog(
     let actions_spacer = gtk::Box::new(gtk::Orientation::Horizontal, 0);
     actions_spacer.set_hexpand(true);
     let cancel_button = gtk::Button::with_label(tr(ui_language, "Cancelar"));
-    cancel_button.add_css_class("potoo-project-cancel-button");
+    cancel_button.add_css_class("potoo-destructive-button");
     let create_button = gtk::Button::with_label(tr(ui_language, "Criar arquivo"));
     create_button.add_css_class("potoo-run-button");
-    actions.append(&actions_spacer);
     actions.append(&cancel_button);
+    actions.append(&actions_spacer);
     actions.append(&create_button);
     dialog_content.append(&content);
     dialog_content.append(&actions);
@@ -253,20 +257,15 @@ pub(in crate::app::window) fn show_new_file_dialog(
     cancel_button.connect_clicked(move |_| dialog_for_cancel.close());
     let dialog_for_create = dialog.clone();
     let name_for_create = name.clone();
-    let folder_picker_for_create = folder_picker.clone();
     create_button.connect_clicked(move |_| {
         let file_name = name_for_create.text().to_string();
         if !is_matching_extension(&file_name) {
             return;
         }
-        let relative_folder = folder_options
-            .get(folder_picker_for_create.selected() as usize)
-            .map(|(_, path)| path.clone())
-            .unwrap_or_default();
         sender.input(MainWindowMsg::CreateFile(
             file_name,
             ProjectTemplate::default_for_language(default_language),
-            relative_folder,
+            PathBuf::new(),
         ));
         dialog_for_create.close();
     });
@@ -347,11 +346,11 @@ pub(in crate::app::window) fn show_rename_project_item_dialog(
     let actions_spacer = gtk::Box::new(gtk::Orientation::Horizontal, 0);
     actions_spacer.set_hexpand(true);
     let cancel_button = gtk::Button::with_label(tr(ui_language, "Cancelar"));
-    cancel_button.add_css_class("potoo-project-cancel-button");
+    cancel_button.add_css_class("potoo-destructive-button");
     let rename_button = gtk::Button::with_label(tr(ui_language, "Renomear"));
     rename_button.add_css_class("potoo-run-button");
-    actions.append(&actions_spacer);
     actions.append(&cancel_button);
+    actions.append(&actions_spacer);
     actions.append(&rename_button);
     dialog_content.append(&content);
     dialog_content.append(&actions);
@@ -482,11 +481,11 @@ pub(in crate::app::window) fn show_new_folder_dialog(
     let actions_spacer = gtk::Box::new(gtk::Orientation::Horizontal, 0);
     actions_spacer.set_hexpand(true);
     let cancel_button = gtk::Button::with_label(tr(ui_language, "Cancelar"));
-    cancel_button.add_css_class("potoo-project-cancel-button");
+    cancel_button.add_css_class("potoo-destructive-button");
     let create_button = gtk::Button::with_label(tr(ui_language, "Criar pasta"));
     create_button.add_css_class("potoo-run-button");
-    actions.append(&actions_spacer);
     actions.append(&cancel_button);
+    actions.append(&actions_spacer);
     actions.append(&create_button);
     dialog_content.append(&content);
     dialog_content.append(&actions);
