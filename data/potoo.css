@@ -170,8 +170,8 @@ button.potoo-start-recent-open-action:hover {
 }
 
 .potoo-start-recent-empty {
-  min-height: 92px;
-  padding: 14px 18px;
+  min-height: 60px;
+  padding: 8px 12px;
   background-color: var(--potoo-window-bg);
   border: 1px solid var(--potoo-border);
 }
@@ -194,8 +194,8 @@ button.potoo-start-recent-open-action:hover {
 button.potoo-start-new-project,
 button.potoo-start-open-folder,
 button.potoo-start-open-file {
-  min-height: 44px;
-  padding: 4px 12px;
+  min-height: 40px;
+  padding: 3px 10px;
   background-color: var(--potoo-surface-bg);
   background-image: none;
   border: 1px solid var(--potoo-border);
@@ -205,7 +205,7 @@ button.potoo-start-open-file {
 }
 
 button.potoo-start-new-project {
-  min-height: 58px;
+  min-height: 48px;
   border-left: 3px solid var(--potoo-accent);
 }
 
