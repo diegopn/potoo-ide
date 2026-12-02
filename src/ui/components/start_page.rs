@@ -37,7 +37,7 @@ pub(crate) fn build_start_page(language: UiLanguage) -> StartPageUi {
     content.set_margin_start(24);
     content.set_margin_end(24);
     content.set_margin_top(24);
-    content.set_margin_bottom(24);
+    content.set_margin_bottom(8);
 
     let pages = gtk::Stack::new();
     pages.set_hexpand(true);
