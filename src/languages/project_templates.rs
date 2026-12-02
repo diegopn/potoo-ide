@@ -107,8 +107,7 @@ impl ProjectTemplateGroup {
 
     pub(crate) fn category(self) -> ProjectTemplateCategory {
         match self {
-            Self::Portugol => ProjectTemplateCategory::Portugol,
-            Self::Calango => ProjectTemplateCategory::Pseudolanguage,
+            Self::Portugol | Self::Calango => ProjectTemplateCategory::Pseudolanguage,
             Self::Potigol => ProjectTemplateCategory::EducationalLanguage,
         }
     }
@@ -116,7 +115,6 @@ impl ProjectTemplateGroup {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum ProjectTemplateCategory {
-    Portugol,
     Pseudolanguage,
     EducationalLanguage,
 }

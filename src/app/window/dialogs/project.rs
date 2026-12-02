@@ -125,9 +125,8 @@ fn update_project_language_choices(
     let mut visible_count = 0;
     for (group, searchable_text, button) in choices {
         let matches_filter = match filter {
-            1 => group.category() == ProjectTemplateCategory::Portugol,
-            2 => group.category() == ProjectTemplateCategory::Pseudolanguage,
-            3 => group.category() == ProjectTemplateCategory::EducationalLanguage,
+            1 => group.category() == ProjectTemplateCategory::Pseudolanguage,
+            2 => group.category() == ProjectTemplateCategory::EducationalLanguage,
             _ => true,
         };
         let visible = matches_filter && (query.is_empty() || searchable_text.contains(&query));
@@ -210,8 +209,33 @@ pub(in crate::app::window) fn show_new_project_dialog(
     }
     set_dialog_titlebar(&dialog, ui_language, "Criar projeto");
 
+    let dialog_for_cancel = dialog.clone();
+    let dialog_for_create = dialog.clone();
+    let parent = dialog.clone().upcast::<gtk::Window>();
+    let wizard = build_new_project_wizard(
+        parent,
+        ui_language,
+        default_template,
+        sender,
+        move || dialog_for_cancel.close(),
+        move || dialog_for_create.close(),
+    );
+    dialog.set_child(Some(&wizard));
+    dialog.present();
+}
+
+pub(in crate::app::window) fn build_new_project_wizard(
+    parent: gtk::Window,
+    ui_language: UiLanguage,
+    default_template: ProjectTemplate,
+    sender: ComponentSender<MainWindow>,
+    on_cancel: impl Fn() + 'static,
+    on_create: impl Fn() + 'static,
+) -> gtk::Widget {
     let dialog_content = gtk::Box::new(gtk::Orientation::Vertical, 0);
     dialog_content.add_css_class("potoo-dialog-surface");
+    dialog_content.add_css_class("potoo-project-wizard-surface");
+    dialog_content.set_vexpand(true);
     let content = gtk::Box::new(gtk::Orientation::Vertical, 14);
     content.add_css_class("potoo-dialog-body");
     content.set_vexpand(true);
@@ -253,12 +277,7 @@ pub(in crate::app::window) fn show_new_project_dialog(
 
     let filter_row = gtk::Box::new(gtk::Orientation::Horizontal, 6);
     filter_row.add_css_class("potoo-project-filter-row");
-    let filter_labels = [
-        "Todas",
-        "Portugol",
-        "Pseudolinguagens",
-        "Linguagens educacionais",
-    ];
+    let filter_labels = ["Todas", "Pseudolinguagens", "Linguagens educacionais"];
     let filter_buttons = filter_labels
         .iter()
         .enumerate()
@@ -378,7 +397,7 @@ pub(in crate::app::window) fn show_new_project_dialog(
         &empty_language_state,
     );
 
-    let details_page = gtk::Box::new(gtk::Orientation::Vertical, 14);
+    let details_page = gtk::Box::new(gtk::Orientation::Vertical, 10);
     let details_description = gtk::Label::new(Some(tr(
         ui_language,
         "Defina o nome e a pasta onde o projeto será criado.",
@@ -388,13 +407,15 @@ pub(in crate::app::window) fn show_new_project_dialog(
     details_description.add_css_class("potoo-dialog-intro");
     details_page.append(&details_description);
 
-    let summary = gtk::Box::new(gtk::Orientation::Vertical, 4);
+    let summary = gtk::Box::new(gtk::Orientation::Horizontal, 8);
     summary.add_css_class("potoo-project-selection-summary");
     let summary_title = gtk::Label::new(None);
     summary_title.set_xalign(0.0);
     summary_title.add_css_class("potoo-project-selection-title");
     let summary_detail = gtk::Label::new(None);
     summary_detail.set_xalign(0.0);
+    summary_detail.set_hexpand(true);
+    summary_detail.set_halign(gtk::Align::End);
     summary_detail.add_css_class("potoo-project-selection-detail");
     summary.append(&summary_title);
     summary.append(&summary_detail);
@@ -419,10 +440,9 @@ pub(in crate::app::window) fn show_new_project_dialog(
             variant_pickers.push((group, picker));
         }
     }
-    details_page.append(&variant_field);
-
     let name_field = gtk::Box::new(gtk::Orientation::Vertical, 6);
     name_field.add_css_class("potoo-dialog-field");
+    name_field.set_hexpand(true);
     let name_label = gtk::Label::new(Some(tr(ui_language, "Nome do projeto")));
     name_label.set_xalign(0.0);
     name_label.add_css_class("potoo-project-field-label");
@@ -436,7 +456,12 @@ pub(in crate::app::window) fn show_new_project_dialog(
     name.add_css_class("potoo-project-name-entry");
     name_field.append(&name_label);
     name_field.append(&name);
-    details_page.append(&name_field);
+
+    let project_options_row = gtk::Box::new(gtk::Orientation::Horizontal, 12);
+    project_options_row.set_homogeneous(true);
+    project_options_row.append(&name_field);
+    project_options_row.append(&variant_field);
+    details_page.append(&project_options_row);
 
     let initial_folder = project_default_directory();
     let selected_folder = Rc::new(RefCell::new(initial_folder.clone()));
@@ -583,7 +608,7 @@ pub(in crate::app::window) fn show_new_project_dialog(
     actions.add_css_class("potoo-dialog-actions");
     actions.set_hexpand(true);
     let cancel_button = gtk::Button::with_label(tr(ui_language, "Cancelar"));
-    cancel_button.add_css_class("potoo-project-cancel-button");
+    cancel_button.add_css_class("potoo-destructive-button");
     let actions_spacer = gtk::Box::new(gtk::Orientation::Horizontal, 0);
     actions_spacer.set_hexpand(true);
     let back_button = gtk::Button::with_label(tr(ui_language, "Voltar"));
@@ -601,10 +626,8 @@ pub(in crate::app::window) fn show_new_project_dialog(
     actions.append(&create_button);
     dialog_content.append(&content);
     dialog_content.append(&actions);
-    dialog.set_child(Some(&dialog_content));
 
-    let dialog_for_cancel = dialog.clone();
-    cancel_button.connect_clicked(move |_| dialog_for_cancel.close());
+    cancel_button.connect_clicked(move |_| on_cancel());
 
     let pages_for_continue = pages.clone();
     let language_step_for_continue = language_step.clone();
@@ -636,7 +659,7 @@ pub(in crate::app::window) fn show_new_project_dialog(
         create_for_back.set_visible(false);
     });
 
-    let dialog_for_picker = dialog.clone();
+    let parent_for_picker = parent.clone();
     let selected_folder_for_picker = selected_folder.clone();
     let location_for_picker = location.clone();
     let destination_preview_for_picker = destination_preview.clone();
@@ -654,7 +677,7 @@ pub(in crate::app::window) fn show_new_project_dialog(
         let name_for_result = name_for_picker.clone();
         let sender_for_result = sender_for_picker.clone();
         picker.select_folder(
-            Some(&dialog_for_picker),
+            Some(&parent_for_picker),
             None::<&gtk::gio::Cancellable>,
             move |result| match result {
                 Ok(folder) => match folder.path() {
@@ -687,7 +710,6 @@ pub(in crate::app::window) fn show_new_project_dialog(
         );
     });
 
-    let dialog_for_create = dialog.clone();
     let name_for_create = name.clone();
     let error_for_create = error_label.clone();
     let selected_template_for_create = selected_template.clone();
@@ -703,7 +725,7 @@ pub(in crate::app::window) fn show_new_project_dialog(
             project_name,
             selected_template_for_create.get(),
         ));
-        dialog_for_create.close();
+        on_create();
     });
 
     name.connect_changed({
@@ -733,7 +755,7 @@ pub(in crate::app::window) fn show_new_project_dialog(
     let create_button_for_entry = create_button.clone();
     name.connect_activate(move |_| create_button_for_entry.emit_clicked());
 
-    dialog.present();
+    dialog_content.upcast()
 }
 
 pub(in crate::app::window) fn project_default_directory() -> PathBuf {

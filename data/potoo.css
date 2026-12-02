@@ -82,7 +82,7 @@ window.potoo-window {
 }
 
 .potoo-start-recent-row {
-  min-height: 48px;
+  min-height: 42px;
 }
 
 button.potoo-start-recent-more {
@@ -105,8 +105,8 @@ button.potoo-start-recent-more:hover {
 }
 
 button.potoo-start-recent-open {
-  min-height: 48px;
-  padding: 6px 14px;
+  min-height: 42px;
+  padding: 4px 12px;
   background-color: transparent;
   background-image: none;
   border: 0;
@@ -170,8 +170,8 @@ button.potoo-start-recent-open-action:hover {
 }
 
 .potoo-start-recent-empty {
-  min-height: 142px;
-  padding: 22px;
+  min-height: 92px;
+  padding: 14px 18px;
   background-color: var(--potoo-window-bg);
   border: 1px solid var(--potoo-border);
 }
@@ -194,8 +194,8 @@ button.potoo-start-recent-open-action:hover {
 button.potoo-start-new-project,
 button.potoo-start-open-folder,
 button.potoo-start-open-file {
-  min-height: 54px;
-  padding: 6px 14px;
+  min-height: 44px;
+  padding: 4px 12px;
   background-color: var(--potoo-surface-bg);
   background-image: none;
   border: 1px solid var(--potoo-border);
@@ -205,7 +205,7 @@ button.potoo-start-open-file {
 }
 
 button.potoo-start-new-project {
-  min-height: 72px;
+  min-height: 58px;
   border-left: 3px solid var(--potoo-accent);
 }
 
@@ -505,8 +505,8 @@ headerbar.potoo-linux-titlebar button.potoo-run-button,
 }
 
 button.potoo-project-language-choice {
-  min-height: 44px;
-  padding: 11px 12px 5px 18px;
+  min-height: 42px;
+  padding: 6px 14px;
   background-color: var(--potoo-control-bg);
   background-image: none;
   border: 0;
@@ -539,8 +539,8 @@ button.potoo-project-language-choice {
 }
 
 button.potoo-project-language-result {
-  min-height: 70px;
-  padding: 12px 18px;
+  min-height: 42px;
+  padding: 5px 14px;
   background-color: var(--potoo-surface-bg);
   border: 1px solid var(--potoo-border);
 }
@@ -602,7 +602,7 @@ button.potoo-project-filter-chip.selected {
 }
 
 .potoo-project-selection-summary {
-  padding: 14px 16px;
+  padding: 9px 12px;
   background-color: var(--potoo-surface-bg);
   border: 1px solid var(--potoo-border);
 }

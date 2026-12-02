@@ -14,6 +14,7 @@ pub(super) use files::{
     show_portugol_file_selection_dialog, show_rename_project_item_dialog, show_save_dialog,
 };
 pub(super) use project::{
-    project_directory_options, show_new_project_dialog, show_open_project_dialog,
+    build_new_project_wizard, project_directory_options, show_new_project_dialog,
+    show_open_project_dialog,
 };
 pub(super) use shared::{close_window_on_escape, language_option_button, set_dialog_titlebar};

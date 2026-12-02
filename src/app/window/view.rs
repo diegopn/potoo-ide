@@ -176,16 +176,37 @@ pub(super) fn build_window_content(
     let sender_for_start_new_project = sender.clone();
     let window_for_start_new_project = window.clone();
     let default_language_for_start_project = default_new_language.clone();
-    let dark_for_start_new_project = dark_theme.clone();
     let language_for_start_new_project = ui_language_state.clone();
+    let project_wizard_host = start_page.project_wizard_host.clone();
+    let start_pages_for_new_project = start_page.pages.clone();
+    let title_for_new_project = project_title.clone();
+    let scroll_for_new_project = start_page.scroll.clone();
     start_page.new_project_button.connect_clicked(move |_| {
-        show_new_project_dialog(
-            &window_for_start_new_project,
-            language_for_start_new_project.get(),
+        while let Some(child) = project_wizard_host.first_child() {
+            project_wizard_host.remove(&child);
+        }
+        let language = language_for_start_new_project.get();
+        let pages_for_cancel = start_pages_for_new_project.clone();
+        let title_for_cancel = title_for_new_project.clone();
+        let language_for_cancel = language_for_start_new_project.clone();
+        let scroll_for_cancel = scroll_for_new_project.clone();
+        let parent = window_for_start_new_project.clone().upcast::<gtk::Window>();
+        let wizard = build_new_project_wizard(
+            parent,
+            language,
             ProjectTemplate::default_for_language(default_language_for_start_project.get()),
-            dark_for_start_new_project.get(),
             sender_for_start_new_project.clone(),
+            move || {
+                pages_for_cancel.set_visible_child_name("home");
+                title_for_cancel.set_text(tr(language_for_cancel.get(), "Início"));
+                scroll_for_cancel.vadjustment().set_value(0.0);
+            },
+            || {},
         );
+        project_wizard_host.append(&wizard);
+        start_pages_for_new_project.set_visible_child_name("new-project");
+        scroll_for_new_project.vadjustment().set_value(0.0);
+        title_for_new_project.set_text(tr(language, "Criar projeto"));
     });
 
     let sender_for_start_open = sender.clone();

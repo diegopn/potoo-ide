@@ -8,6 +8,9 @@ use std::path::{Path, PathBuf};
 
 pub(crate) struct StartPageUi {
     pub(crate) widget: gtk::Widget,
+    pub(crate) scroll: gtk::ScrolledWindow,
+    pub(crate) pages: gtk::Stack,
+    pub(crate) project_wizard_host: gtk::Box,
     pub(crate) recent_list: gtk::Box,
     pub(crate) recent_more_button: gtk::Button,
     pub(crate) all_recent_list: gtk::Box,
@@ -33,8 +36,8 @@ pub(crate) fn build_start_page(language: UiLanguage) -> StartPageUi {
     content.set_size_request(860, -1);
     content.set_margin_start(24);
     content.set_margin_end(24);
-    content.set_margin_top(40);
-    content.set_margin_bottom(40);
+    content.set_margin_top(32);
+    content.set_margin_bottom(32);
 
     let pages = gtk::Stack::new();
     pages.set_hexpand(true);
@@ -44,7 +47,7 @@ pub(crate) fn build_start_page(language: UiLanguage) -> StartPageUi {
 
     let intro = gtk::Box::new(gtk::Orientation::Vertical, 8);
     intro.add_css_class("potoo-start-intro");
-    intro.set_margin_bottom(30);
+    intro.set_margin_bottom(22);
     let title = gtk::Label::new(Some(tr(language, "Vamos programar?")));
     title.set_xalign(0.0);
     title.add_css_class("potoo-start-title");
@@ -60,7 +63,7 @@ pub(crate) fn build_start_page(language: UiLanguage) -> StartPageUi {
     home.append(&intro);
 
     let recent_section = gtk::Box::new(gtk::Orientation::Vertical, 0);
-    recent_section.set_margin_top(30);
+    recent_section.set_margin_top(20);
 
     let recent_heading = gtk::Label::new(Some(tr(language, "Programas recentes")));
     recent_heading.set_xalign(0.0);
@@ -100,12 +103,12 @@ pub(crate) fn build_start_page(language: UiLanguage) -> StartPageUi {
         "Escolha uma linguagem e configure seu projeto.",
         "potoo-start-new-project",
     );
-    new_project_button.set_margin_top(30);
+    new_project_button.set_margin_top(20);
     new_project_button.set_margin_bottom(2);
     home.insert_child_after(&new_project_button, Some(&intro));
 
     let open_actions = gtk::Box::new(gtk::Orientation::Horizontal, 8);
-    open_actions.set_margin_top(30);
+    open_actions.set_margin_top(20);
     open_actions.set_homogeneous(true);
     let open_folder_button = open_option(
         language,
@@ -147,6 +150,11 @@ pub(crate) fn build_start_page(language: UiLanguage) -> StartPageUi {
     all_recent_list.add_css_class("potoo-start-recent-list");
     all_recent_page.append(&all_recent_list);
     pages.add_named(&all_recent_page, Some("recent"));
+
+    let project_wizard_host = gtk::Box::new(gtk::Orientation::Vertical, 0);
+    project_wizard_host.set_hexpand(true);
+    project_wizard_host.set_vexpand(true);
+    pages.add_named(&project_wizard_host, Some("new-project"));
     pages.set_visible_child_name("home");
 
     let pages_for_more = pages.clone();
@@ -168,6 +176,9 @@ pub(crate) fn build_start_page(language: UiLanguage) -> StartPageUi {
 
     StartPageUi {
         widget: page.upcast(),
+        scroll,
+        pages,
+        project_wizard_host,
         recent_list,
         recent_more_button,
         all_recent_list,
