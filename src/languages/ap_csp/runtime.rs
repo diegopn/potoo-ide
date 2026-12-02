@@ -1,0 +1,105 @@
+use std::time::{SystemTime, UNIX_EPOCH};
+
+use crate::features::execution::{
+    DiagnosticKind, ExecutionDiagnostic, InputPrompt, STOP_SENTINEL, WorkerIo,
+};
+use potoo_ap_csp_pseudocode_interpreter as ap_csp;
+
+struct ApCspHost<'a> {
+    io: &'a mut WorkerIo,
+    random_state: u64,
+}
+
+impl ap_csp::Host for ApCspHost<'_> {
+    fn input(&mut self) -> Result<ap_csp::Value, String> {
+        if self.io.poll_stop() {
+            self.io.stopped = true;
+            return Err(STOP_SENTINEL.to_owned());
+        }
+        let input = self.io.send_input_prompt(InputPrompt {
+            variable_name: None,
+            data_type: None,
+            immediate_character: false,
+        })?;
+        let input = input.trim_end_matches(['\r', '\n']);
+        if let Ok(number) = input.parse::<f64>() {
+            return Ok(ap_csp::Value::Number(number));
+        }
+        match input.to_ascii_lowercase().as_str() {
+            "true" => Ok(ap_csp::Value::Boolean(true)),
+            "false" => Ok(ap_csp::Value::Boolean(false)),
+            _ => Ok(ap_csp::Value::String(input.to_owned())),
+        }
+    }
+
+    fn display(&mut self, value: &ap_csp::Value) -> Result<(), String> {
+        if self.io.poll_stop() {
+            self.io.stopped = true;
+            return Err(STOP_SENTINEL.to_owned());
+        }
+        self.io.write_limited(&format!("{value} "));
+        Ok(())
+    }
+
+    fn random_integer(&mut self, lower: i64, upper: i64) -> Result<i64, String> {
+        let span = (upper as i128 - lower as i128 + 1) as u128;
+        let threshold = (u64::MAX as u128 + 1) % span;
+        let offset = loop {
+            self.random_state ^= self.random_state << 13;
+            self.random_state ^= self.random_state >> 7;
+            self.random_state ^= self.random_state << 17;
+            if (self.random_state as u128) >= threshold {
+                break (self.random_state as u128) % span;
+            }
+        };
+        Ok((lower as i128 + offset as i128) as i64)
+    }
+}
+
+pub(crate) fn execute(source: &str, io: &mut WorkerIo) -> Result<(), Vec<ExecutionDiagnostic>> {
+    let program = ap_csp::parse(source)
+        .map_err(|diagnostics| convert_diagnostics(diagnostics, DiagnosticKind::Syntax))?;
+    let checked = ap_csp::check(program)
+        .map_err(|diagnostics| convert_diagnostics(diagnostics, DiagnosticKind::Type))?;
+    let seed = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|duration| duration.as_nanos() as u64)
+        .unwrap_or(0x9e37_79b9_7f4a_7c15)
+        | 1;
+    let mut interpreter = ap_csp::Interpreter::new(ApCspHost {
+        io,
+        random_state: seed,
+    });
+    interpreter.run(&checked).map(|_| ()).map_err(|error| {
+        if error.message == STOP_SENTINEL {
+            io.stopped = true;
+        }
+        let message = if error.message == "no robot grid was provided by the host" {
+            "Este programa usa comandos de robô, mas o Potoo ainda não oferece uma grade para executá-los."
+                .to_owned()
+        } else {
+            error.message
+        };
+        vec![ExecutionDiagnostic {
+            kind: DiagnosticKind::Runtime,
+            message,
+            line: 1,
+            column: 1,
+        }]
+    })
+}
+
+fn convert_diagnostics(
+    diagnostics: Vec<ap_csp::Diagnostic>,
+    kind: DiagnosticKind,
+) -> Vec<ExecutionDiagnostic> {
+    diagnostics
+        .into_iter()
+        .map(|diagnostic| ExecutionDiagnostic {
+            kind,
+            message: diagnostic.message,
+            line: diagnostic.span.line,
+            column: diagnostic.span.column,
+        })
+        .collect()
+}

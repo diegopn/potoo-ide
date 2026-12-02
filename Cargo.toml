@@ -24,6 +24,9 @@ potoo-visualg-interpreter = { git = "https://github.com/diegopn/potoo-portugol-v
 potoo-potigol-interpreter = { git = "https://github.com/diegopn/potoo-potigol-interpreter.git", rev = "520b77ad133bb1472b7f325afd5035dae0e1601a" }
 potoo-calango-interpreter = { git = "https://github.com/diegopn/potoo-calango-interpreter.git", rev = "a0144339532b08a15613ef8d4dc50a80d1f8a965" }
 potoo-mapler-interpreter = { git = "https://github.com/diegopn/potoo-portugol-mapler-interpreter.git", rev = "9f2c70de7cb5b1324b54bc3eeaaf6f7d308e98f9" }
+potoo-pseint-interpreter = { git = "https://github.com/diegopn/potoo-pseint-interpreter.git", rev = "40c7ca01535e97356ab9ed0568b8fd2fe5972720" }
+potoo-sl-interpreter = { git = "https://github.com/diegopn/potoo-sl-interpreter.git", rev = "959af03f18a0692de81bc048e296e7a3c384274c" }
+potoo-ap-csp-pseudocode-interpreter = { git = "https://github.com/diegopn/potoo-ap-csp-pseudocode-interpreter.git", rev = "eb95d80eb49870fb44e466dbfa6b59e3942a9a01" }
 
 [profile.release]
 lto = "thin"

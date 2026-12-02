@@ -9,10 +9,13 @@ pub(crate) enum ProjectTemplate {
     PotigolJerimum,
     Calango,
     Mapler,
+    PseInt,
+    Sl,
+    ApCsp,
 }
 
 impl ProjectTemplate {
-    pub(crate) const ALL: [Self; 7] = [
+    pub(crate) const ALL: [Self; 10] = [
         Self::GPortugol,
         Self::Visualg,
         Self::Portugol20,
@@ -20,6 +23,9 @@ impl ProjectTemplate {
         Self::PotigolClassic,
         Self::PotigolJerimum,
         Self::Calango,
+        Self::PseInt,
+        Self::Sl,
+        Self::ApCsp,
     ];
 
     pub(crate) fn profile(self) -> &'static ProjectTemplateProfile {
@@ -31,6 +37,9 @@ impl ProjectTemplate {
             Self::PotigolClassic => &TEMPLATES[4],
             Self::PotigolJerimum => &TEMPLATES[5],
             Self::Calango => &TEMPLATES[6],
+            Self::PseInt => &TEMPLATES[7],
+            Self::Sl => &TEMPLATES[8],
+            Self::ApCsp => &TEMPLATES[9],
         };
         debug_assert_eq!(profile.template, self);
         profile
@@ -79,12 +88,22 @@ impl ProjectTemplate {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum ProjectTemplateGroup {
     Portugol,
+    PseInt,
+    Sl,
+    ApCsp,
     Potigol,
     Calango,
 }
 
 impl ProjectTemplateGroup {
-    pub(crate) const ALL: [Self; 3] = [Self::Portugol, Self::Calango, Self::Potigol];
+    pub(crate) const ALL: [Self; 6] = [
+        Self::Portugol,
+        Self::PseInt,
+        Self::Sl,
+        Self::ApCsp,
+        Self::Calango,
+        Self::Potigol,
+    ];
 
     #[cfg(test)]
     pub(crate) fn for_language(language: Language) -> Self {
@@ -94,6 +113,9 @@ impl ProjectTemplateGroup {
     pub(crate) fn display_name(self) -> &'static str {
         match self {
             Self::Portugol => "Portugol",
+            Self::PseInt => "PSeInt",
+            Self::Sl => "SL (SLE)",
+            Self::ApCsp => "AP CSP",
             Self::Calango => "Calango",
             Self::Potigol => "Potigol",
         }
@@ -101,8 +123,10 @@ impl ProjectTemplateGroup {
 
     pub(crate) fn category(self) -> ProjectTemplateCategory {
         match self {
-            Self::Portugol | Self::Calango => ProjectTemplateCategory::Pseudolanguage,
-            Self::Potigol => ProjectTemplateCategory::EducationalLanguage,
+            Self::Portugol | Self::PseInt | Self::ApCsp | Self::Calango => {
+                ProjectTemplateCategory::Pseudolanguage
+            }
+            Self::Sl | Self::Potigol => ProjectTemplateCategory::EducationalLanguage,
         }
     }
 }
@@ -122,7 +146,7 @@ pub(crate) struct ProjectTemplateProfile {
     pub(crate) group: ProjectTemplateGroup,
 }
 
-static TEMPLATES: [ProjectTemplateProfile; 7] = [
+static TEMPLATES: [ProjectTemplateProfile; 10] = [
     ProjectTemplateProfile {
         template: ProjectTemplate::GPortugol,
         language: Language::GPortugol,
@@ -171,5 +195,26 @@ static TEMPLATES: [ProjectTemplateProfile; 7] = [
         sample: crate::languages::calango::examples::SAMPLE,
         new_file_sample: "",
         group: ProjectTemplateGroup::Calango,
+    },
+    ProjectTemplateProfile {
+        template: ProjectTemplate::PseInt,
+        language: Language::PseInt,
+        sample: crate::languages::pseint::examples::SAMPLE,
+        new_file_sample: "",
+        group: ProjectTemplateGroup::PseInt,
+    },
+    ProjectTemplateProfile {
+        template: ProjectTemplate::Sl,
+        language: Language::Sl,
+        sample: crate::languages::sl::examples::SAMPLE,
+        new_file_sample: "",
+        group: ProjectTemplateGroup::Sl,
+    },
+    ProjectTemplateProfile {
+        template: ProjectTemplate::ApCsp,
+        language: Language::ApCsp,
+        sample: crate::languages::ap_csp::examples::SAMPLE,
+        new_file_sample: "",
+        group: ProjectTemplateGroup::ApCsp,
     },
 ];

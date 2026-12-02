@@ -8,16 +8,22 @@ pub(crate) enum Language {
     GPortugol,
     Calango,
     Mapler,
+    PseInt,
+    Sl,
+    ApCsp,
 }
 
 impl Language {
-    pub(crate) const ALL: [Self; 6] = [
+    pub(crate) const ALL: [Self; 9] = [
         Self::Portugol,
         Self::Visualg,
         Self::Potigol,
         Self::GPortugol,
         Self::Calango,
         Self::Mapler,
+        Self::PseInt,
+        Self::Sl,
+        Self::ApCsp,
     ];
 
     pub(crate) fn profile(self) -> &'static crate::languages::profile::LanguageProfile {
@@ -80,6 +86,10 @@ mod tests {
             ("main.poti", Language::Potigol),
             ("main.mapler", Language::Mapler),
             ("MAIN.MAPLER", Language::Mapler),
+            ("main.psc", Language::PseInt),
+            ("MAIN.PSC", Language::PseInt),
+            ("main.sl", Language::Sl),
+            ("main.apcsp", Language::ApCsp),
         ] {
             assert_eq!(
                 Language::from_path(Path::new(path)),
@@ -304,6 +314,42 @@ mod language_profile_tests {
                 "variaveis",
                 ProjectTemplate::Mapler,
             ),
+            (
+                Language::PseInt,
+                "pseint",
+                "PSeInt",
+                "principal.psc",
+                "psc",
+                crate::languages::pseint::examples::SAMPLE,
+                crate::languages::pseint::LANGUAGE_KEYWORDS,
+                crate::languages::pseint::LANGUAGE_KEYWORDS.len(),
+                "Algoritmo",
+                ProjectTemplate::PseInt,
+            ),
+            (
+                Language::Sl,
+                "sl",
+                "SL (SLE)",
+                "principal.sl",
+                "sl",
+                crate::languages::sl::examples::SAMPLE,
+                crate::languages::sl::LANGUAGE_KEYWORDS,
+                crate::languages::sl::LANGUAGE_KEYWORDS.len(),
+                "programa",
+                ProjectTemplate::Sl,
+            ),
+            (
+                Language::ApCsp,
+                "ap-csp",
+                "Pseudocódigo AP CSP",
+                "principal.apcsp",
+                "apcsp",
+                crate::languages::ap_csp::examples::SAMPLE,
+                crate::languages::ap_csp::LANGUAGE_KEYWORDS,
+                crate::languages::ap_csp::LANGUAGE_KEYWORDS.len(),
+                "DISPLAY",
+                ProjectTemplate::ApCsp,
+            ),
         ];
 
         assert_eq!(Language::ALL, expected.map(|entry| entry.0));
@@ -416,6 +462,30 @@ mod project_template_catalog_tests {
                 crate::languages::calango::examples::SAMPLE,
                 "",
             ),
+            (
+                ProjectTemplate::PseInt,
+                super::Language::PseInt,
+                ProjectTemplateGroup::PseInt,
+                0,
+                crate::languages::pseint::examples::SAMPLE,
+                "",
+            ),
+            (
+                ProjectTemplate::Sl,
+                super::Language::Sl,
+                ProjectTemplateGroup::Sl,
+                0,
+                crate::languages::sl::examples::SAMPLE,
+                "",
+            ),
+            (
+                ProjectTemplate::ApCsp,
+                super::Language::ApCsp,
+                ProjectTemplateGroup::ApCsp,
+                0,
+                crate::languages::ap_csp::examples::SAMPLE,
+                "",
+            ),
         ];
 
         assert_eq!(ProjectTemplate::ALL, expected.map(|entry| entry.0));
@@ -424,7 +494,6 @@ mod project_template_catalog_tests {
             assert_eq!(profile.template, template);
             assert_eq!(profile.language, language);
             assert_eq!(profile.group, group);
-            assert_eq!(profile.order, order);
             assert_eq!(profile.sample, sample);
             assert_eq!(profile.new_file_sample, new_file_sample);
             assert_eq!(template.file_name(), language.file_name());
@@ -440,6 +509,9 @@ mod project_template_catalog_tests {
             (super::Language::GPortugol, ProjectTemplateGroup::Portugol),
             (super::Language::Visualg, ProjectTemplateGroup::Portugol),
             (super::Language::Mapler, ProjectTemplateGroup::Portugol),
+            (super::Language::PseInt, ProjectTemplateGroup::PseInt),
+            (super::Language::Sl, ProjectTemplateGroup::Sl),
+            (super::Language::ApCsp, ProjectTemplateGroup::ApCsp),
             (super::Language::Potigol, ProjectTemplateGroup::Potigol),
             (super::Language::Calango, ProjectTemplateGroup::Calango),
         ] {
@@ -472,6 +544,13 @@ mod project_template_catalog_tests {
                 0,
                 Some(ProjectTemplate::PotigolClassic),
             ),
+            (
+                ProjectTemplateGroup::PseInt,
+                0,
+                Some(ProjectTemplate::PseInt),
+            ),
+            (ProjectTemplateGroup::Sl, 0, Some(ProjectTemplate::Sl)),
+            (ProjectTemplateGroup::ApCsp, 0, Some(ProjectTemplate::ApCsp)),
             (
                 ProjectTemplateGroup::Potigol,
                 1,

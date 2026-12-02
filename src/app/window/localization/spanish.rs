@@ -909,6 +909,24 @@ pub(super) fn translate(portuguese: &'static str) -> &'static str {
         }
         "Salvar arquivo (⌘S)" => "Guardar archivo (⌘S)",
         "Salvar arquivo (Ctrl+S)" => "Guardar archivo (Ctrl+S)",
+        "Pseudocódigo AP CSP" => "Pseudocódigo AP CSP",
+        "Pseudocódigo AP CSP (.apcsp)" => "Pseudocódigo AP CSP (.apcsp)",
+        "Abra um arquivo de código compatível com o Potoo." => {
+            "Abre un archivo de código compatible con Potoo."
+        }
+        "Arquivos de código do Potoo IDE" => "Archivos de código de Potoo IDE",
+        "Pasta aberta. Crie um arquivo em uma linguagem reconhecida para começar." => {
+            "Carpeta abierta. Crea un archivo en un lenguaje reconocido para empezar."
+        }
+        "O editor reconhece arquivos das linguagens suportadas; arquivos .txt só são abertos como Mapler após confirmação." => {
+            "El editor reconoce los archivos de lenguajes compatibles; los archivos .txt se abren como Mapler solo tras confirmación."
+        }
+        "Use a extensão de uma linguagem suportada." => {
+            "Usa una extensión de lenguaje compatible."
+        }
+        "Salve o código com a extensão de uma linguagem suportada." => {
+            "Guarda el código con una extensión de lenguaje compatible."
+        }
         _ => portuguese,
     }
 }

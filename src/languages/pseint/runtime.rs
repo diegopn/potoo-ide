@@ -1,0 +1,161 @@
+use std::cell::RefCell;
+use std::io::{self, Write};
+use std::rc::Rc;
+use std::time::{Duration, Instant};
+
+use crate::features::execution::{
+    ControlAction, DebugPauseReason, ExecutionDiagnostic, ExecutionEvent, InputPrompt,
+    STOP_SENTINEL, WorkerIo,
+};
+use potoo_pseint_interpreter as pseint;
+
+struct PseintHost<'a> {
+    io: Rc<RefCell<&'a mut WorkerIo>>,
+    next_pause_reason: Option<DebugPauseReason>,
+}
+
+struct WorkerWriter<'a> {
+    io: Rc<RefCell<&'a mut WorkerIo>>,
+}
+
+impl Write for WorkerWriter<'_> {
+    fn write(&mut self, buffer: &[u8]) -> io::Result<usize> {
+        let text = String::from_utf8_lossy(buffer);
+        self.io.borrow_mut().write_limited(&text);
+        Ok(buffer.len())
+    }
+
+    fn flush(&mut self) -> io::Result<()> {
+        self.io.borrow_mut().flush_output();
+        Ok(())
+    }
+}
+
+impl pseint::Host for PseintHost<'_> {
+    fn clear_screen(&mut self, output: &mut dyn Write) -> io::Result<()> {
+        output.flush()?;
+        let _ = self.io.borrow().events.send(ExecutionEvent::ClearOutput);
+        Ok(())
+    }
+
+    fn read_line(
+        &mut self,
+        _input: &mut dyn io::BufRead,
+        output: &mut dyn Write,
+        line: &mut String,
+    ) -> io::Result<usize> {
+        output.flush()?;
+        let input = self
+            .io
+            .borrow_mut()
+            .send_input_prompt(InputPrompt {
+                variable_name: None,
+                data_type: None,
+                immediate_character: false,
+            })
+            .map_err(io::Error::other)?;
+        let input = input.trim_end_matches(['\r', '\n']);
+        line.push_str(input);
+        line.push('\n');
+        Ok(input.len() + 1)
+    }
+
+    fn wait_for_key(&mut self, _input: &mut dyn io::BufRead) -> io::Result<()> {
+        self.io
+            .borrow_mut()
+            .send_input_prompt(InputPrompt {
+                variable_name: None,
+                data_type: None,
+                immediate_character: true,
+            })
+            .map(|_| ())
+            .map_err(io::Error::other)
+    }
+
+    fn wait(&mut self, duration: Duration) -> io::Result<()> {
+        let started = Instant::now();
+        while started.elapsed() < duration {
+            let mut io = self.io.borrow_mut();
+            if io.poll_stop() {
+                io.stopped = true;
+                return Err(io::Error::other(STOP_SENTINEL));
+            }
+            drop(io);
+            std::thread::sleep(
+                duration
+                    .saturating_sub(started.elapsed())
+                    .min(Duration::from_millis(40)),
+            );
+        }
+        Ok(())
+    }
+
+    fn on_line(&mut self, step: &pseint::Step<'_>) -> io::Result<()> {
+        let mut io = self.io.borrow_mut();
+        if io.poll_stop() {
+            io.stopped = true;
+            return Err(io::Error::other(STOP_SENTINEL));
+        }
+        if !io.debugging {
+            return Ok(());
+        }
+
+        let pause_reason = self
+            .next_pause_reason
+            .take()
+            .unwrap_or(DebugPauseReason::Debug);
+        let action = io
+            .await_action(WorkerIo::execution_snapshot(
+                step.line,
+                step.column,
+                [],
+                Some(pause_reason),
+            ))
+            .map_err(io::Error::other)?;
+        match action {
+            ControlAction::Continue => io.debugging = false,
+            ControlAction::Step => self.next_pause_reason = Some(DebugPauseReason::Step),
+            ControlAction::Stop => {
+                io.stopped = true;
+                return Err(io::Error::other(STOP_SENTINEL));
+            }
+        }
+        Ok(())
+    }
+}
+
+pub(crate) fn execute(source: &str, io: &mut WorkerIo) -> Result<(), Vec<ExecutionDiagnostic>> {
+    if let Err(diagnostic) = pseint::check(source) {
+        return Err(vec![ExecutionDiagnostic {
+            kind: crate::features::execution::DiagnosticKind::Syntax,
+            message: diagnostic.message,
+            line: diagnostic.line,
+            column: diagnostic.column,
+        }]);
+    }
+
+    let shared_io = Rc::new(RefCell::new(io));
+    let mut host = PseintHost {
+        io: shared_io.clone(),
+        next_pause_reason: None,
+    };
+    let mut output = WorkerWriter {
+        io: shared_io.clone(),
+    };
+    let mut input = io::Cursor::new([]);
+    let result = pseint::run_with_host(source, &mut input, &mut output, &mut host);
+    drop(output);
+    drop(host);
+
+    result.map_err(|diagnostic| {
+        if diagnostic.message == STOP_SENTINEL {
+            shared_io.borrow_mut().stopped = true;
+        }
+        vec![ExecutionDiagnostic {
+            kind: crate::features::execution::DiagnosticKind::Runtime,
+            message: diagnostic.message,
+            line: diagnostic.line,
+            column: diagnostic.column,
+        }]
+    })
+}

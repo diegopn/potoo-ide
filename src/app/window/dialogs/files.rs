@@ -8,16 +8,10 @@ pub(in crate::app::window) fn show_open_file_dialog(
     let dialog = gtk::FileDialog::new();
     dialog.set_title(tr(language, "Abrir arquivo de código"));
     let filter = gtk::FileFilter::new();
-    filter.set_name(Some(tr(
-        language,
-        "Arquivos Mapler e outros dialetos (*.mapler, *.clg, *.gpt, *.alg, *.por, *.poti, *.txt para Mapler)",
-    )));
-    filter.add_suffix("por");
-    filter.add_suffix("alg");
-    filter.add_suffix("poti");
-    filter.add_suffix("gpt");
-    filter.add_suffix("clg");
-    filter.add_suffix("mapler");
+    filter.set_name(Some(tr(language, "Arquivos de código do Potoo IDE")));
+    for language_profile in crate::languages::model::Language::ALL {
+        filter.add_suffix(language_profile.extension());
+    }
     filter.add_suffix("txt");
     let filters = gtk::gio::ListStore::new::<gtk::FileFilter>();
     filters.append(&filter);

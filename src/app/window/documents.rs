@@ -306,7 +306,7 @@ impl MainWindow {
         }
         if language_override.is_none() && Language::from_path(&path).is_none() {
             self.output_status = self
-                .text("O editor abre arquivos .por, .alg, .poti, .gpt, .clg e .mapler; arquivos .txt exigem confirmação como Mapler.")
+                .text("O editor reconhece arquivos das linguagens suportadas; arquivos .txt só são abertos como Mapler após confirmação.")
                 .to_string();
             return;
         }
@@ -533,7 +533,7 @@ impl MainWindow {
             self.open_document(path, None, sender);
         } else {
             self.output_status = self
-                .text("Pasta aberta. Crie um arquivo .por, .alg, .poti, .gpt, .clg ou .mapler para começar.")
+                .text("Pasta aberta. Crie um arquivo em uma linguagem reconhecida para começar.")
                 .to_string();
         }
     }

@@ -24,7 +24,7 @@ Potoo helps students and teachers explore programming logic through Portugol and
 
 ## Supported languages
 
-The tables group supported interpreters by language type: Portugol dialects, the Calango pseudolanguage, and the Potigol programming language. Potoo runs each supported language through its own interpreter.
+The tables group supported interpreters by language type. Potoo runs each supported language through its own interpreter.
 
 ### Portugol dialects
 
@@ -41,28 +41,30 @@ Portugol is a family of related dialects, not a single language with one shared 
 
 Pseudolanguages use educational notation to express algorithms. They run in Potoo through interpreters, but that does not make them general-purpose programming languages.
 
-| Pseudolanguage | File extension |
+| Pseudolanguage or notation | File extension |
 | --- | --- |
 | [Calango](https://github.com/diegopn/potoo-calango-interpreter) | `.clg` |
+| [PSeInt (Spanish pseudolanguage)](https://github.com/diegopn/potoo-pseint-interpreter) | `.psc` |
+| [AP CSP pseudocode (exam notation, not a standalone programming language)](https://github.com/diegopn/potoo-ap-csp-pseudocode-interpreter) | `.apcsp` |
+
+AP CSP robot commands need a robot grid, which is not part of this Potoo release.
 
 Pseudolanguages and algorithm notations under evaluation, with their planned Potoo IDE source extensions:
 
 | Candidate | Planned source extension |
 | --- | --- |
-| [PSeInt (Spanish pseudolanguage)](https://github.com/diegopn/potoo-pseint-interpreter) | `.psc` |
-| [SL (Spanish educational language for algorithmics)](https://github.com/diegopn/potoo-sl-interpreter) | `.sl` |
 | [AlgoBox (French algorithm-building environment)](https://github.com/diegopn/potoo-algobox-interpreter) | `.algobox` |
 | [LSE (historical French teaching language)](https://github.com/diegopn/potoo-lse-interpreter) | `.lse` |
 | [Glossa (Greek curriculum pseudolanguage)](https://github.com/diegopn/potoo-glossa-interpreter) | `.glossa` |
-| [AP CSP pseudocode (exam notation, not a standalone programming language)](https://github.com/diegopn/potoo-ap-csp-pseudocode-interpreter) | `.apcsp` |
 | [Cambridge pseudocode (exam notation, not a standalone programming language)](https://github.com/diegopn/potoo-cambridge-pseudocode-interpreter) | `.cpseudo` |
 
-### Programming languages
+### Educational languages
 
-Potigol is an educational functional programming language with Portuguese syntax; it is separate from the Portugol dialect family.
+SL is a Spanish educational language for algorithmics. Potigol is an educational functional programming language with Portuguese syntax; it is separate from the Portugol dialect family.
 
 | Language | Paradigm | File extension |
 | --- | --- | --- |
+| [SL/SLE](https://github.com/diegopn/potoo-sl-interpreter) | Educational | `.sl` |
 | [Potigol 1.0.0-RC2 core](https://github.com/diegopn/potoo-potigol-interpreter) | Functional | `.poti` |
 
 Programming languages and educational environments under evaluation, with their planned Potoo IDE source extensions:

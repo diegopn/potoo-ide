@@ -590,6 +590,11 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "f6b464fbc74e149a392436b17d523f769e057cb6877f6a5c4618bc6f11800548"
 
 [[package]]
+name = "potoo-ap-csp-pseudocode-interpreter"
+version = "0.3.0"
+source = "git+https://github.com/diegopn/potoo-ap-csp-pseudocode-interpreter.git?rev=eb95d80eb49870fb44e466dbfa6b59e3942a9a01#eb95d80eb49870fb44e466dbfa6b59e3942a9a01"
+
+[[package]]
 name = "potoo-calango-interpreter"
 version = "0.2.0"
 source = "git+https://github.com/diegopn/potoo-calango-interpreter.git?rev=a0144339532b08a15613ef8d4dc50a80d1f8a965#a0144339532b08a15613ef8d4dc50a80d1f8a965"
@@ -604,11 +609,14 @@ name = "potoo-ide"
 version = "0.4.0"
 dependencies = [
  "gtk4",
+ "potoo-ap-csp-pseudocode-interpreter",
  "potoo-calango-interpreter",
  "potoo-gportugol-interpreter",
  "potoo-mapler-interpreter",
  "potoo-portugol-interpreter",
  "potoo-potigol-interpreter",
+ "potoo-pseint-interpreter",
+ "potoo-sl-interpreter",
  "potoo-visualg-interpreter",
  "relm4",
  "sourceview5",
@@ -634,6 +642,16 @@ source = "git+https://github.com/diegopn/potoo-potigol-interpreter.git?rev=520b7
 dependencies = [
  "fancy-regex",
 ]
+
+[[package]]
+name = "potoo-pseint-interpreter"
+version = "0.3.0"
+source = "git+https://github.com/diegopn/potoo-pseint-interpreter.git?rev=40c7ca01535e97356ab9ed0568b8fd2fe5972720#40c7ca01535e97356ab9ed0568b8fd2fe5972720"
+
+[[package]]
+name = "potoo-sl-interpreter"
+version = "0.3.0"
+source = "git+https://github.com/diegopn/potoo-sl-interpreter.git?rev=959af03f18a0692de81bc048e296e7a3c384274c#959af03f18a0692de81bc048e296e7a3c384274c"
 
 [[package]]
 name = "potoo-visualg-interpreter"

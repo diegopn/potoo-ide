@@ -148,7 +148,15 @@ pub(crate) fn highlight_buffer(
     let mut index = 0;
 
     while index < chars.len() {
-        if matches!(language, Language::GPortugol | Language::Calango) && chars[index] == '/' {
+        if matches!(
+            language,
+            Language::GPortugol
+                | Language::Calango
+                | Language::PseInt
+                | Language::Sl
+                | Language::ApCsp
+        ) && chars[index] == '/'
+        {
             let comment_end = match chars.get(index + 1) {
                 Some('/') => {
                     let mut end = index + 2;
@@ -325,7 +333,7 @@ fn matching_delimiters(chars: &[char], language: Language) -> Vec<(usize, usize)
 
         if matches!(
             language,
-            Language::Portugol | Language::GPortugol | Language::Calango
+            Language::Portugol | Language::GPortugol | Language::Calango | Language::PseInt
         ) && current == '/'
             && next == Some('*')
         {

@@ -77,6 +77,21 @@ fn project_template_labels(template: ProjectTemplate) -> ProjectTemplateLabels {
             detail: ".clg",
             selector: "Calango (.clg)",
         },
+        ProjectTemplate::PseInt => ProjectTemplateLabels {
+            name: "PSeInt",
+            detail: ".psc",
+            selector: "PSeInt (.psc)",
+        },
+        ProjectTemplate::Sl => ProjectTemplateLabels {
+            name: "SL (SLE)",
+            detail: ".sl",
+            selector: "SL (SLE) (.sl)",
+        },
+        ProjectTemplate::ApCsp => ProjectTemplateLabels {
+            name: "Pseudocódigo AP CSP",
+            detail: ".apcsp",
+            selector: "Pseudocódigo AP CSP (.apcsp)",
+        },
     }
 }
 

@@ -27,11 +27,7 @@ pub(super) fn new_source_path(
     let requested_path = Path::new(name);
     let language = match requested_path.extension() {
         Some(_) => Language::from_path(requested_path).ok_or_else(|| {
-            tr(
-                ui_language,
-                "Use a extensão .por, .alg, .poti, .gpt, .clg ou .mapler.",
-            )
-            .to_string()
+            tr(ui_language, "Use a extensão de uma linguagem suportada.").to_string()
         })?,
         None => default_language,
     };
@@ -115,11 +111,9 @@ pub(super) fn normalized_project_item_name(
         return match requested_path.extension() {
             None => Ok(format!("{name}.{}", language.extension())),
             Some(_) if Language::from_path(requested_path).is_some() => Ok(name.to_string()),
-            Some(_) => Err(tr(
-                ui_language,
-                "Use a extensão .por, .alg, .poti, .gpt, .clg ou .mapler.",
-            )
-            .to_string()),
+            Some(_) => {
+                Err(tr(ui_language, "Use a extensão de uma linguagem suportada.").to_string())
+            }
         };
     }
 
@@ -145,7 +139,7 @@ pub(super) fn supported_save_path(
             .ok_or_else(|| {
                 tr(
                     ui_language,
-                    "Salve o código com a extensão .por, .alg, .poti, .gpt, .clg ou .mapler.",
+                    "Salve o código com a extensão de uma linguagem suportada.",
                 )
                 .to_string()
             }),

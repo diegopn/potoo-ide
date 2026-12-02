@@ -4,7 +4,8 @@ use crate::languages::model::{Language, SourceCall};
 pub(crate) fn assignment_operator(language: Language) -> &'static str {
     match language {
         Language::Portugol | Language::Calango => "=",
-        Language::Visualg | Language::Mapler => "<-",
+        Language::Visualg | Language::Mapler | Language::PseInt | Language::ApCsp => "<-",
+        Language::Sl => "=",
         Language::Potigol | Language::GPortugol => ":=",
     }
 }
