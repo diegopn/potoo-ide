@@ -48,10 +48,6 @@ impl ProjectTemplate {
         self.profile().group
     }
 
-    pub(crate) fn order(self) -> u32 {
-        self.profile().order
-    }
-
     pub(crate) fn file_name(self) -> &'static str {
         self.language().file_name()
     }
@@ -76,9 +72,7 @@ impl ProjectTemplate {
         if group == ProjectTemplateGroup::Calango {
             return None;
         }
-        Self::in_group(group)
-            .into_iter()
-            .find(|template| template.order() == order)
+        Self::in_group(group).into_iter().nth(order as usize)
     }
 }
 
@@ -126,7 +120,6 @@ pub(crate) struct ProjectTemplateProfile {
     pub(crate) sample: &'static str,
     pub(crate) new_file_sample: &'static str,
     pub(crate) group: ProjectTemplateGroup,
-    pub(crate) order: u32,
 }
 
 static TEMPLATES: [ProjectTemplateProfile; 7] = [
@@ -136,7 +129,6 @@ static TEMPLATES: [ProjectTemplateProfile; 7] = [
         sample: crate::languages::portugol::g_portugol::examples::SAMPLE,
         new_file_sample: "",
         group: ProjectTemplateGroup::Portugol,
-        order: 0,
     },
     ProjectTemplateProfile {
         template: ProjectTemplate::Visualg,
@@ -144,7 +136,6 @@ static TEMPLATES: [ProjectTemplateProfile; 7] = [
         sample: crate::languages::portugol::visualg::examples::SAMPLE,
         new_file_sample: "",
         group: ProjectTemplateGroup::Portugol,
-        order: 1,
     },
     ProjectTemplateProfile {
         template: ProjectTemplate::Portugol20,
@@ -152,7 +143,6 @@ static TEMPLATES: [ProjectTemplateProfile; 7] = [
         sample: crate::languages::portugol::studio_20::examples::SAMPLE,
         new_file_sample: "",
         group: ProjectTemplateGroup::Portugol,
-        order: 2,
     },
     ProjectTemplateProfile {
         template: ProjectTemplate::Mapler,
@@ -160,7 +150,6 @@ static TEMPLATES: [ProjectTemplateProfile; 7] = [
         sample: crate::languages::portugol::mapler::examples::SAMPLE,
         new_file_sample: "",
         group: ProjectTemplateGroup::Portugol,
-        order: 3,
     },
     ProjectTemplateProfile {
         template: ProjectTemplate::PotigolClassic,
@@ -168,7 +157,6 @@ static TEMPLATES: [ProjectTemplateProfile; 7] = [
         sample: crate::languages::potigol::classic::examples::SAMPLE,
         new_file_sample: "",
         group: ProjectTemplateGroup::Potigol,
-        order: 0,
     },
     ProjectTemplateProfile {
         template: ProjectTemplate::PotigolJerimum,
@@ -176,7 +164,6 @@ static TEMPLATES: [ProjectTemplateProfile; 7] = [
         sample: crate::languages::potigol::jerimum::examples::SAMPLE,
         new_file_sample: crate::languages::potigol::jerimum::examples::SAMPLE,
         group: ProjectTemplateGroup::Potigol,
-        order: 1,
     },
     ProjectTemplateProfile {
         template: ProjectTemplate::Calango,
@@ -184,6 +171,5 @@ static TEMPLATES: [ProjectTemplateProfile; 7] = [
         sample: crate::languages::calango::examples::SAMPLE,
         new_file_sample: "",
         group: ProjectTemplateGroup::Calango,
-        order: 0,
     },
 ];

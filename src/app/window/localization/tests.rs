@@ -90,6 +90,7 @@ pub(in crate::app::window) const UI_TRANSLATION_KEYS: &[&str] = &[
     "Variante do Portugol",
     "Variante do Potigol",
     "Variante",
+    "Variante do",
     "Portugol Studio 2.0",
     "G-Portugol",
     "Potigol Clássico",

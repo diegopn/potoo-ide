@@ -109,6 +109,7 @@ pub(super) fn translate(portuguese: &'static str) -> &'static str {
         "Depuração encerrada com erro" => "Debugging ended with an error",
         "Variante do Portugol" => "Portugol variant",
         "Variante" => "Variant",
+        "Variante do" => "Variant of",
         "Mapler" => "Mapler",
         "Variante do Potigol" => "Potigol variant",
         "Uma rotina executa ações sem devolver um resultado; cada linguagem define como seus parâmetros são passados." => {

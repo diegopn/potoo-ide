@@ -504,7 +504,8 @@ headerbar.potoo-linux-titlebar button.potoo-run-button,
   color: var(--potoo-text);
 }
 
-button.potoo-project-language-choice {
+button.potoo-project-language-choice,
+button.potoo-project-variant-choice {
   min-height: 42px;
   padding: 6px 14px;
   background-color: var(--potoo-control-bg);
@@ -527,22 +528,29 @@ button.potoo-project-language-choice {
   font-weight: 600;
 }
 
-.potoo-project-language-choice.selected {
+.potoo-project-language-choice.selected,
+.potoo-project-variant-choice.selected {
   background-color: var(--potoo-accent-soft-bg);
   border-bottom: 2px solid var(--potoo-accent);
   color: var(--potoo-accent-text);
   font-weight: 600;
 }
 
-.potoo-project-language-choice:not(.selected):hover {
+.potoo-project-language-choice:not(.selected):hover,
+.potoo-project-variant-choice:not(.selected):hover {
   background-color: var(--potoo-control-hover-bg);
 }
 
 button.potoo-project-language-result {
-  min-height: 42px;
-  padding: 5px 14px;
+  min-height: 48px;
+  padding: 7px 14px;
   background-color: var(--potoo-surface-bg);
   border: 1px solid var(--potoo-border);
+}
+
+button.potoo-project-variant-choice {
+  min-height: 48px;
+  padding: 7px 14px;
 }
 
 .potoo-project-wizard-steps {
@@ -591,7 +599,7 @@ button.potoo-project-filter-chip.selected {
 }
 
 .potoo-project-language-scroll,
-.potoo-project-language-list {
+.potoo-project-language-grid {
   background-color: transparent;
 }
 

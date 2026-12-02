@@ -90,27 +90,6 @@ pub(in crate::app::window) fn project_template_variant_labels(
         .collect()
 }
 
-fn project_template_variant_labels_for_ui(
-    group: ProjectTemplateGroup,
-    ui_language: UiLanguage,
-) -> Vec<String> {
-    ProjectTemplate::in_group(group)
-        .into_iter()
-        .map(|template| {
-            let labels = project_template_labels(template);
-            if labels.selector == labels.name {
-                tr(ui_language, labels.name).to_string()
-            } else {
-                format!("{} ({})", tr(ui_language, labels.name), labels.detail)
-            }
-        })
-        .collect()
-}
-
-pub(in crate::app::window) fn project_template_variant_index(template: ProjectTemplate) -> u32 {
-    template.order()
-}
-
 fn project_template_group_name(group: ProjectTemplateGroup) -> &'static str {
     group.display_name()
 }
@@ -145,7 +124,8 @@ fn update_project_template_details(
     summary_detail: &gtk::Label,
     variant_field: &gtk::Box,
     variant_label: &gtk::Label,
-    variant_pickers: &[(ProjectTemplateGroup, gtk::DropDown)],
+    variant_rows: &[(ProjectTemplateGroup, gtk::Box)],
+    variant_choices: &[(ProjectTemplateGroup, ProjectTemplate, gtk::Button)],
 ) {
     let group = template.group();
     summary_title.set_text(project_template_group_name(group));
@@ -154,17 +134,25 @@ fn update_project_template_details(
         tr(ui_language, project_template_labels(template).name),
         template.language().extension()
     ));
-    let has_variants = variant_pickers
+    let has_variants = variant_rows
         .iter()
-        .any(|(picker_group, _)| *picker_group == group);
+        .any(|(row_group, _)| *row_group == group);
     variant_field.set_visible(has_variants);
     if has_variants {
-        variant_label.set_text(tr(ui_language, "Variante"));
+        variant_label.set_text(&format!(
+            "{} {}",
+            tr(ui_language, "Variante do"),
+            project_template_group_name(group)
+        ));
     }
-    for (picker_group, picker) in variant_pickers {
-        picker.set_visible(*picker_group == group);
-        if *picker_group == group {
-            picker.set_selected(project_template_variant_index(template));
+    for (row_group, row) in variant_rows {
+        row.set_visible(*row_group == group);
+    }
+    for (choice_group, choice_template, button) in variant_choices {
+        if *choice_group == group && *choice_template == template {
+            button.add_css_class("selected");
+        } else {
+            button.remove_css_class("selected");
         }
     }
 }
@@ -299,9 +287,14 @@ pub(in crate::app::window) fn build_new_project_wizard(
         .vscrollbar_policy(gtk::PolicyType::Automatic)
         .build();
     language_scroll.add_css_class("potoo-project-language-scroll");
-    let language_list = gtk::Box::new(gtk::Orientation::Vertical, 8);
-    language_list.add_css_class("potoo-project-language-list");
-    language_scroll.set_child(Some(&language_list));
+    let language_grid = gtk::Grid::new();
+    language_grid.set_row_spacing(8);
+    language_grid.set_column_spacing(8);
+    language_grid.set_column_homogeneous(true);
+    language_grid.set_row_homogeneous(true);
+    language_grid.set_hexpand(true);
+    language_grid.add_css_class("potoo-project-language-grid");
+    language_scroll.set_child(Some(&language_grid));
     language_page.append(&language_scroll);
 
     let empty_language_state =
@@ -326,7 +319,7 @@ pub(in crate::app::window) fn build_new_project_wizard(
     let selected_template = Rc::new(Cell::new(default_template));
     let selected_group = default_template.group();
     let mut language_choices = Vec::new();
-    for (group, detail) in language_groups {
+    for (index, (group, detail)) in language_groups.into_iter().enumerate() {
         let group_name = project_template_group_name(group);
         let button = language_option_button(group_name, &detail);
         button.add_css_class("potoo-project-language-choice");
@@ -336,7 +329,7 @@ pub(in crate::app::window) fn build_new_project_wizard(
         if group == selected_group {
             button.add_css_class("selected");
         }
-        language_list.append(&button);
+        language_grid.attach(&button, (index % 3) as i32, (index / 3) as i32, 1, 1);
 
         let variants = ProjectTemplate::in_group(group)
             .into_iter()
@@ -427,17 +420,26 @@ pub(in crate::app::window) fn build_new_project_wizard(
     variant_label.set_xalign(0.0);
     variant_label.add_css_class("potoo-project-field-label");
     variant_field.append(&variant_label);
-    let mut variant_pickers = Vec::new();
+    let mut variant_rows = Vec::new();
+    let mut variant_choices = Vec::new();
     for group in ProjectTemplateGroup::ALL {
         let templates = ProjectTemplate::in_group(group);
         if templates.len() > 1 {
-            let labels = project_template_variant_labels_for_ui(group, ui_language);
-            let label_refs = labels.iter().map(String::as_str).collect::<Vec<_>>();
-            let picker = gtk::DropDown::from_strings(&label_refs);
-            picker.add_css_class("potoo-settings-picker");
-            picker.set_hexpand(true);
-            variant_field.append(&picker);
-            variant_pickers.push((group, picker));
+            let row = gtk::Box::new(gtk::Orientation::Horizontal, 8);
+            row.set_homogeneous(true);
+            row.set_hexpand(true);
+            for template in templates {
+                let labels = project_template_labels(template);
+                let detail = format!(".{}", template.language().extension());
+                let button = language_option_button(tr(ui_language, labels.name), &detail);
+                button.add_css_class("potoo-project-variant-choice");
+                button.set_hexpand(true);
+                button.set_halign(gtk::Align::Fill);
+                row.append(&button);
+                variant_choices.push((group, template, button));
+            }
+            variant_field.append(&row);
+            variant_rows.push((group, row));
         }
     }
     let name_field = gtk::Box::new(gtk::Orientation::Vertical, 6);
@@ -457,11 +459,8 @@ pub(in crate::app::window) fn build_new_project_wizard(
     name_field.append(&name_label);
     name_field.append(&name);
 
-    let project_options_row = gtk::Box::new(gtk::Orientation::Horizontal, 12);
-    project_options_row.set_homogeneous(true);
-    project_options_row.append(&name_field);
-    project_options_row.append(&variant_field);
-    details_page.append(&project_options_row);
+    details_page.append(&name_field);
+    details_page.append(&variant_field);
 
     let initial_folder = project_default_directory();
     let selected_folder = Rc::new(RefCell::new(initial_folder.clone()));
@@ -507,7 +506,8 @@ pub(in crate::app::window) fn build_new_project_wizard(
         &summary_detail,
         &variant_field,
         &variant_label,
-        &variant_pickers,
+        &variant_rows,
+        &variant_choices,
     );
     update_project_destination_preview(
         &destination_preview,
@@ -529,7 +529,8 @@ pub(in crate::app::window) fn build_new_project_wizard(
         let summary_detail = summary_detail.clone();
         let variant_field = variant_field.clone();
         let variant_label = variant_label.clone();
-        let variant_pickers = variant_pickers.clone();
+        let variant_rows = variant_rows.clone();
+        let variant_choices = variant_choices.clone();
         let name = name.clone();
         let custom_project_name = custom_project_name.clone();
         let applying_default_name = applying_default_name.clone();
@@ -544,7 +545,8 @@ pub(in crate::app::window) fn build_new_project_wizard(
                 &summary_detail,
                 &variant_field,
                 &variant_label,
-                &variant_pickers,
+                &variant_rows,
+                &variant_choices,
             );
             if !custom_project_name.get() {
                 applying_default_name.set(true);
@@ -589,16 +591,13 @@ pub(in crate::app::window) fn build_new_project_wizard(
             apply_template_selection(template);
         });
     }
-    for (group, picker) in &variant_pickers {
+    for (group, template, button) in &variant_choices {
         let group = *group;
-        let templates = ProjectTemplate::in_group(group);
+        let template = *template;
+        let button = button.clone();
         let apply_template_selection = apply_template_selection.clone();
-        picker.connect_selected_notify(move |picker| {
-            if let Some(template) = templates
-                .iter()
-                .copied()
-                .find(|template| template.order() == picker.selected())
-            {
+        button.connect_clicked(move |_| {
+            if template.group() == group {
                 apply_template_selection(template);
             }
         });
