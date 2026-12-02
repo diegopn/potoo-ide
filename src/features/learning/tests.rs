@@ -23,8 +23,8 @@ fn new_languages_explain_the_selected_output_line() {
         (
             Language::Sl,
             crate::languages::sl::examples::SAMPLE,
-            3,
-            "42",
+            10,
+            "Ingrese una nota",
         ),
         (
             Language::ApCsp,
