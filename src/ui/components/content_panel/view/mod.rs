@@ -9,7 +9,8 @@ pub(crate) use learning::localize_learning_problem;
 pub(crate) use learning::{build_learning_panel, show_learning_problems};
 pub(crate) use output::build_output_panel;
 pub(crate) use syntax::{
-    CursorHighlights, SyntaxRevisionKey, highlight_buffer, make_syntax_tags, set_syntax_palette,
+    CursorHighlights, SyntaxEdit, SyntaxRevisionKey, highlight_buffer,
+    highlight_buffer_incrementally, make_syntax_tags, rebase_cursor_highlights, set_syntax_palette,
     should_rehighlight, update_cursor_highlights,
 };
 

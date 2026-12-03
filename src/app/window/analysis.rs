@@ -5,7 +5,7 @@ pub(super) struct LearningAnalysisRequest {
     pub(super) document_id: u64,
     pub(super) revision: u64,
     pub(super) line: usize,
-    pub(super) contents: String,
+    pub(super) contents: Arc<str>,
     pub(super) language: Language,
     pub(super) runtime_diagnostics: Vec<execution::ExecutionDiagnostic>,
     pub(super) editor_diagnostics: Vec<EditorDiagnostic>,
@@ -15,7 +15,7 @@ pub(super) struct DiagnosticsAnalysisRequest {
     pub(super) identity: AnalysisIdentity,
     pub(super) source_name: String,
     pub(super) source_path: Option<PathBuf>,
-    pub(super) contents: String,
+    pub(super) contents: Arc<str>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

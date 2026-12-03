@@ -131,7 +131,10 @@ impl MainWindow {
                     self.persist_session(true, true);
                 }
             }
-            MainWindowMsg::SourceChanged(contents) => {
+            MainWindowMsg::SourceChanged(contents, syntax_edit, buffer_revision) => {
+                self.last_syntax_edit.set(syntax_edit);
+                self.source_buffer_revision = buffer_revision;
+                self.analysis_source_snapshot = None;
                 let edited_document_id = self.active_document_id;
                 if let Some(document) = self
                     .documents

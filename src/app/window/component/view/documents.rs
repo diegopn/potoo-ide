@@ -219,13 +219,50 @@ impl MainWindow {
                 .as_mut()
                 .expect("workspace widgets must exist before editor mark synchronization");
             if content_panel::should_rehighlight(Some(workspace.syntax_revision), syntax_revision) {
-                workspace.syntax_delimiters = content_panel::highlight_buffer(
-                    &workspace.code_buffer,
-                    syntax_language,
-                    &workspace.syntax_tags,
-                );
+                let same_document_language = workspace
+                    .syntax_revision
+                    .same_document_language(syntax_revision);
+                let buffer_revision = workspace.buffer_revision.get();
+                let buffer_changed = buffer_revision != workspace.syntax_buffer_revision;
+                let edit = self.last_syntax_edit.take();
+                let incrementally_rehighlighted = if !active_document_changed
+                    && same_document_language
+                    && buffer_changed
+                    && self.source_buffer_revision == buffer_revision
+                {
+                    edit.is_some_and(|edit| {
+                        if content_panel::highlight_buffer_incrementally(
+                            &workspace.code_buffer,
+                            syntax_language,
+                            &workspace.syntax_tags,
+                            &mut workspace.syntax_delimiters,
+                            edit,
+                        ) {
+                            workspace.cursor_highlights = content_panel::rebase_cursor_highlights(
+                                workspace.cursor_highlights,
+                                edit,
+                            );
+                            true
+                        } else {
+                            false
+                        }
+                    })
+                } else {
+                    false
+                };
+
+                if !incrementally_rehighlighted
+                    && (buffer_changed || !same_document_language || active_document_changed)
+                {
+                    workspace.syntax_delimiters = content_panel::highlight_buffer(
+                        &workspace.code_buffer,
+                        syntax_language,
+                        &workspace.syntax_tags,
+                    );
+                    workspace.cursor_highlights = content_panel::CursorHighlights::default();
+                }
+                workspace.syntax_buffer_revision = buffer_revision;
                 workspace.syntax_revision = syntax_revision;
-                workspace.cursor_highlights = content_panel::CursorHighlights::default();
             }
             workspace.cursor_highlights = content_panel::update_cursor_highlights(
                 &workspace.code_buffer,

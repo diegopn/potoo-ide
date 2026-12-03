@@ -65,7 +65,11 @@ pub(crate) enum MainWindowMsg {
     FileSelectionResolved(u64, Result<String, String>),
     SubmitProgramInput(String),
     ProgramInputChanged(String),
-    SourceChanged(String),
+    SourceChanged(
+        String,
+        Option<crate::ui::components::content_panel::SyntaxEdit>,
+        u64,
+    ),
     CursorMoved(usize),
     SelectRightPanel(RightPanelSection),
     LearningDebounceElapsed(u64),
@@ -132,7 +136,7 @@ mod tests {
     fn skips_persistence_for_transient_updates() {
         let messages = [
             MainWindowMsg::Run,
-            MainWindowMsg::SourceChanged(String::from("escreva(1)")),
+            MainWindowMsg::SourceChanged(String::from("escreva(1)"), None, 1),
             MainWindowMsg::SelectRightPanel(RightPanelSection::Learning),
             MainWindowMsg::PersistRecovery(1),
         ];

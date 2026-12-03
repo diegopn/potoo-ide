@@ -1,6 +1,35 @@
 use super::*;
 use super::{persistence::*, project::*};
 
+#[derive(Default)]
+pub(super) struct DebounceTimer {
+    source: Rc<RefCell<Option<gtk::glib::SourceId>>>,
+}
+
+impl DebounceTimer {
+    fn schedule(&self, delay: Duration, callback: impl FnOnce() + 'static) {
+        self.cancel();
+        let source_for_callback = self.source.clone();
+        let source = gtk::glib::timeout_add_local_once(delay, move || {
+            source_for_callback.borrow_mut().take();
+            callback();
+        });
+        *self.source.borrow_mut() = Some(source);
+    }
+
+    pub(super) fn cancel(&self) {
+        if let Some(source) = self.source.borrow_mut().take() {
+            source.remove();
+        }
+    }
+}
+
+impl Drop for DebounceTimer {
+    fn drop(&mut self) {
+        self.cancel();
+    }
+}
+
 #[derive(Debug, PartialEq, Eq)]
 struct ExecutionSnapshot {
     document_id: u64,
@@ -43,9 +72,11 @@ impl MainWindow {
         self.learning_language = self.active_document().map(|document| document.language);
         self.learning_loading = self.learning_document_id.is_some();
         if self.learning_document_id.is_some() {
-            gtk::glib::timeout_add_local_once(delay, move || {
+            self.learning_debounce.schedule(delay, move || {
                 sender.input(MainWindowMsg::LearningDebounceElapsed(generation));
             });
+        } else {
+            self.learning_debounce.cancel();
         }
     }
 
@@ -59,6 +90,7 @@ impl MainWindow {
         self.diagnostics_worker.invalidate(generation);
         self.diagnostics_pending = None;
         let Some(document) = self.active_document() else {
+            self.diagnostics_debounce.cancel();
             return;
         };
         let identity = AnalysisIdentity {
@@ -68,15 +100,38 @@ impl MainWindow {
             language: document.language,
         };
         self.diagnostics_pending = Some(identity);
-        gtk::glib::timeout_add_local_once(delay, move || {
+        self.diagnostics_debounce.schedule(delay, move || {
             sender.input(MainWindowMsg::DiagnosticsDebounceElapsed(identity));
         });
+    }
+
+    pub(super) fn shared_analysis_contents(
+        &mut self,
+        document_id: u64,
+        revision: u64,
+    ) -> Option<Arc<str>> {
+        if let Some((cached_document_id, cached_revision, contents)) =
+            &self.analysis_source_snapshot
+            && *cached_document_id == document_id
+            && *cached_revision == revision
+        {
+            return Some(Arc::clone(contents));
+        }
+
+        let document = self
+            .documents
+            .iter()
+            .find(|document| document.id == document_id)?;
+        let contents: Arc<str> = Arc::from(document.contents.as_str());
+        self.analysis_source_snapshot = Some((document_id, revision, Arc::clone(&contents)));
+        Some(contents)
     }
 
     pub(super) fn ensure_diagnostics_for_active_document(&mut self, sender: ComponentSender<Self>) {
         if self.diagnostics_active_document_id != self.active_document_id {
             self.diagnostics_active_document_id = self.active_document_id;
             self.diagnostics_generation = self.diagnostics_generation.wrapping_add(1).max(1);
+            self.diagnostics_debounce.cancel();
             self.diagnostics_worker
                 .invalidate(self.diagnostics_generation);
             self.diagnostics_pending = None;
@@ -511,6 +566,7 @@ impl MainWindow {
         self.project_root = Some(root);
         self.start_page_visible = false;
         self.project_files = files;
+        self.analysis_source_snapshot = None;
         self.documents.clear();
         self.active_document_id = None;
         let root_file = self.project_root.as_ref().and_then(|root| {
@@ -949,6 +1005,7 @@ impl MainWindow {
         let Some(index) = self.documents.iter().position(|document| document.id == id) else {
             return;
         };
+        self.analysis_source_snapshot = None;
         self.documents.remove(index);
         if self.active_document_id == Some(id) {
             self.active_document_id = self

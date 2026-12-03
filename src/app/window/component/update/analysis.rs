@@ -16,28 +16,40 @@ impl MainWindow {
             }
             MainWindowMsg::LearningDebounceElapsed(generation) => {
                 if generation == self.learning_generation {
-                    if let Some(document) = self.active_document() {
-                        let line = self.learning_cursor_line;
-                        let revision = self.learning_revision;
-                        let runtime_diagnostics =
+                    let document_data = self.active_document().map(|document| {
+                        (
+                            document.id,
+                            document.revision,
+                            document.language,
                             if self.execution_diagnostics_document_id == Some(document.id) {
                                 self.execution_diagnostics.clone()
                             } else {
                                 Vec::new()
-                            };
+                            },
+                            document.diagnostics.as_deref().unwrap_or_default().to_vec(),
+                        )
+                    });
+                    if let Some((
+                        document_id,
+                        revision,
+                        language,
+                        runtime_diagnostics,
+                        editor_diagnostics,
+                    )) = document_data
+                    {
+                        let line = self.learning_cursor_line;
+                        let contents = self
+                            .shared_analysis_contents(document_id, revision)
+                            .expect("active analysis document should remain available");
                         self.learning_worker.submit(LearningAnalysisRequest {
                             generation,
-                            document_id: document.id,
-                            revision,
+                            document_id,
+                            revision: self.learning_revision,
                             line,
-                            contents: document.contents.clone(),
-                            language: document.language,
+                            contents,
+                            language,
                             runtime_diagnostics,
-                            editor_diagnostics: document
-                                .diagnostics
-                                .as_deref()
-                                .unwrap_or_default()
-                                .to_vec(),
+                            editor_diagnostics,
                         });
                     } else {
                         self.learning_loading = false;
@@ -82,22 +94,32 @@ impl MainWindow {
                 }
             }
             MainWindowMsg::DiagnosticsDebounceElapsed(identity) => {
-                if self.diagnostics_pending == Some(identity)
+                let source_data = if self.diagnostics_pending == Some(identity)
                     && identity.generation == self.diagnostics_generation
-                    && let Some(document) = self.active_document()
-                    && diagnostics::is_current_analysis(
-                        identity,
-                        self.diagnostics_generation,
-                        document.id,
-                        document.revision,
-                        document.language,
-                    )
                 {
+                    self.active_document()
+                        .filter(|document| {
+                            diagnostics::is_current_analysis(
+                                identity,
+                                self.diagnostics_generation,
+                                document.id,
+                                document.revision,
+                                document.language,
+                            )
+                        })
+                        .map(|document| (document.name.clone(), document.path.clone()))
+                } else {
+                    None
+                };
+                if let Some((source_name, source_path)) = source_data {
+                    let contents = self
+                        .shared_analysis_contents(identity.document_id, identity.revision)
+                        .expect("current diagnostics document should remain available");
                     self.diagnostics_worker.submit(DiagnosticsAnalysisRequest {
                         identity,
-                        source_name: document.name.clone(),
-                        source_path: document.path.clone(),
-                        contents: document.contents.clone(),
+                        source_name,
+                        source_path,
+                        contents,
                     });
                 }
             }
