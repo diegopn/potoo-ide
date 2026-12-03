@@ -5,7 +5,7 @@ pub(super) struct LearningAnalysisRequest {
     pub(super) document_id: u64,
     pub(super) revision: u64,
     pub(super) line: usize,
-    pub(super) contents: Arc<str>,
+    pub(super) contents: Arc<String>,
     pub(super) language: Language,
     pub(super) runtime_diagnostics: Option<Arc<[execution::ExecutionDiagnostic]>>,
     pub(super) editor_diagnostics: Option<Arc<[EditorDiagnostic]>>,
@@ -15,7 +15,7 @@ pub(super) struct DiagnosticsAnalysisRequest {
     pub(super) identity: AnalysisIdentity,
     pub(super) source_name: String,
     pub(super) source_path: Option<PathBuf>,
-    pub(super) contents: Arc<str>,
+    pub(super) contents: Arc<String>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -431,7 +431,7 @@ impl MainWindow {
         &mut self,
         document_id: u64,
         revision: u64,
-    ) -> Option<Arc<str>> {
+    ) -> Option<Arc<String>> {
         if let Some((cached_document_id, cached_revision, contents)) =
             &self.analysis_source_snapshot
             && *cached_document_id == document_id
@@ -444,7 +444,7 @@ impl MainWindow {
             .documents
             .iter()
             .find(|document| document.id == document_id)?;
-        let contents: Arc<str> = Arc::from(document.contents.as_str());
+        let contents = Arc::clone(&document.contents);
         self.analysis_source_snapshot = Some((document_id, revision, Arc::clone(&contents)));
         Some(contents)
     }

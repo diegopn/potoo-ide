@@ -14,21 +14,18 @@ impl MainWindow {
         name: String,
         language: Language,
         contents: String,
-        saved_contents: String,
+        saved_contents: Option<String>,
     ) -> u64 {
         let id = self.next_document_id;
         self.next_document_id += 1;
-        self.documents.push(SourceDocument {
+        self.documents.push(SourceDocument::new(
             id,
             path,
             name,
             language,
             contents,
             saved_contents,
-            revision: 0,
-            diagnostics: None,
-            runtime_diagnostics: Arc::from([]),
-        });
+        ));
         self.active_document_id = Some(id);
         id
     }
@@ -145,13 +142,7 @@ impl MainWindow {
             .file_name()
             .map(|name| name.to_string_lossy().into_owned())
             .unwrap_or_else(|| path.display().to_string());
-        self.create_document(
-            Some(path.clone()),
-            name,
-            language,
-            contents.clone(),
-            contents,
-        );
+        self.create_document(Some(path.clone()), name, language, contents, None);
         self.start_page_visible = false;
         if standalone {
             self.remember_recent(path);
@@ -206,7 +197,7 @@ impl MainWindow {
                         .file_name()
                         .map(|name| name.to_string_lossy().into_owned())
                         .unwrap_or_else(|| path.display().to_string());
-                    document.saved_contents.clone_from(&document.contents);
+                    document.mark_saved();
                     if language_changed {
                         document.revision = document.revision.wrapping_add(1);
                         document.diagnostics = None;

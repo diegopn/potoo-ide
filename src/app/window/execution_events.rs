@@ -1,5 +1,6 @@
 use super::*;
 use std::hash::{Hash, Hasher};
+use std::sync::Arc;
 
 impl MainWindow {
     pub(super) fn handle_execution_event(
@@ -271,7 +272,7 @@ struct ExecutionSnapshot {
     document_id: u64,
     path: Option<PathBuf>,
     language: Language,
-    contents: String,
+    contents: Arc<String>,
 }
 
 fn execution_snapshot(document: &SourceDocument) -> ExecutionSnapshot {
@@ -279,7 +280,7 @@ fn execution_snapshot(document: &SourceDocument) -> ExecutionSnapshot {
         document_id: document.id,
         path: document.path.clone(),
         language: document.language,
-        contents: document.contents.clone(),
+        contents: Arc::clone(&document.contents),
     }
 }
 
@@ -334,7 +335,8 @@ impl MainWindow {
         }
         self.clear_execution_diagnostics();
         self.schedule_learning_refresh(sender.clone(), Duration::from_millis(20));
-        self.execution_source_fingerprint = Some(Self::source_fingerprint(&document.contents));
+        self.execution_source_fingerprint =
+            Some(Self::source_fingerprint(document.contents.as_str()));
         self.output_status = self
             .text(if debugging {
                 "Depuração iniciada…"
@@ -356,7 +358,7 @@ impl MainWindow {
         });
         self.execution_project_root = execution_root.clone();
 
-        let running = execution::start(
+        let running = execution::start_shared(
             document.contents,
             document.language,
             document.path,
@@ -419,23 +421,22 @@ mod tests {
     #[test]
     fn execution_snapshot_carries_current_source_and_required_metadata() {
         let path = std::path::PathBuf::from("programa.por");
-        let document = SourceDocument {
-            id: 42,
-            path: Some(path.clone()),
-            name: "programa.por".to_owned(),
-            language: Language::Portugol,
-            contents: "versão atual".to_owned(),
-            saved_contents: "versão salva".to_owned(),
-            revision: 3,
-            diagnostics: None,
-            runtime_diagnostics: Arc::from([]),
-        };
+        let mut document = SourceDocument::new(
+            42,
+            Some(path.clone()),
+            "programa.por".to_owned(),
+            Language::Portugol,
+            "versão atual".to_owned(),
+            Some("versão salva".to_owned()),
+        );
+        document.revision = 3;
 
         let snapshot = execution_snapshot(&document);
 
         assert_eq!(snapshot.document_id, 42);
         assert_eq!(snapshot.path, Some(path));
         assert_eq!(snapshot.language, Language::Portugol);
-        assert_eq!(snapshot.contents, "versão atual");
+        assert_eq!(snapshot.contents.as_str(), "versão atual");
+        assert!(Arc::ptr_eq(&snapshot.contents, &document.contents));
     }
 }

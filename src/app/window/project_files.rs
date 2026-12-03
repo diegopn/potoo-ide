@@ -208,7 +208,7 @@ impl MainWindow {
                     name,
                     language,
                     contents.to_owned(),
-                    contents.to_owned(),
+                    None,
                 );
                 self.new_file_language = language;
                 self.refresh_project_scan(root, sender);

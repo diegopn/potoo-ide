@@ -19,4 +19,6 @@ pub(crate) use protocol::{
     ControlAction, DebugPauseReason, DebuggerSnapshot, DiagnosticKind, ExecutionDiagnostic,
     ExecutionEvent, HostRequest, InputPrompt, MAX_FILE_BYTES, RunningProgram, STOP_SENTINEL,
 };
+#[cfg(test)]
 pub(crate) use worker::start;
+pub(crate) use worker::start_shared;

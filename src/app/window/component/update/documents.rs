@@ -141,7 +141,7 @@ impl MainWindow {
                     .iter_mut()
                     .find(|document| Some(document.id) == edited_document_id)
                 {
-                    document.contents = contents;
+                    document.replace_contents(contents);
                     document.revision = document.revision.wrapping_add(1);
                     document.diagnostics = None;
                     document.runtime_diagnostics = Arc::from([]);

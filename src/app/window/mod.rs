@@ -153,7 +153,7 @@ pub(crate) struct MainWindow {
     right_panel_collapsed: bool,
     learning_worker: LearningAnalysisWorker,
     learning_debounce: analysis::DebounceTimer,
-    analysis_source_snapshot: Option<(u64, u64, Arc<str>)>,
+    analysis_source_snapshot: Option<(u64, u64, Arc<String>)>,
     recent_paths: Vec<PathBuf>,
     start_page_visible: bool,
 }

@@ -1,6 +1,6 @@
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
-use std::sync::mpsc;
+use std::sync::{Arc, mpsc};
 
 use crate::languages::model::Language;
 
@@ -11,8 +11,25 @@ use super::{
 
 const MAX_EVENTS_PER_UI_TICK: usize = 128;
 
+#[cfg(test)]
 pub(crate) fn start(
     source: String,
+    language: Language,
+    document_path: Option<PathBuf>,
+    project_root: Option<PathBuf>,
+    debugging: bool,
+) -> RunningProgram {
+    start_shared(
+        Arc::new(source),
+        language,
+        document_path,
+        project_root,
+        debugging,
+    )
+}
+
+pub(crate) fn start_shared(
+    source: Arc<String>,
     language: Language,
     document_path: Option<PathBuf>,
     project_root: Option<PathBuf>,
