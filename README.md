@@ -6,7 +6,7 @@
 
 <h1 align="center">Potoo IDE</h1>
 
-<p align="center">A desktop IDE for students and teachers learning programming logic through Portugol dialects, VisuAlg, and other educational languages.</p>
+<p align="center">Potoo IDE helps students and teachers practice programming logic by writing and running algorithms in Portugol dialects, pseudolanguages, and educational languages.</p>
 
 <p align="center">
   <a href="https://github.com/diegopn/potoo-ide/releases/latest">Download</a> ·
@@ -20,7 +20,12 @@
   <a href="https://relm4.org/"><img alt="Relm4" src="https://img.shields.io/badge/Relm4-6A4C93?style=for-the-badge"></a>
 </p>
 
-Potoo helps students and teachers explore programming logic through Portugol and VisuAlg. Its language integrations are maintained as independent Rust interpreters.
+- Create projects and organize programs across multiple source files.
+- Edit with syntax highlighting and code completion where supported.
+- Run programs and inspect output in the same workspace.
+- Review diagnostics and learning guidance alongside the code, where available.
+- Step through execution for languages that support debugging.
+- Use the interface in Portuguese, English, or Spanish.
 
 ## Supported languages
 
