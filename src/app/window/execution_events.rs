@@ -1,4 +1,5 @@
 use super::*;
+use std::hash::{Hash, Hasher};
 
 impl MainWindow {
     pub(super) fn handle_execution_event(
@@ -264,5 +265,173 @@ impl MainWindow {
                 .text("Não foi possível concluir a execução.")
                 .to_string();
         }
+    }
+}
+
+#[derive(Debug, PartialEq, Eq)]
+struct ExecutionSnapshot {
+    document_id: u64,
+    path: Option<PathBuf>,
+    language: Language,
+    contents: String,
+}
+
+fn execution_snapshot(document: &SourceDocument) -> ExecutionSnapshot {
+    ExecutionSnapshot {
+        document_id: document.id,
+        path: document.path.clone(),
+        language: document.language,
+        contents: document.contents.clone(),
+    }
+}
+
+impl MainWindow {
+    pub(super) fn source_fingerprint(source: &str) -> u64 {
+        let mut hasher = std::collections::hash_map::DefaultHasher::new();
+        source.hash(&mut hasher);
+        hasher.finish()
+    }
+
+    pub(super) fn cancel_file_selection(&mut self, execution_id: u64) {
+        if self
+            .file_selection_cancellable
+            .as_ref()
+            .is_some_and(|(picker_execution_id, _)| *picker_execution_id == execution_id)
+            && let Some((_, cancellable)) = self.file_selection_cancellable.take()
+        {
+            cancellable.cancel();
+        }
+    }
+
+    pub(super) fn start_execution(&mut self, sender: ComponentSender<Self>, debugging: bool) {
+        if self.active_execution_id.is_some() {
+            return;
+        }
+        let Some(document) = self.active_document().map(execution_snapshot) else {
+            self.output_status = self.text("Abra um programa antes de executar.").to_string();
+            return;
+        };
+
+        self.output_text.clear();
+        self.output_revision = self.output_revision.wrapping_add(1);
+        self.problem_text.clear();
+        self.input_requested = false;
+        self.input_prompt = None;
+        self.debugger_snapshot = None;
+        self.debugger_error = false;
+        self.debugger_learning_hint = None;
+        self.debugging_active = debugging;
+        self.execution_line = None;
+        if let Some(current) = self
+            .documents
+            .iter_mut()
+            .find(|current| current.id == document.document_id)
+        {
+            current.runtime_diagnostics.clear();
+        }
+        self.execution_diagnostics.clear();
+        self.execution_diagnostics_document_id = None;
+        self.schedule_learning_refresh(sender.clone(), Duration::from_millis(20));
+        self.execution_source_fingerprint = Some(Self::source_fingerprint(&document.contents));
+        self.output_status = self
+            .text(if debugging {
+                "Depuração iniciada…"
+            } else {
+                "Executando o programa…"
+            })
+            .to_string();
+        let execution_id = self.next_execution_id;
+        self.next_execution_id = self.next_execution_id.wrapping_add(1).max(1);
+        self.active_execution_id = Some(execution_id);
+        self.execution_document_id = Some(document.document_id);
+        self.debugger_document_id = debugging.then_some(document.document_id);
+        let execution_root = self.project_root.clone().or_else(|| {
+            document
+                .path
+                .as_deref()
+                .and_then(Path::parent)
+                .map(Path::to_path_buf)
+        });
+        self.execution_project_root = execution_root.clone();
+
+        let running = execution::start(
+            document.contents,
+            document.language,
+            document.path,
+            execution_root,
+            debugging,
+        );
+        self.execution_input = Some(running.input);
+        self.execution_control = Some(running.control);
+        self.execution_cancellable = Some(running.cancellable);
+        let events = running.events;
+        gtk::glib::timeout_add_local(Duration::from_millis(16), move || {
+            for _ in 0..MAX_EXECUTION_EVENTS_PER_TICK {
+                match events.try_recv() {
+                    Ok(event) => {
+                        let finished = matches!(&event, ExecutionEvent::Finished { .. });
+                        sender.input(MainWindowMsg::ExecutionEvent(execution_id, event));
+                        if finished {
+                            return gtk::glib::ControlFlow::Break;
+                        }
+                    }
+                    Err(std::sync::mpsc::TryRecvError::Empty) => {
+                        return gtk::glib::ControlFlow::Continue;
+                    }
+                    Err(std::sync::mpsc::TryRecvError::Disconnected) => {
+                        sender.input(MainWindowMsg::ExecutionLost(execution_id));
+                        return gtk::glib::ControlFlow::Break;
+                    }
+                }
+            }
+            gtk::glib::ControlFlow::Continue
+        });
+    }
+
+    pub(super) fn send_execution_control(&self, action: ControlAction) {
+        if action == ControlAction::Stop
+            && let Some((execution_id, cancellable)) = &self.file_selection_cancellable
+            && self.active_execution_id == Some(*execution_id)
+        {
+            cancellable.cancel();
+        }
+        if action == ControlAction::Stop
+            && let Some(cancellable) = &self.execution_cancellable
+        {
+            cancellable.cancel();
+        }
+        if let Some(control) = &self.execution_control {
+            let _ = control.send(action);
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::execution_snapshot;
+    use crate::app::window::SourceDocument;
+    use crate::languages::model::Language;
+
+    #[test]
+    fn execution_snapshot_carries_current_source_and_required_metadata() {
+        let path = std::path::PathBuf::from("programa.por");
+        let document = SourceDocument {
+            id: 42,
+            path: Some(path.clone()),
+            name: "programa.por".to_owned(),
+            language: Language::Portugol,
+            contents: "versão atual".to_owned(),
+            saved_contents: "versão salva".to_owned(),
+            revision: 3,
+            diagnostics: None,
+            runtime_diagnostics: Vec::new(),
+        };
+
+        let snapshot = execution_snapshot(&document);
+
+        assert_eq!(snapshot.document_id, 42);
+        assert_eq!(snapshot.path, Some(path));
+        assert_eq!(snapshot.language, Language::Portugol);
+        assert_eq!(snapshot.contents, "versão atual");
     }
 }

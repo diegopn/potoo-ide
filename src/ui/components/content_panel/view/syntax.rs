@@ -634,9 +634,83 @@ pub(super) fn apply_tag_range(
 #[cfg(test)]
 mod syntax_cache_tests {
     use super::{
-        SyntaxRevisionKey, matching_delimiter_at_cursor, matching_delimiters, should_rehighlight,
+        CursorHighlights, SyntaxEdit, SyntaxRevisionKey, highlight_buffer,
+        highlight_buffer_incrementally, make_syntax_tags, matching_delimiter_at_cursor,
+        matching_delimiters, rebase_cursor_highlights, should_rehighlight,
     };
     use crate::languages::model::Language;
+    use gtk::prelude::*;
+
+    fn assert_incremental_matches_full_highlighting(
+        buffer: &gtk::TextBuffer,
+        tags: &super::SyntaxTags,
+        language: Language,
+        delimiters: &[(usize, usize)],
+    ) {
+        let start = buffer.start_iter();
+        let end = buffer.end_iter();
+        let source = buffer.text(&start, &end, false);
+        let expected_buffer = gtk::TextBuffer::new(None);
+        expected_buffer.set_text(&source);
+        let expected_tags = make_syntax_tags(&expected_buffer);
+        let expected_delimiters = highlight_buffer(&expected_buffer, language, &expected_tags);
+
+        for (actual_tag, expected_tag) in [
+            (&tags.keyword, &expected_tags.keyword),
+            (&tags.string, &expected_tags.string),
+            (&tags.number, &expected_tags.number),
+            (&tags.comment, &expected_tags.comment),
+        ] {
+            let actual = (0..buffer.char_count().max(0))
+                .map(|offset| buffer.iter_at_offset(offset).has_tag(actual_tag))
+                .collect::<Vec<_>>();
+            let expected = (0..expected_buffer.char_count().max(0))
+                .map(|offset| expected_buffer.iter_at_offset(offset).has_tag(expected_tag))
+                .collect::<Vec<_>>();
+            assert_eq!(actual, expected, "source: {source:?}");
+        }
+
+        assert_eq!(delimiters, expected_delimiters);
+    }
+
+    fn assert_incremental_edit_matches_full_highlighting(
+        source: &str,
+        start_offset: i32,
+        end_offset: i32,
+        replacement: &str,
+    ) {
+        let buffer = gtk::TextBuffer::new(None);
+        buffer.set_text(source);
+        let tags = make_syntax_tags(&buffer);
+        let mut delimiters = highlight_buffer(&buffer, Language::GPortugol, &tags);
+        let mut start = buffer.iter_at_offset(start_offset);
+        let mut end = buffer.iter_at_offset(end_offset);
+        let edit = if start_offset == end_offset {
+            SyntaxEdit::insertion(&start, replacement, &tags)
+        } else {
+            SyntaxEdit::deletion(&buffer, &start, &end, &tags)
+        };
+
+        if start_offset == end_offset {
+            buffer.insert(&mut start, replacement);
+        } else {
+            buffer.delete(&mut start, &mut end);
+        }
+
+        assert!(highlight_buffer_incrementally(
+            &buffer,
+            Language::GPortugol,
+            &tags,
+            &mut delimiters,
+            edit,
+        ));
+        assert_incremental_matches_full_highlighting(
+            &buffer,
+            &tags,
+            Language::GPortugol,
+            &delimiters,
+        );
+    }
 
     #[test]
     fn delimiter_cache_ignores_strings_and_comments_and_uses_character_offsets() {
@@ -686,5 +760,36 @@ mod syntax_cache_tests {
             Some(initial),
             SyntaxRevisionKey::new(Some(10), Some(4), Language::Visualg),
         ));
+    }
+
+    #[test]
+    #[ignore = "requires a GTK display; run with xvfb-run"]
+    fn incremental_highlighting_matches_full_after_unicode_insertions_and_deletions() {
+        gtk::init().expect("GTK should initialize under Xvfb");
+        let source = "α\nvalor = 2\nimprima(valor)";
+        assert_incremental_edit_matches_full_highlighting(source, 4, 4, "ç");
+        assert_incremental_edit_matches_full_highlighting(source, 3, 4, "");
+    }
+
+    #[test]
+    fn cursor_highlights_rebase_after_edits_outside_the_highlighted_line() {
+        let displayed = CursorHighlights {
+            current_line: Some((12, 20)),
+            matching_delimiters: Some((15, 22)),
+        };
+        let edit = SyntaxEdit {
+            start: 5,
+            old_end: 5,
+            new_end: 7,
+            requires_full_rehighlight: false,
+        };
+
+        assert_eq!(
+            rebase_cursor_highlights(displayed, edit),
+            CursorHighlights {
+                current_line: Some((14, 22)),
+                matching_delimiters: Some((17, 24)),
+            }
+        );
     }
 }

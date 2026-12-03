@@ -348,3 +348,149 @@ pub(super) struct DiagnosticNavigation {
     pub(super) document_id: u64,
     pub(super) offset: usize,
 }
+
+#[derive(Default)]
+pub(super) struct DebounceTimer {
+    source: Rc<RefCell<Option<gtk::glib::SourceId>>>,
+}
+
+impl DebounceTimer {
+    fn schedule(&self, delay: Duration, callback: impl FnOnce() + 'static) {
+        self.cancel();
+        let source_for_callback = self.source.clone();
+        let source = gtk::glib::timeout_add_local_once(delay, move || {
+            source_for_callback.borrow_mut().take();
+            callback();
+        });
+        *self.source.borrow_mut() = Some(source);
+    }
+
+    pub(super) fn cancel(&self) {
+        if let Some(source) = self.source.borrow_mut().take() {
+            source.remove();
+        }
+    }
+}
+
+impl Drop for DebounceTimer {
+    fn drop(&mut self) {
+        self.cancel();
+    }
+}
+
+impl MainWindow {
+    pub(super) fn schedule_learning_refresh(
+        &mut self,
+        sender: ComponentSender<Self>,
+        delay: Duration,
+    ) {
+        let generation =
+            invalidate_learning_hint(&mut self.learning_generation, &mut self.learning_hint);
+        self.learning_worker.invalidate(generation);
+        self.learning_document_id = self.active_document_id;
+        self.learning_language = self.active_document().map(|document| document.language);
+        self.learning_loading = self.learning_document_id.is_some();
+        if self.learning_document_id.is_some() {
+            self.learning_debounce.schedule(delay, move || {
+                sender.input(MainWindowMsg::LearningDebounceElapsed(generation));
+            });
+        } else {
+            self.learning_debounce.cancel();
+        }
+    }
+
+    pub(super) fn schedule_diagnostics_refresh(
+        &mut self,
+        sender: ComponentSender<Self>,
+        delay: Duration,
+    ) {
+        self.diagnostics_generation = self.diagnostics_generation.wrapping_add(1).max(1);
+        let generation = self.diagnostics_generation;
+        self.diagnostics_worker.invalidate(generation);
+        self.diagnostics_pending = None;
+        let Some(document) = self.active_document() else {
+            self.diagnostics_debounce.cancel();
+            return;
+        };
+        let identity = AnalysisIdentity {
+            generation,
+            document_id: document.id,
+            revision: document.revision,
+            language: document.language,
+        };
+        self.diagnostics_pending = Some(identity);
+        self.diagnostics_debounce.schedule(delay, move || {
+            sender.input(MainWindowMsg::DiagnosticsDebounceElapsed(identity));
+        });
+    }
+
+    pub(super) fn shared_analysis_contents(
+        &mut self,
+        document_id: u64,
+        revision: u64,
+    ) -> Option<Arc<str>> {
+        if let Some((cached_document_id, cached_revision, contents)) =
+            &self.analysis_source_snapshot
+            && *cached_document_id == document_id
+            && *cached_revision == revision
+        {
+            return Some(Arc::clone(contents));
+        }
+
+        let document = self
+            .documents
+            .iter()
+            .find(|document| document.id == document_id)?;
+        let contents: Arc<str> = Arc::from(document.contents.as_str());
+        self.analysis_source_snapshot = Some((document_id, revision, Arc::clone(&contents)));
+        Some(contents)
+    }
+
+    pub(super) fn ensure_diagnostics_for_active_document(&mut self, sender: ComponentSender<Self>) {
+        if self.diagnostics_active_document_id != self.active_document_id {
+            self.diagnostics_active_document_id = self.active_document_id;
+            self.diagnostics_generation = self.diagnostics_generation.wrapping_add(1).max(1);
+            self.diagnostics_debounce.cancel();
+            self.diagnostics_worker
+                .invalidate(self.diagnostics_generation);
+            self.diagnostics_pending = None;
+        }
+        let should_analyze = self
+            .active_document()
+            .is_some_and(|document| document.diagnostics.is_none());
+        if should_analyze
+            && !self.diagnostics_pending.is_some_and(|identity| {
+                Some(identity.document_id) == self.active_document_id
+                    && self.active_document().is_some_and(|document| {
+                        identity.revision == document.revision
+                            && identity.language == document.language
+                    })
+            })
+        {
+            self.schedule_diagnostics_refresh(sender, Duration::from_millis(40));
+        }
+    }
+
+    pub(super) fn all_diagnostics(&self) -> Vec<EditorDiagnostic> {
+        let mut diagnostics = Vec::new();
+        for document in &self.documents {
+            let static_diagnostics = document.diagnostics.as_deref().unwrap_or_default();
+            diagnostics.extend(static_diagnostics.iter().cloned());
+            diagnostics.extend(
+                document
+                    .runtime_diagnostics
+                    .iter()
+                    .filter(|runtime| {
+                        !static_diagnostics.iter().any(|static_diagnostic| {
+                            static_diagnostic.category == runtime.category
+                                && static_diagnostic.message == runtime.message
+                                && static_diagnostic.line == runtime.line
+                                && static_diagnostic.column == runtime.column
+                        })
+                    })
+                    .cloned(),
+            );
+        }
+        diagnostics
+    }
+}
