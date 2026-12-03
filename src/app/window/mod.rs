@@ -83,7 +83,7 @@ pub(crate) struct MainWindow {
     next_document_id: u64,
     project_root: Option<PathBuf>,
     project_name: String,
-    project_files: Vec<ProjectFile>,
+    project_files: Arc<[ProjectFile]>,
     project_generation: u64,
     project_scan_generation: u64,
     source_buffer_revision: u64,

@@ -74,7 +74,7 @@ pub(super) fn init(
     if !start_page_visible || recent_paths.len() >= 2 {
         root.maximize();
     }
-    let project_files = Vec::new();
+    let project_files: Arc<[ProjectFile]> = Vec::new().into();
     let project_name = restored_root
         .as_deref()
         .and_then(Path::file_name)
@@ -199,7 +199,7 @@ pub(super) fn init(
         recent_paths,
         start_page_visible,
     };
-    let project_files_for_new_items = Rc::new(RefCell::new(model.project_files.clone()));
+    let project_files_for_new_items = Rc::new(RefCell::new(Arc::clone(&model.project_files)));
     let mut widgets = build_window_content(
         root.clone(),
         model.project_root.clone(),

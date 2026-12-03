@@ -1,12 +1,38 @@
 use super::*;
 
+fn project_file_context_matches(
+    current: &Arc<[sidebar::ProjectFile]>,
+    next: &Arc<[sidebar::ProjectFile]>,
+) -> bool {
+    Arc::ptr_eq(current, next)
+}
+
+fn project_file_tree_matches(
+    files: &Arc<[sidebar::ProjectFile]>,
+    active_path: Option<&PathBuf>,
+    displayed_files: &Arc<[sidebar::ProjectFile]>,
+    displayed_active_path: Option<&PathBuf>,
+) -> bool {
+    project_file_context_matches(files, displayed_files) && active_path == displayed_active_path
+}
+
 impl MainWindow {
     pub(super) fn sync_new_item_context_view(&self, widgets: &mut MainUi) {
         let ui = widgets;
-        ui.project_root_for_new_items
-            .replace(self.project_root.clone());
-        ui.project_files_for_new_items
-            .replace(self.project_files.clone());
+        let project_root_matches =
+            { ui.project_root_for_new_items.borrow().as_deref() == self.project_root.as_deref() };
+        if !project_root_matches {
+            ui.project_root_for_new_items
+                .replace(self.project_root.clone());
+        }
+        let project_files_match = {
+            let current = ui.project_files_for_new_items.borrow();
+            project_file_context_matches(&current, &self.project_files)
+        };
+        if !project_files_match {
+            ui.project_files_for_new_items
+                .replace(Arc::clone(&self.project_files));
+        }
         let active_project_language = self
             .active_document_id
             .and_then(|active_id| {
@@ -88,15 +114,14 @@ impl MainWindow {
         }
 
         let active_path = active_document.and_then(|document| document.path.as_ref());
-        let project_file_signature = self
-            .project_files
-            .iter()
-            .map(|file| (file.path.clone(), active_path == Some(&file.path)))
-            .collect::<Vec<_>>();
+        let displayed_project_files_match = project_file_tree_matches(
+            &self.project_files,
+            active_path,
+            &ui.displayed_project_files,
+            ui.displayed_active_project_file.as_ref(),
+        );
         let project_open = self.project_root.is_some();
-        if ui.displayed_project_files != project_file_signature
-            || ui.displayed_project_open != project_open
-        {
+        if !displayed_project_files_match || ui.displayed_project_open != project_open {
             ui.expanded_folders.borrow_mut().retain(|expanded| {
                 self.project_files
                     .iter()
@@ -104,7 +129,7 @@ impl MainWindow {
             });
             sidebar::rebuild_file_list(
                 &ui.file_list,
-                &self.project_files,
+                Arc::clone(&self.project_files),
                 active_path,
                 project_open,
                 self.project_root.as_deref(),
@@ -113,10 +138,77 @@ impl MainWindow {
                 &ui.expanded_folders,
                 sender.clone(),
             );
-            ui.displayed_project_files = project_file_signature;
+            ui.displayed_project_files = Arc::clone(&self.project_files);
+            ui.displayed_active_project_file = active_path.cloned();
             ui.displayed_project_open = project_open;
             ui.project_row.set_visible(project_open);
             ui.new_file_button.set_sensitive(project_open);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{project_file_context_matches, project_file_tree_matches};
+    use crate::ui::components::sidebar::ProjectFile;
+    use std::path::PathBuf;
+    use std::sync::Arc;
+
+    #[test]
+    fn project_file_tree_match_tracks_shared_snapshot_and_selection() {
+        let first = PathBuf::from("/workspace/primeiro.por");
+        let second = PathBuf::from("/workspace/segundo.por");
+        let files: Arc<[ProjectFile]> = vec![
+            ProjectFile {
+                path: first.clone(),
+                relative_path: "primeiro.por".to_owned(),
+                is_directory: false,
+            },
+            ProjectFile {
+                path: second.clone(),
+                relative_path: "segundo.por".to_owned(),
+                is_directory: false,
+            },
+        ]
+        .into();
+        let displayed = Arc::clone(&files);
+
+        assert!(project_file_tree_matches(
+            &files,
+            Some(&first),
+            &displayed,
+            Some(&first)
+        ));
+        assert!(!project_file_tree_matches(
+            &files,
+            Some(&second),
+            &displayed,
+            Some(&first)
+        ));
+        let same_contents: Arc<[ProjectFile]> = files.iter().cloned().collect::<Vec<_>>().into();
+        assert!(!project_file_tree_matches(
+            &same_contents,
+            Some(&first),
+            &displayed,
+            Some(&first)
+        ));
+    }
+
+    #[test]
+    fn project_file_context_match_requires_the_same_shared_snapshot() {
+        let file = ProjectFile {
+            path: PathBuf::from("/workspace/src/principal.por"),
+            relative_path: "src/principal.por".to_owned(),
+            is_directory: false,
+        };
+        let current: Arc<[ProjectFile]> = vec![file.clone()].into();
+        let same_snapshot = Arc::clone(&current);
+        let equivalent_contents: Arc<[ProjectFile]> = vec![file].into();
+
+        assert!(project_file_context_matches(&current, &same_snapshot));
+        assert!(!project_file_context_matches(
+            &current,
+            &equivalent_contents
+        ));
     }
 }

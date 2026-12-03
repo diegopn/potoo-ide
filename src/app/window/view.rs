@@ -25,7 +25,7 @@ pub(super) fn build_window_content(
     initial_project_root: Option<PathBuf>,
     initial_start_page: bool,
     initial_recent_paths: &[PathBuf],
-    project_files_for_new_items: Rc<RefCell<Vec<ProjectFile>>>,
+    project_files_for_new_items: Rc<RefCell<Arc<[ProjectFile]>>>,
     sender: ComponentSender<MainWindow>,
     preferences: Preferences,
     initial_dark: bool,
@@ -279,13 +279,14 @@ pub(super) fn build_window_content(
         let Some(project_root) = project_root_for_new_folder.borrow().clone() else {
             return;
         };
+        let project_files = project_files_for_new_folder.borrow();
         show_new_folder_dialog(
             &window_for_new_folder,
             language_for_new_folder.get(),
             project_directory_options(
                 &project_root,
                 language_for_new_folder.get(),
-                &project_files_for_new_folder.borrow(),
+                project_files.as_ref(),
             ),
             dark_theme_for_new_folder.get(),
             sender_for_new_folder.clone(),
@@ -352,7 +353,8 @@ pub(super) fn build_window_content(
         displayed_language: Some(Language::Portugol),
         displayed_active_document_id: Some(0),
         displayed_project_name: String::new(),
-        displayed_project_files: Vec::new(),
+        displayed_project_files: Arc::from(Vec::new()),
+        displayed_active_project_file: None,
         displayed_project_open: false,
         displayed_recent_paths: initial_recent_paths.to_vec(),
         displayed_start_page: initial_start_page,

@@ -97,7 +97,7 @@ impl MainWindow {
             }
         };
         if !load_project {
-            self.project_files = files;
+            self.project_files = files.into();
             return;
         }
         if self.documents.iter().any(SourceDocument::is_dirty)
@@ -128,7 +128,7 @@ impl MainWindow {
         self.remember_recent(root.clone());
         self.project_root = Some(root);
         self.start_page_visible = false;
-        self.project_files = files;
+        self.project_files = files.into();
         self.analysis_source_snapshot = None;
         self.documents.clear();
         self.active_document_id = None;
@@ -414,8 +414,13 @@ impl MainWindow {
             self.close_document(id);
         }
 
-        self.project_files
-            .retain(|item| item.path != path && !item.path.starts_with(&path));
+        self.project_files = self
+            .project_files
+            .iter()
+            .filter(|item| item.path != path && !item.path.starts_with(&path))
+            .cloned()
+            .collect::<Vec<_>>()
+            .into();
         if let Some(root) = self.project_root.clone() {
             self.refresh_project_scan(root, sender);
         }
