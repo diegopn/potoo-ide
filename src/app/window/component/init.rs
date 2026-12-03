@@ -174,7 +174,7 @@ pub(super) fn init(
         debugger_snapshot: None,
         debugger_error: false,
         debugger_learning_hint: None,
-        execution_diagnostics: Vec::new(),
+        execution_diagnostics: Arc::from([]),
         execution_diagnostics_document_id: None,
         execution_source_fingerprint: None,
         diagnostics_generation: 0,

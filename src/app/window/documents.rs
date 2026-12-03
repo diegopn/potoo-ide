@@ -27,7 +27,7 @@ impl MainWindow {
             saved_contents,
             revision: 0,
             diagnostics: None,
-            runtime_diagnostics: Vec::new(),
+            runtime_diagnostics: Arc::from([]),
         });
         self.active_document_id = Some(id);
         id
@@ -210,16 +210,19 @@ impl MainWindow {
                     if language_changed {
                         document.revision = document.revision.wrapping_add(1);
                         document.diagnostics = None;
-                        document.runtime_diagnostics.clear();
+                        document.runtime_diagnostics = Arc::from([]);
                     }
                     let source_name = document.name.clone();
                     let source_path = document.path.clone();
-                    for diagnostic in document
+                    let static_diagnostics = document
                         .diagnostics
-                        .iter_mut()
-                        .flatten()
-                        .chain(document.runtime_diagnostics.iter_mut())
-                    {
+                        .as_mut()
+                        .map(Arc::make_mut)
+                        .into_iter()
+                        .flatten();
+                    let runtime_diagnostics =
+                        Arc::make_mut(&mut document.runtime_diagnostics).iter_mut();
+                    for diagnostic in static_diagnostics.chain(runtime_diagnostics) {
                         diagnostic.source_name.clone_from(&source_name);
                         diagnostic.source_path.clone_from(&source_path);
                         diagnostic.language = language;
@@ -227,8 +230,7 @@ impl MainWindow {
                     language_changed
                 };
                 if language_changed && self.execution_diagnostics_document_id == Some(id) {
-                    self.execution_diagnostics.clear();
-                    self.execution_diagnostics_document_id = None;
+                    self.clear_execution_diagnostics();
                 }
                 if self.project_root.is_none() {
                     self.project_root = path.parent().map(Path::to_path_buf);

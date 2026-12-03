@@ -347,7 +347,7 @@ impl MainWindow {
                     if document.language != language {
                         document.revision = document.revision.wrapping_add(1);
                         document.diagnostics = None;
-                        document.runtime_diagnostics.clear();
+                        document.runtime_diagnostics = Arc::from([]);
                         clear_execution_diagnostics |=
                             self.execution_diagnostics_document_id == Some(document.id);
                     }
@@ -358,20 +358,21 @@ impl MainWindow {
             let source_name = document.name.clone();
             let source_path = document.path.clone();
             let language = document.language;
-            for diagnostic in document
+            let static_diagnostics = document
                 .diagnostics
-                .iter_mut()
-                .flatten()
-                .chain(document.runtime_diagnostics.iter_mut())
-            {
+                .as_mut()
+                .map(Arc::make_mut)
+                .into_iter()
+                .flatten();
+            let runtime_diagnostics = Arc::make_mut(&mut document.runtime_diagnostics).iter_mut();
+            for diagnostic in static_diagnostics.chain(runtime_diagnostics) {
                 diagnostic.source_name.clone_from(&source_name);
                 diagnostic.source_path.clone_from(&source_path);
                 diagnostic.language = language;
             }
         }
         if clear_execution_diagnostics {
-            self.execution_diagnostics.clear();
-            self.execution_diagnostics_document_id = None;
+            self.clear_execution_diagnostics();
         }
 
         if let Some(root) = self.project_root.clone() {

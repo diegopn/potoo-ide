@@ -157,10 +157,9 @@ impl MainWindow {
                                     self.documents.iter_mut().find(|document| document.id == id)
                                 })
                             {
-                                document.runtime_diagnostics.clear();
+                                document.runtime_diagnostics = Arc::from([]);
                             }
-                            self.execution_diagnostics.clear();
-                            self.execution_diagnostics_document_id = None;
+                            self.clear_execution_diagnostics();
                             self.output_status = if stopped {
                                 self.text("Execução interrompida.").to_string()
                             } else {
@@ -195,24 +194,23 @@ impl MainWindow {
                                     self.documents.iter_mut().find(|document| document.id == id)
                                 }) {
                                     document.runtime_diagnostics =
-                                        crate::features::diagnostics::from_execution(
+                                        Arc::from(crate::features::diagnostics::from_execution(
                                             document.id,
                                             &document.name,
                                             document.path.as_deref(),
                                             document.language,
                                             &document.contents,
                                             &diagnostics,
-                                        );
+                                        ));
                                 }
-                                self.execution_diagnostics = diagnostics;
+                                self.execution_diagnostics = Arc::from(diagnostics);
                                 self.execution_diagnostics_document_id = finished_document_id;
                                 self.schedule_learning_refresh(
                                     sender.clone(),
                                     Duration::from_millis(20),
                                 );
                             } else {
-                                self.execution_diagnostics.clear();
-                                self.execution_diagnostics_document_id = None;
+                                self.clear_execution_diagnostics();
                             }
                         }
                     }
@@ -286,6 +284,11 @@ fn execution_snapshot(document: &SourceDocument) -> ExecutionSnapshot {
 }
 
 impl MainWindow {
+    pub(super) fn clear_execution_diagnostics(&mut self) {
+        self.execution_diagnostics = Arc::from([]);
+        self.execution_diagnostics_document_id = None;
+    }
+
     pub(super) fn source_fingerprint(source: &str) -> u64 {
         let mut hasher = std::collections::hash_map::DefaultHasher::new();
         source.hash(&mut hasher);
@@ -327,10 +330,9 @@ impl MainWindow {
             .iter_mut()
             .find(|current| current.id == document.document_id)
         {
-            current.runtime_diagnostics.clear();
+            current.runtime_diagnostics = Arc::from([]);
         }
-        self.execution_diagnostics.clear();
-        self.execution_diagnostics_document_id = None;
+        self.clear_execution_diagnostics();
         self.schedule_learning_refresh(sender.clone(), Duration::from_millis(20));
         self.execution_source_fingerprint = Some(Self::source_fingerprint(&document.contents));
         self.output_status = self
@@ -408,6 +410,8 @@ impl MainWindow {
 
 #[cfg(test)]
 mod tests {
+    use std::sync::Arc;
+
     use super::execution_snapshot;
     use crate::app::window::SourceDocument;
     use crate::languages::model::Language;
@@ -424,7 +428,7 @@ mod tests {
             saved_contents: "versão salva".to_owned(),
             revision: 3,
             diagnostics: None,
-            runtime_diagnostics: Vec::new(),
+            runtime_diagnostics: Arc::from([]),
         };
 
         let snapshot = execution_snapshot(&document);

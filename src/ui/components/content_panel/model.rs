@@ -1,4 +1,5 @@
 use std::path::PathBuf;
+use std::sync::Arc;
 
 use crate::languages::model::Language;
 
@@ -13,8 +14,8 @@ pub(crate) struct SourceDocument {
     pub(crate) contents: String,
     pub(crate) saved_contents: String,
     pub(crate) revision: u64,
-    pub(crate) diagnostics: Option<Vec<EditorDiagnostic>>,
-    pub(crate) runtime_diagnostics: Vec<EditorDiagnostic>,
+    pub(crate) diagnostics: Option<Arc<[EditorDiagnostic]>>,
+    pub(crate) runtime_diagnostics: Arc<[EditorDiagnostic]>,
 }
 
 impl SourceDocument {

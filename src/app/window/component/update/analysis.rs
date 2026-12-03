@@ -22,11 +22,11 @@ impl MainWindow {
                             document.revision,
                             document.language,
                             if self.execution_diagnostics_document_id == Some(document.id) {
-                                self.execution_diagnostics.clone()
+                                Some(Arc::clone(&self.execution_diagnostics))
                             } else {
-                                Vec::new()
+                                None
                             },
-                            document.diagnostics.as_deref().unwrap_or_default().to_vec(),
+                            document.diagnostics.clone(),
                         )
                     });
                     if let Some((
@@ -143,7 +143,7 @@ impl MainWindow {
                             document.language,
                         )
                     {
-                        document.diagnostics = Some(diagnostics);
+                        document.diagnostics = Some(Arc::from(diagnostics));
                         self.diagnostics_pending = None;
                         true
                     } else {

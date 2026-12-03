@@ -7,8 +7,8 @@ pub(super) struct LearningAnalysisRequest {
     pub(super) line: usize,
     pub(super) contents: Arc<str>,
     pub(super) language: Language,
-    pub(super) runtime_diagnostics: Vec<execution::ExecutionDiagnostic>,
-    pub(super) editor_diagnostics: Vec<EditorDiagnostic>,
+    pub(super) runtime_diagnostics: Option<Arc<[execution::ExecutionDiagnostic]>>,
+    pub(super) editor_diagnostics: Option<Arc<[EditorDiagnostic]>>,
 }
 
 pub(super) struct DiagnosticsAnalysisRequest {
@@ -182,11 +182,14 @@ impl LearningAnalysisWorker {
                     &request.contents,
                     request.line,
                     request.language,
-                    &request.runtime_diagnostics,
+                    request.runtime_diagnostics.as_deref().unwrap_or_default(),
                     || generation_for_worker.load(Ordering::Acquire) != request_generation,
                 )
                 .map(|mut hint| {
-                    merge_editor_diagnostics(&mut hint, &request.editor_diagnostics);
+                    merge_editor_diagnostics(
+                        &mut hint,
+                        request.editor_diagnostics.as_deref().unwrap_or_default(),
+                    );
                     hint
                 });
                 if let Some(hint) = hint

@@ -144,12 +144,11 @@ impl MainWindow {
                     document.contents = contents;
                     document.revision = document.revision.wrapping_add(1);
                     document.diagnostics = None;
-                    document.runtime_diagnostics.clear();
+                    document.runtime_diagnostics = Arc::from([]);
                 }
                 self.learning_revision = self.learning_revision.wrapping_add(1);
                 if self.execution_diagnostics_document_id == edited_document_id {
-                    self.execution_diagnostics.clear();
-                    self.execution_diagnostics_document_id = None;
+                    self.clear_execution_diagnostics();
                 }
                 self.schedule_learning_refresh(sender.clone(), Duration::from_millis(280));
                 self.schedule_diagnostics_refresh(sender.clone(), Duration::from_millis(280));

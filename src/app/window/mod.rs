@@ -132,7 +132,7 @@ pub(crate) struct MainWindow {
     input_prompt: Option<InputPrompt>,
     debugger_snapshot: Option<DebuggerSnapshot>,
     debugger_learning_hint: Option<LearningHint>,
-    execution_diagnostics: Vec<execution::ExecutionDiagnostic>,
+    execution_diagnostics: Arc<[execution::ExecutionDiagnostic]>,
     execution_diagnostics_document_id: Option<u64>,
     execution_source_fingerprint: Option<u64>,
     diagnostics_generation: u64,

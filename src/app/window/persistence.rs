@@ -537,7 +537,7 @@ pub(super) fn restore_session(
             saved_contents,
             revision: 0,
             diagnostics: None,
-            runtime_diagnostics: Vec::new(),
+            runtime_diagnostics: Arc::from([]),
         });
     }
     if active_document_id.is_none() {
