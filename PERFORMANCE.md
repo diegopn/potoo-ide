@@ -76,12 +76,18 @@ No physical-GPU workload sample was obtained for opening a project, editing a la
 
 | Measurement | Size |
 | --- | ---: |
-| Current 0.4.0 staged app payload, app-owned files | 8,588,927 bytes / 8.19 MiB |
-| Release executable in that payload | 7,140,616 bytes / 6.81 MiB |
-| Installed 0.3.1 app-owned payload | 7,805,777 bytes / 7.44 MiB |
-| Shared `org.gnome.Platform` 51 runtime | 1,119,313,920 bytes / 1.04 GiB |
+| 0.4.0 Flatpak installed size (`flatpak info --show-size`) | 8,666,624 bytes / 8.27 MiB |
+| 0.4.0 installed deployment directory (`du -sb`) | 8,643,506 bytes / 8.24 MiB |
+| 0.4.0 generated Flatpak bundle, compressed | 2,811,496 bytes / 2.68 MiB |
+| 0.4.0 staged app payload, app-owned files | 8,588,927 bytes / 8.19 MiB |
+| Release executable in the staged payload | 7,140,616 bytes / 6.81 MiB |
+| 0.3.1 Flatpak installed size (`flatpak info --show-size`) | 7,828,480 bytes / 7.47 MiB |
+| 0.3.1 installed deployment directory (`du -sb`) | 7,806,810 bytes / 7.44 MiB |
+| Shared system `org.gnome.Platform` 51 runtime | 1,119,313,920 bytes / 1.04 GiB |
 
-The 0.4.0 value is a staged payload, not a fresh Flatpak installation. The 0.3.1-to-0.4.0 increase is about 0.75 MiB and includes the product changes between versions. Isolating the file-tree performance change, the app payload increased by 4 KiB. The release profile already strips symbols; a second strip pass did not reduce the executable. The shared runtime is excluded from app-owned size.
+The 0.4.0 Flatpak was built from the current `develop` checkout, bundled, and installed locally as the `develop` branch. The existing 0.3.1 `stable` installation was preserved. By deployment-directory measurement, the installed app-owned files are 836,696 bytes (0.80 MiB) larger than 0.3.1; the Flatpak-reported size difference is 838,144 bytes (also 0.80 MiB). This version-to-version difference includes all product changes between those releases. Isolating the file-tree performance change, the staged app payload increased by 4 KiB. The release profile already strips symbols; a second strip pass did not reduce the executable. The shared runtime is installed system-wide and is reported separately from app-owned size.
+
+The Flatpak installation and its installed-size measurements completed successfully. A GUI launch smoke test of the installed `develop` branch did not produce a window in the isolated Xvfb session: the document portal could not mount its FUSE path, and the virtual X server did not expose DRI3. This is an environment limitation on the GUI smoke test, not a failed build or Flatpak installation. The GUI workflows listed in functional verification were exercised separately in the audit environment.
 
 ## Functional verification
 
