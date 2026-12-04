@@ -181,41 +181,55 @@ impl WorkerIo {
         }
     }
 
-    pub(crate) fn write_limited(&mut self, text: &str) {
+    pub(crate) fn write_limited<'a>(&mut self, text: &'a str) -> &'a str {
+        let (accepted, truncated) = self.accept_output_limited(text);
+        if !accepted.is_empty() {
+            self.output_pending.push_str(accepted);
+            if self.output_pending.len() >= OUTPUT_BATCH_BYTES {
+                self.flush_output();
+            }
+        }
+        if truncated {
+            self.output_pending.push_str(OUTPUT_LIMIT_MESSAGE);
+            self.flush_output();
+        }
+        accepted
+    }
+
+    pub(crate) fn write_limited_for_screen<'a>(&mut self, text: &'a str) -> (&'a str, bool) {
+        self.accept_output_limited(text)
+    }
+
+    fn accept_output_limited<'a>(&mut self, text: &'a str) -> (&'a str, bool) {
         if self.output_truncated {
-            return;
+            return (&text[..0], false);
         }
         let remaining = MAX_OUTPUT_BYTES.saturating_sub(self.output_bytes);
         let mut end = text.len().min(remaining);
         while !text.is_char_boundary(end) {
             end -= 1;
         }
-        if end > 0 {
-            self.output_pending.push_str(&text[..end]);
-            self.output_bytes += end;
-            if self.output_pending.len() >= OUTPUT_BATCH_BYTES {
-                self.flush_output();
-            }
-        }
-        if end < text.len() {
-            self.output_pending.push_str(OUTPUT_LIMIT_MESSAGE);
+        self.output_bytes += end;
+        let truncated = end < text.len();
+        if truncated {
             self.output_truncated = true;
-            self.flush_output();
         }
+        (&text[..end], truncated)
     }
 
     pub(crate) fn replace_output(&mut self, text: &str) {
+        let was_truncated = self.output_truncated;
         self.output_pending.clear();
         let mut end = text.len().min(MAX_OUTPUT_BYTES);
         while !text.is_char_boundary(end) {
             end -= 1;
         }
         let mut output = text[..end].to_owned();
-        if end < text.len() {
+        if end < text.len() || was_truncated {
             output.push_str(OUTPUT_LIMIT_MESSAGE);
         }
-        self.output_bytes = output.len();
-        self.output_truncated = end < text.len();
+        self.output_bytes = self.output_bytes.max(end);
+        self.output_truncated = was_truncated || end < text.len();
         let _ = self.events.send(ExecutionEvent::ReplaceOutput(output));
     }
 
@@ -338,6 +352,91 @@ impl WorkerIo {
                 }
             }
             Err(error) => Err(format!("caminho do arquivo inválido: {error}")),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{MAX_OUTPUT_BYTES, OUTPUT_LIMIT_MESSAGE, WorkerIo};
+    use crate::features::execution::{ControlAction, ExecutionEvent};
+    use std::collections::HashMap;
+    use std::sync::mpsc;
+
+    fn worker_io() -> (WorkerIo, mpsc::Receiver<ExecutionEvent>) {
+        let (events, receiver) = mpsc::sync_channel(8);
+        let (_, input) = mpsc::channel();
+        let (_, control) = mpsc::channel::<ControlAction>();
+        (
+            WorkerIo {
+                events,
+                input,
+                control,
+                pending_action: None,
+                debugging: false,
+                project_root: None,
+                cancellable: gtk::gio::Cancellable::new(),
+                output_bytes: 0,
+                output_pending: String::new(),
+                output_truncated: false,
+                stopped: false,
+                last_visualg_line: None,
+                open_portugol_files: HashMap::new(),
+            },
+            receiver,
+        )
+    }
+
+    #[test]
+    fn screen_replacement_does_not_reset_the_output_budget() {
+        let (mut io, events) = worker_io();
+        let large = "x".repeat(MAX_OUTPUT_BYTES + 1);
+
+        assert_eq!(io.write_limited(&large).len(), MAX_OUTPUT_BYTES);
+        assert!(io.output_truncated);
+        io.replace_output("cursor update");
+        assert!(io.output_truncated);
+        assert!(io.write_limited("must stay truncated").is_empty());
+
+        io.clear_output();
+
+        assert!(!io.output_truncated);
+        assert_eq!(io.write_limited("new output"), "new output");
+        io.flush_output();
+        assert!(matches!(events.try_recv(), Ok(ExecutionEvent::Output(_))));
+        assert!(matches!(events.try_recv(), Ok(ExecutionEvent::Output(_))));
+        assert!(matches!(
+            events.try_recv(),
+            Ok(ExecutionEvent::ReplaceOutput(_))
+        ));
+        assert!(matches!(events.try_recv(), Ok(ExecutionEvent::ClearOutput)));
+        assert!(matches!(events.try_recv(), Ok(ExecutionEvent::Output(_))));
+    }
+
+    #[test]
+    fn screen_output_is_limited_without_emitting_incremental_events() {
+        let (mut io, events) = worker_io();
+        let (accepted, truncated) = io.write_limited_for_screen("screen text");
+
+        assert_eq!(accepted, "screen text");
+        assert!(!truncated);
+        assert!(events.try_recv().is_err());
+
+        let large = "x".repeat(MAX_OUTPUT_BYTES);
+        let (accepted, truncated) = io.write_limited_for_screen(&large);
+
+        assert_eq!(accepted.len(), MAX_OUTPUT_BYTES - "screen text".len());
+        assert!(truncated);
+        assert!(io.output_truncated);
+        assert!(events.try_recv().is_err());
+
+        io.replace_output(accepted);
+
+        match events.try_recv() {
+            Ok(ExecutionEvent::ReplaceOutput(output)) => {
+                assert!(output.ends_with(OUTPUT_LIMIT_MESSAGE));
+            }
+            event => panic!("expected screen replacement, got {event:?}"),
         }
     }
 }

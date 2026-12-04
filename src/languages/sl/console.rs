@@ -1,3 +1,5 @@
+const MAX_CONSOLE_WRITE_BYTES: usize = 1024 * 1024;
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct SlConsole {
     cells: Vec<Vec<char>>,
@@ -5,6 +7,8 @@ pub(crate) struct SlConsole {
     column: usize,
     foreground: i64,
     background: i64,
+    append_only: bool,
+    written_bytes: usize,
 }
 
 impl Default for SlConsole {
@@ -15,13 +19,26 @@ impl Default for SlConsole {
             column: 0,
             foreground: 7,
             background: 0,
+            append_only: true,
+            written_bytes: 0,
         }
     }
 }
 
 impl SlConsole {
-    pub(crate) fn write(&mut self, text: &str) {
+    pub(crate) fn write(&mut self, text: &str) -> bool {
+        let mut changed = false;
         for character in text.chars() {
+            let cost = match character {
+                '\t' => 8 - self.column % 8,
+                '\n' | '\r' => 1,
+                character => character.len_utf8(),
+            };
+            if self.written_bytes.saturating_add(cost) > MAX_CONSOLE_WRITE_BYTES {
+                break;
+            }
+            self.written_bytes += cost;
+            changed = true;
             match character {
                 '\r' => self.column = 0,
                 '\n' => self.next_line(),
@@ -34,6 +51,7 @@ impl SlConsole {
                 character => self.write_character(character),
             }
         }
+        changed
     }
 
     fn write_character(&mut self, character: char) {
@@ -58,8 +76,13 @@ impl SlConsole {
         self.cells = vec![vec![' '; 80]; 25];
         self.row = 0;
         self.column = 0;
+        self.append_only = true;
+        self.written_bytes = 0;
     }
     pub(crate) fn set_position(&mut self, row: i64, column: i64) {
+        if row != 0 || column != 0 {
+            self.append_only = false;
+        }
         if row != 0 {
             self.row = row.clamp(1, 25) as usize - 1;
         }
@@ -83,6 +106,9 @@ impl SlConsole {
     }
     pub(crate) fn color(&self) -> (i64, i64) {
         (self.foreground, self.background)
+    }
+    pub(crate) fn append_only(&self) -> bool {
+        self.append_only
     }
     pub(crate) fn render(&self) -> String {
         let last_row = self
@@ -108,7 +134,7 @@ impl SlConsole {
 
 #[cfg(test)]
 mod tests {
-    use super::SlConsole;
+    use super::{MAX_CONSOLE_WRITE_BYTES, SlConsole};
 
     #[test]
     fn writes_text_and_tracks_one_based_cursor_position() {
@@ -144,5 +170,31 @@ mod tests {
         assert_eq!(console.render(), "");
         assert_eq!(console.position(), (1, 1));
         assert_eq!(console.color(), (5, 4));
+        assert!(console.append_only());
+    }
+
+    #[test]
+    fn cursor_position_switches_console_from_append_to_screen_updates() {
+        let mut console = SlConsole::default();
+        assert!(console.append_only());
+
+        console.set_position(1, 1);
+
+        assert!(!console.append_only());
+        console.clear();
+        assert!(console.append_only());
+    }
+
+    #[test]
+    fn console_storage_is_bounded_to_the_output_limit() {
+        let mut console = SlConsole::default();
+        let text = "x".repeat(MAX_CONSOLE_WRITE_BYTES + 1);
+
+        assert!(console.write(&text));
+
+        assert_eq!(console.position(), (1, MAX_CONSOLE_WRITE_BYTES + 1));
+        assert_eq!(console.render().len(), MAX_CONSOLE_WRITE_BYTES);
+        assert!(!console.write("x"));
+        assert_eq!(console.position(), (1, MAX_CONSOLE_WRITE_BYTES + 1));
     }
 }

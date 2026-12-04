@@ -1,4 +1,4 @@
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use crate::features::execution::{
     ControlAction, DebugPauseReason, DiagnosticKind, ExecutionDiagnostic, InputPrompt,
@@ -7,17 +7,35 @@ use crate::features::execution::{
 use crate::features::robot::{RelativeDirection, RobotWorld};
 use potoo_ap_csp_pseudocode_interpreter as ap_csp;
 
+const ROBOT_UI_UPDATE_INTERVAL: Duration = Duration::from_millis(16);
+const ROBOT_UI_UPDATE_COMMAND_LIMIT: usize = 512;
+
 struct ApCspHost<'a> {
     io: &'a mut WorkerIo,
     random_state: u64,
     next_pause_reason: Option<DebugPauseReason>,
     last_location: (usize, usize),
     robot_world: RobotWorld,
+    last_robot_world_update: Option<Instant>,
+    robot_updates_since_publish: usize,
+    last_published_robot_world: RobotWorld,
 }
 
 impl ApCspHost<'_> {
     fn publish_robot_world(&mut self) {
-        self.io.publish_robot_world(self.robot_world);
+        self.robot_updates_since_publish = self.robot_updates_since_publish.saturating_add(1);
+        let now = Instant::now();
+        let should_publish = self.io.debugging
+            || self.robot_updates_since_publish >= ROBOT_UI_UPDATE_COMMAND_LIMIT
+            || self
+                .last_robot_world_update
+                .is_none_or(|last| now.duration_since(last) >= ROBOT_UI_UPDATE_INTERVAL);
+        if should_publish {
+            self.io.publish_robot_world(self.robot_world);
+            self.last_robot_world_update = Some(now);
+            self.robot_updates_since_publish = 0;
+            self.last_published_robot_world = self.robot_world;
+        }
     }
 }
 
@@ -153,10 +171,23 @@ pub(crate) fn execute(source: &str, io: &mut WorkerIo) -> Result<(), Vec<Executi
         next_pause_reason: None,
         last_location: (1, 1),
         robot_world: RobotWorld::default(),
+        last_robot_world_update: None,
+        robot_updates_since_publish: 0,
+        last_published_robot_world: RobotWorld::default(),
     });
     let result = interpreter.run(&checked).map(|_| ());
-    let location = interpreter.host().last_location;
+    let (location, final_world, final_world_needs_publish) = {
+        let host = interpreter.host();
+        (
+            host.last_location,
+            host.robot_world,
+            host.last_published_robot_world != host.robot_world,
+        )
+    };
     drop(interpreter);
+    if final_world_needs_publish {
+        io.publish_robot_world(final_world);
+    }
     result.map_err(|error| {
         if error.message == STOP_SENTINEL {
             io.stopped = true;

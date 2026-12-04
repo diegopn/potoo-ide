@@ -728,6 +728,252 @@ ROTATE_RIGHT()
 }
 
 #[test]
+fn ap_csp_robot_updates_are_coalesced_during_fast_execution() {
+    let source = (0..512)
+        .map(|_| "ROTATE_RIGHT()")
+        .collect::<Vec<_>>()
+        .join("\n");
+    let program = start(source, Language::ApCsp, None, None, false);
+    let mut world_updates = 0;
+    let mut final_world = RobotWorld::default();
+
+    loop {
+        match program
+            .events
+            .recv_timeout(Duration::from_secs(2))
+            .expect("AP CSP execution should produce events")
+        {
+            ExecutionEvent::RobotWorldChanged(world) => {
+                world_updates += 1;
+                final_world = world;
+            }
+            ExecutionEvent::Finished { result, .. } => {
+                result.expect("the robot program should finish");
+                break;
+            }
+            ExecutionEvent::InputRequested(_) => program.input.send(String::new()).unwrap(),
+            ExecutionEvent::Debugger(_) => program.control.send(ControlAction::Continue).unwrap(),
+            ExecutionEvent::Output(_)
+            | ExecutionEvent::ReplaceOutput(_)
+            | ExecutionEvent::ClearOutput
+            | ExecutionEvent::InputPromptCancelled
+            | ExecutionEvent::FileSelectionRequested { .. }
+            | ExecutionEvent::HostRequest { .. }
+            | ExecutionEvent::AudioRequest { .. }
+            | ExecutionEvent::SystemBeep
+            | ExecutionEvent::LineChanged(_) => {}
+        }
+    }
+
+    assert!(
+        world_updates < 256,
+        "fast robot commands should produce bounded UI updates, got {world_updates}"
+    );
+    assert_eq!(final_world.facing(), RobotFacing::North);
+    assert_eq!((final_world.row(), final_world.column()), (4, 0));
+}
+
+#[test]
+fn sl_sequential_output_uses_batched_append_events() {
+    let statements = (0..256)
+        .map(|_| "imprimir(\"x\")")
+        .collect::<Vec<_>>()
+        .join("\n");
+    let source = format!("programa saida\ninicio\n{statements}\nfin");
+    let program = start(source, Language::Sl, None, None, false);
+    let mut append_events = 0;
+    let mut replace_events = 0;
+    let mut output = String::new();
+
+    loop {
+        match program
+            .events
+            .recv_timeout(Duration::from_secs(2))
+            .expect("SL output execution should produce events")
+        {
+            ExecutionEvent::Output(text) => {
+                append_events += 1;
+                output.push_str(&text);
+            }
+            ExecutionEvent::ReplaceOutput(text) => {
+                replace_events += 1;
+                output = text;
+            }
+            ExecutionEvent::Finished { result, .. } => {
+                result.expect("the SL output program should finish");
+                break;
+            }
+            ExecutionEvent::InputRequested(_) => program.input.send(String::new()).unwrap(),
+            ExecutionEvent::Debugger(_) => program.control.send(ControlAction::Continue).unwrap(),
+            ExecutionEvent::ClearOutput
+            | ExecutionEvent::InputPromptCancelled
+            | ExecutionEvent::FileSelectionRequested { .. }
+            | ExecutionEvent::HostRequest { .. }
+            | ExecutionEvent::AudioRequest { .. }
+            | ExecutionEvent::SystemBeep
+            | ExecutionEvent::RobotWorldChanged(_)
+            | ExecutionEvent::LineChanged(_) => {}
+        }
+    }
+
+    assert!(!output.is_empty(), "the program should keep its output");
+    assert_eq!(
+        replace_events, 0,
+        "sequential output should not redraw the complete SL screen"
+    );
+    assert!(
+        append_events < 8,
+        "sequential output should be batched, got {append_events} append events"
+    );
+}
+
+#[test]
+fn sl_cursor_output_coalesces_screen_replacements() {
+    let statements = (0..256)
+        .map(|_| "imprimir(\"x\")")
+        .collect::<Vec<_>>()
+        .join("\n");
+    let source = format!("programa tela\ninicio\nset_curpos(1, 1)\n{statements}\nfin");
+    let program = start(source, Language::Sl, None, None, false);
+    let mut replace_events = 0;
+    let mut output = String::new();
+
+    loop {
+        match program
+            .events
+            .recv_timeout(Duration::from_secs(2))
+            .expect("SL screen execution should produce events")
+        {
+            ExecutionEvent::ReplaceOutput(text) => {
+                replace_events += 1;
+                output = text;
+            }
+            ExecutionEvent::Output(text) => output.push_str(&text),
+            ExecutionEvent::Finished { result, .. } => {
+                result.expect("the SL screen program should finish");
+                break;
+            }
+            ExecutionEvent::InputRequested(_) => program.input.send(String::new()).unwrap(),
+            ExecutionEvent::Debugger(_) => program.control.send(ControlAction::Continue).unwrap(),
+            ExecutionEvent::ClearOutput
+            | ExecutionEvent::InputPromptCancelled
+            | ExecutionEvent::FileSelectionRequested { .. }
+            | ExecutionEvent::HostRequest { .. }
+            | ExecutionEvent::AudioRequest { .. }
+            | ExecutionEvent::SystemBeep
+            | ExecutionEvent::RobotWorldChanged(_)
+            | ExecutionEvent::LineChanged(_) => {}
+        }
+    }
+
+    assert!(
+        replace_events < 16,
+        "fast SL screen writes should produce bounded snapshots, got {replace_events}"
+    );
+    assert_eq!(output.matches('x').count(), 256);
+}
+
+#[test]
+fn sl_pending_screen_update_is_visible_before_input() {
+    let source = r#"programa entrada
+var
+nome: cadena
+inicio
+set_curpos(1, 1)
+imprimir("Nome: ")
+leer(nome)
+imprimir(nome)
+fin"#;
+    let program = start(source.to_owned(), Language::Sl, None, None, false);
+    let mut prompt_was_visible = false;
+
+    loop {
+        match program
+            .events
+            .recv_timeout(Duration::from_secs(2))
+            .expect("SL input execution should produce events")
+        {
+            ExecutionEvent::ReplaceOutput(text) => {
+                prompt_was_visible |= text.contains("Nome:");
+            }
+            ExecutionEvent::InputRequested(_) => {
+                assert!(
+                    prompt_was_visible,
+                    "screen output should be visible before the input prompt"
+                );
+                program.input.send("Potoo".to_owned()).unwrap();
+            }
+            ExecutionEvent::Finished { result, .. } => {
+                result.expect("the SL input program should finish");
+                break;
+            }
+            ExecutionEvent::Output(_)
+            | ExecutionEvent::ClearOutput
+            | ExecutionEvent::InputPromptCancelled
+            | ExecutionEvent::FileSelectionRequested { .. }
+            | ExecutionEvent::HostRequest { .. }
+            | ExecutionEvent::AudioRequest { .. }
+            | ExecutionEvent::SystemBeep
+            | ExecutionEvent::RobotWorldChanged(_)
+            | ExecutionEvent::LineChanged(_)
+            | ExecutionEvent::Debugger(_) => {}
+        }
+    }
+
+    assert!(prompt_was_visible);
+}
+
+#[test]
+fn sl_pending_screen_update_is_visible_before_debug_pause() {
+    let source = r#"programa depuracao
+inicio
+set_curpos(1, 1)
+imprimir("Etapa 1")
+imprimir("Etapa 2")
+fin"#;
+    let program = start(source.to_owned(), Language::Sl, None, None, true);
+    let mut first_step_was_visible = false;
+    let mut screen_was_visible_at_debug_pause = false;
+
+    loop {
+        match program
+            .events
+            .recv_timeout(Duration::from_secs(2))
+            .expect("SL debug execution should produce events")
+        {
+            ExecutionEvent::ReplaceOutput(text) => {
+                first_step_was_visible |= text.contains("Etapa 1");
+            }
+            ExecutionEvent::Debugger(_) => {
+                if first_step_was_visible {
+                    screen_was_visible_at_debug_pause = true;
+                }
+                program.control.send(ControlAction::Step).unwrap();
+            }
+            ExecutionEvent::Finished { result, .. } => {
+                result.expect("the SL debug program should finish");
+                break;
+            }
+            ExecutionEvent::InputRequested(_) => program.input.send(String::new()).unwrap(),
+            ExecutionEvent::Output(_)
+            | ExecutionEvent::ClearOutput
+            | ExecutionEvent::InputPromptCancelled
+            | ExecutionEvent::FileSelectionRequested { .. }
+            | ExecutionEvent::HostRequest { .. }
+            | ExecutionEvent::AudioRequest { .. }
+            | ExecutionEvent::SystemBeep
+            | ExecutionEvent::RobotWorldChanged(_)
+            | ExecutionEvent::LineChanged(_) => {}
+        }
+    }
+
+    assert!(
+        screen_was_visible_at_debug_pause,
+        "screen output should be visible before a single-step pause"
+    );
+}
+
+#[test]
 fn ap_csp_robot_program_runs_and_reports_its_world_to_the_ide() {
     let source = r#"DISPLAY(CAN_MOVE("forward"))
 MOVE_FORWARD()

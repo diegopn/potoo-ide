@@ -12,6 +12,8 @@ use std::{
 };
 
 const MAX_BEEP_DURATION: Duration = Duration::from_secs(60);
+const SCREEN_UPDATE_INTERVAL: Duration = Duration::from_millis(16);
+const SCREEN_UPDATE_COMMAND_LIMIT: usize = 512;
 
 struct SlOutputFile {
     file: File,
@@ -25,6 +27,44 @@ struct SlHost<'a> {
     stdin_lines: Option<VecDeque<String>>,
     stdout_file: Option<SlOutputFile>,
     console: SlConsole,
+    last_screen_update: Option<Instant>,
+    screen_updates_since_publish: usize,
+    screen_update_pending: bool,
+}
+
+impl SlHost<'_> {
+    fn schedule_screen_update(&mut self) {
+        self.screen_updates_since_publish = self.screen_updates_since_publish.saturating_add(1);
+        let now = Instant::now();
+        let should_publish = self.screen_updates_since_publish >= SCREEN_UPDATE_COMMAND_LIMIT
+            || self
+                .last_screen_update
+                .is_none_or(|last| now.duration_since(last) >= SCREEN_UPDATE_INTERVAL);
+        if should_publish {
+            self.publish_screen(now);
+        } else {
+            self.screen_update_pending = true;
+        }
+    }
+
+    fn publish_screen(&mut self, updated_at: Instant) {
+        self.io.replace_output(&self.console.render());
+        self.last_screen_update = Some(updated_at);
+        self.screen_updates_since_publish = 0;
+        self.screen_update_pending = false;
+    }
+
+    fn flush_screen_update(&mut self) {
+        if self.screen_update_pending {
+            self.publish_screen(Instant::now());
+        }
+    }
+
+    fn reset_screen_updates(&mut self) {
+        self.last_screen_update = None;
+        self.screen_updates_since_publish = 0;
+        self.screen_update_pending = false;
+    }
 }
 
 impl sl::Host for SlHost<'_> {
@@ -42,6 +82,7 @@ impl sl::Host for SlHost<'_> {
         if !self.io.debugging {
             return Ok(());
         }
+        self.flush_screen_update();
         let reason = self
             .next_pause_reason
             .take()
@@ -66,6 +107,7 @@ impl sl::Host for SlHost<'_> {
     }
 
     fn input(&mut self) -> Result<String, String> {
+        self.flush_screen_update();
         if self.io.poll_stop() {
             self.io.stopped = true;
             return Err(STOP_SENTINEL.to_owned());
@@ -98,8 +140,16 @@ impl sl::Host for SlHost<'_> {
                 .map_err(|error| format!("não foi possível gravar a saída do SL: {error}"))?;
             output.written_bytes += byte_count;
         } else {
-            self.console.write(text);
-            self.io.replace_output(&self.console.render());
+            let append_only = self.console.append_only();
+            let (accepted, truncated) = if append_only {
+                (self.io.write_limited(text), false)
+            } else {
+                self.io.write_limited_for_screen(text)
+            };
+            let changed = self.console.write(accepted);
+            if !append_only && (changed || truncated) {
+                self.schedule_screen_update();
+            }
         }
         Ok(())
     }
@@ -111,6 +161,7 @@ impl sl::Host for SlHost<'_> {
     ) -> Result<sl::HostResponse, String> {
         match operation {
             "beep" => {
+                self.flush_screen_update();
                 let frequency = number_argument(arguments, 0).unwrap_or(500.0);
                 let duration = number_argument(arguments, 1).unwrap_or(100.0);
                 if !duration.is_finite() || duration < 0.0 {
@@ -141,6 +192,7 @@ impl sl::Host for SlHost<'_> {
                 if self.stdout_file.is_none() {
                     self.console.clear();
                     self.io.clear_output();
+                    self.reset_screen_updates();
                 }
                 Ok(sl::HostResponse::default())
             }
@@ -160,6 +212,7 @@ impl sl::Host for SlHost<'_> {
                 Ok(out_response(rows as i64, columns as i64))
             }
             "readkey" => {
+                self.flush_screen_update();
                 let timeout = arguments.first().map(|argument| match argument {
                     sl::Value::Number(milliseconds) => {
                         Duration::from_millis(milliseconds.max(0.0).round() as u64)
@@ -205,7 +258,7 @@ impl sl::Host for SlHost<'_> {
                         number_argument(arguments, 0).unwrap_or(0.0).trunc() as i64,
                         number_argument(arguments, 1).unwrap_or(0.0).trunc() as i64,
                     );
-                    self.io.replace_output(&self.console.render());
+                    self.schedule_screen_update();
                 }
                 Ok(sl::HostResponse::default())
             }
@@ -224,11 +277,12 @@ impl sl::Host for SlHost<'_> {
                 }
             }
             "set_stdout" => {
+                self.flush_screen_update();
                 let path = string_argument(arguments, 0)?;
                 let mode = string_argument(arguments, 1).unwrap_or("wt");
                 if path.is_empty() {
                     self.stdout_file = None;
-                    self.io.replace_output(&self.console.render());
+                    self.publish_screen(Instant::now());
                     return Ok(value_response(sl::Value::Boolean(true)));
                 }
                 if mode != "wt" && mode != "at" {
@@ -331,9 +385,16 @@ pub(crate) fn execute(source: &str, io: &mut WorkerIo) -> Result<(), Vec<Executi
         stdin_lines: None,
         stdout_file: None,
         console: SlConsole::default(),
+        last_screen_update: None,
+        screen_updates_since_publish: 0,
+        screen_update_pending: false,
     });
     let result = interpreter.run(&program).map(|_| ());
-    let location = interpreter.host().last_location;
+    let location = {
+        let host = interpreter.host_mut();
+        host.flush_screen_update();
+        host.last_location
+    };
     drop(interpreter);
     result.map_err(|error| {
         if error.message == STOP_SENTINEL {
