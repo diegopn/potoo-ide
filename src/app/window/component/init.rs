@@ -158,6 +158,7 @@ pub(super) fn init(
         },
         problem_text: tr(preferences.ui_language, "Nenhum problema detectado").to_string(),
         game_preview_active: false,
+        robot_world: crate::features::robot::RobotWorld::default(),
         next_execution_id: 1,
         active_execution_id: None,
         debugging_active: false,

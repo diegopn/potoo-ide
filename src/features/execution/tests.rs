@@ -691,6 +691,7 @@ fn collect(
             .expect("execution event should arrive");
         match &event {
             ExecutionEvent::Output(text) => output.push_str(text),
+            ExecutionEvent::ReplaceOutput(text) => output.clone_from(text),
             ExecutionEvent::ClearOutput => output.clear(),
             ExecutionEvent::InputRequested(_) => program
                 .input
@@ -709,6 +710,9 @@ fn collect(
                 .control
                 .send(*next_control.next().unwrap_or(&ControlAction::Continue))
                 .unwrap(),
+            ExecutionEvent::InputPromptCancelled
+            | ExecutionEvent::SystemBeep
+            | ExecutionEvent::RobotWorldChanged(_) => {}
             ExecutionEvent::LineChanged(_) => {}
             ExecutionEvent::Finished { result, .. } => {
                 result.as_ref().expect("program should finish");
@@ -733,6 +737,7 @@ fn collect_debug_error(
             .expect("debugging should produce an event")
         {
             ExecutionEvent::Output(text) => output.push_str(&text),
+            ExecutionEvent::ReplaceOutput(text) => output.clone_from(&text),
             ExecutionEvent::ClearOutput => output.clear(),
             ExecutionEvent::Debugger(snapshot) => {
                 debugger_lines.push(snapshot.line);
@@ -751,6 +756,9 @@ fn collect_debug_error(
                 let _ = response.send(Err("host de teste sem suporte".to_owned()));
             }
             ExecutionEvent::LineChanged(_) => {}
+            ExecutionEvent::InputPromptCancelled
+            | ExecutionEvent::SystemBeep
+            | ExecutionEvent::RobotWorldChanged(_) => {}
             ExecutionEvent::Finished { result, stopped } => {
                 let diagnostics =
                     result.expect_err("the malformed source should retain its diagnostic");
@@ -793,6 +801,7 @@ fn collect_static_debug_pause_for(
             .expect("the Portugol debug session should produce an event")
         {
             ExecutionEvent::Output(text) => output.push_str(&text),
+            ExecutionEvent::ReplaceOutput(text) => output.clone_from(&text),
             ExecutionEvent::ClearOutput => output.clear(),
             ExecutionEvent::Debugger(snapshot) => {
                 if snapshot.pause_reason.is_some() {
@@ -810,6 +819,9 @@ fn collect_static_debug_pause_for(
                 let _ = response.send(Err("host de teste sem suporte".to_owned()));
             }
             ExecutionEvent::LineChanged(_) => {}
+            ExecutionEvent::InputPromptCancelled
+            | ExecutionEvent::SystemBeep
+            | ExecutionEvent::RobotWorldChanged(_) => {}
             ExecutionEvent::Finished { result, stopped } => {
                 return (output, pauses, result, stopped);
             }
@@ -1529,7 +1541,11 @@ fn potigol_jerimum_starter_runs_one_game_frame_through_ide_hosts() {
                     break;
                 }
                 ExecutionEvent::Output(_)
+                | ExecutionEvent::ReplaceOutput(_)
                 | ExecutionEvent::ClearOutput
+                | ExecutionEvent::InputPromptCancelled
+                | ExecutionEvent::SystemBeep
+                | ExecutionEvent::RobotWorldChanged(_)
                 | ExecutionEvent::InputRequested(_)
                 | ExecutionEvent::FileSelectionRequested { .. }
                 | ExecutionEvent::LineChanged(_)
@@ -2651,7 +2667,11 @@ fn new_interpreters_step_through_source_and_report_live_variables() {
                     break;
                 }
                 ExecutionEvent::Output(_)
+                | ExecutionEvent::ReplaceOutput(_)
                 | ExecutionEvent::ClearOutput
+                | ExecutionEvent::InputPromptCancelled
+                | ExecutionEvent::SystemBeep
+                | ExecutionEvent::RobotWorldChanged(_)
                 | ExecutionEvent::FileSelectionRequested { .. }
                 | ExecutionEvent::LineChanged(_) => {}
             }

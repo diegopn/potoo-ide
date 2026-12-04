@@ -5,6 +5,7 @@ pub(crate) enum RightPanelSection {
     Learning,
     Debugger,
     GamePreview,
+    RobotSimulator,
 }
 
 #[derive(Debug)]
@@ -60,6 +61,7 @@ pub(crate) enum MainWindowMsg {
     StepDebug,
     StopDebug,
     OpenGamePreviewWindow,
+    ResetRobotWorld,
     ExecutionEvent(u64, ExecutionEvent),
     ExecutionLost(u64),
     FileSelectionResolved(u64, Result<String, String>),
@@ -138,6 +140,7 @@ mod tests {
             MainWindowMsg::Run,
             MainWindowMsg::SourceChanged(String::from("escreva(1)"), None, 1),
             MainWindowMsg::SelectRightPanel(RightPanelSection::Learning),
+            MainWindowMsg::ResetRobotWorld,
             MainWindowMsg::PersistRecovery(1),
         ];
 

@@ -12,9 +12,17 @@ impl MainWindow {
         if execution_reply_is_current(execution_id, self.active_execution_id) {
             match event {
                 ExecutionEvent::Output(text) => self.output_text.push_str(&text),
+                ExecutionEvent::ReplaceOutput(text) => {
+                    self.output_text = text;
+                    self.output_revision = self.output_revision.wrapping_add(1);
+                }
                 ExecutionEvent::ClearOutput => {
                     self.output_text.clear();
                     self.output_revision = self.output_revision.wrapping_add(1);
+                }
+                ExecutionEvent::InputPromptCancelled => {
+                    self.input_requested = false;
+                    self.input_prompt = None;
                 }
                 ExecutionEvent::InputRequested(prompt) => {
                     if let (Some(name), Some(data_type)) =
@@ -56,6 +64,12 @@ impl MainWindow {
                     let root = self.execution_project_root.clone();
                     let _ = response.send(self.audio_host.handle(root.as_deref(), command));
                 }
+                ExecutionEvent::SystemBeep => {
+                    if let Some(display) = gtk::gdk::Display::default() {
+                        display.beep();
+                    }
+                }
+                ExecutionEvent::RobotWorldChanged(world) => self.robot_world = world,
                 ExecutionEvent::HostRequest { request, response } => {
                     let result = match request {
                         execution::HostRequest::GraphicsWindowIsOpen => {
@@ -326,6 +340,11 @@ impl MainWindow {
         self.debugger_learning_hint = None;
         self.debugging_active = debugging;
         self.execution_line = None;
+        if document.language == Language::ApCsp {
+            self.robot_world.reset();
+            self.right_panel_section = RightPanelSection::RobotSimulator;
+            self.right_panel_collapsed = false;
+        }
         if let Some(current) = self
             .documents
             .iter_mut()

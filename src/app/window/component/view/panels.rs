@@ -6,6 +6,7 @@ impl MainWindow {
         let learning_available = view.learning_available;
         let debugger_available = view.debugger_available;
         let game_preview_available = view.game_preview_available;
+        let robot_simulator_available = view.robot_simulator_available;
         ui.workspace_ui()
             .game_preview_button
             .set_visible(game_preview_available);
@@ -15,11 +16,28 @@ impl MainWindow {
         ui.workspace_ui()
             .debugger_tool_button
             .set_visible(debugger_available);
+        ui.workspace_ui()
+            .robot_simulator_button
+            .set_visible(robot_simulator_available);
+        ui.workspace_ui()
+            .robot_reset_button
+            .set_sensitive(self.active_execution_id.is_none());
+        if ui.workspace_ui().robot_world.get() != self.robot_world {
+            ui.workspace_ui().robot_world.set(self.robot_world);
+            ui.workspace_ui().robot_drawing_area.queue_draw();
+            ui.workspace_ui()
+                .robot_position_label
+                .set_text(&content_panel::robot_position_text(
+                    self.ui_language,
+                    self.robot_world,
+                ));
+        }
         let right_panel_section = available_panel_section(
             self.right_panel_section,
             learning_available,
             debugger_available,
             game_preview_available,
+            robot_simulator_available,
         );
         ui.workspace_ui()
             .tools_panel
@@ -36,6 +54,7 @@ impl MainWindow {
                     RightPanelSection::Learning => "learning",
                     RightPanelSection::Debugger => "debugger",
                     RightPanelSection::GamePreview => "game-preview",
+                    RightPanelSection::RobotSimulator => "robot-simulator",
                 });
             ui.workspace_ui()
                 .right_panel_revealer
@@ -44,6 +63,7 @@ impl MainWindow {
             let learning_selected = section == RightPanelSection::Learning;
             let debugger_selected = section == RightPanelSection::Debugger;
             let game_preview_selected = section == RightPanelSection::GamePreview;
+            let robot_simulator_selected = section == RightPanelSection::RobotSimulator;
             ui.workspace_ui()
                 .learning_tool_button
                 .set_css_classes(if learning_selected {
@@ -61,6 +81,13 @@ impl MainWindow {
             ui.workspace_ui()
                 .game_preview_button
                 .set_css_classes(if game_preview_selected {
+                    &["potoo-tool-rail-button", "potoo-tool-rail-button-selected"]
+                } else {
+                    &["potoo-tool-rail-button"]
+                });
+            ui.workspace_ui()
+                .robot_simulator_button
+                .set_css_classes(if robot_simulator_selected {
                     &["potoo-tool-rail-button", "potoo-tool-rail-button-selected"]
                 } else {
                     &["potoo-tool-rail-button"]
@@ -87,6 +114,13 @@ impl MainWindow {
                     "Recolher prévia do jogo"
                 } else {
                     "Abrir prévia do jogo"
+                })));
+            ui.workspace_ui()
+                .robot_simulator_button
+                .set_tooltip_text(Some(self.text(if robot_simulator_selected && !collapsed {
+                    "Recolher simulador do robô"
+                } else {
+                    "Abrir simulador do robô"
                 })));
             ui.displayed_right_panel_section = Some(section);
             ui.displayed_right_panel_collapsed = collapsed;
@@ -223,37 +257,25 @@ fn available_panel_section(
     learning_available: bool,
     debugger_available: bool,
     game_preview_available: bool,
+    robot_simulator_available: bool,
 ) -> Option<RightPanelSection> {
-    match requested {
-        RightPanelSection::Learning if !learning_available => {
-            if debugger_available {
-                Some(RightPanelSection::Debugger)
-            } else if game_preview_available {
-                Some(RightPanelSection::GamePreview)
-            } else {
-                None
-            }
-        }
-        RightPanelSection::Debugger if !debugger_available => {
-            if learning_available {
-                Some(RightPanelSection::Learning)
-            } else if game_preview_available {
-                Some(RightPanelSection::GamePreview)
-            } else {
-                None
-            }
-        }
-        RightPanelSection::GamePreview if !game_preview_available => {
-            if learning_available {
-                Some(RightPanelSection::Learning)
-            } else if debugger_available {
-                Some(RightPanelSection::Debugger)
-            } else {
-                None
-            }
-        }
-        section => Some(section),
+    let is_available = |section| match section {
+        RightPanelSection::Learning => learning_available,
+        RightPanelSection::Debugger => debugger_available,
+        RightPanelSection::GamePreview => game_preview_available,
+        RightPanelSection::RobotSimulator => robot_simulator_available,
+    };
+    if is_available(requested) {
+        return Some(requested);
     }
+    [
+        RightPanelSection::Learning,
+        RightPanelSection::Debugger,
+        RightPanelSection::GamePreview,
+        RightPanelSection::RobotSimulator,
+    ]
+    .into_iter()
+    .find(|section| is_available(*section))
 }
 
 pub(super) fn learning_concept_is_visible(topic: LearningTopic, concept: &str) -> bool {
@@ -268,16 +290,28 @@ mod tests {
     #[test]
     fn unavailable_panel_falls_back_to_an_available_feature() {
         assert_eq!(
-            available_panel_section(RightPanelSection::Learning, false, true, false),
+            available_panel_section(RightPanelSection::Learning, false, true, false, false),
             Some(RightPanelSection::Debugger)
         );
         assert_eq!(
-            available_panel_section(RightPanelSection::Debugger, false, false, true),
+            available_panel_section(RightPanelSection::Debugger, false, false, true, false),
             Some(RightPanelSection::GamePreview)
         );
         assert_eq!(
-            available_panel_section(RightPanelSection::GamePreview, false, true, false),
+            available_panel_section(RightPanelSection::GamePreview, false, true, false, false),
             Some(RightPanelSection::Debugger)
+        );
+        assert_eq!(
+            available_panel_section(RightPanelSection::Learning, false, false, false, true),
+            Some(RightPanelSection::RobotSimulator)
+        );
+        assert_eq!(
+            available_panel_section(RightPanelSection::RobotSimulator, true, true, false, false),
+            Some(RightPanelSection::Learning)
+        );
+        assert_eq!(
+            available_panel_section(RightPanelSection::RobotSimulator, false, false, false, true,),
+            Some(RightPanelSection::RobotSimulator)
         );
     }
 
@@ -287,9 +321,10 @@ mod tests {
             RightPanelSection::Learning,
             RightPanelSection::Debugger,
             RightPanelSection::GamePreview,
+            RightPanelSection::RobotSimulator,
         ] {
             assert_eq!(
-                available_panel_section(requested, false, false, false),
+                available_panel_section(requested, false, false, false, false),
                 None
             );
         }

@@ -1400,6 +1400,42 @@ textview.potoo-output-placeholder-text {
   color: var(--potoo-text-secondary);
 }
 
+.potoo-robot-simulator-panel {
+  min-width: 306px;
+  background-color: var(--potoo-window-bg);
+  color: var(--potoo-text-secondary);
+}
+
+.potoo-robot-simulator-section-title {
+  color: var(--potoo-text);
+  font-size: 13px;
+  font-weight: 650;
+}
+
+.potoo-robot-simulator-grid {
+  min-width: 190px;
+  min-height: 190px;
+  background-color: var(--potoo-surface-bg);
+  border: 1px solid var(--potoo-border);
+}
+
+.potoo-robot-simulator-legend-robot {
+  color: var(--potoo-accent-text);
+  font-size: 11px;
+  font-weight: 650;
+}
+
+.potoo-robot-simulator-legend-obstacle {
+  color: var(--potoo-text-muted);
+  font-size: 11px;
+}
+
+.potoo-robot-simulator-position {
+  color: var(--potoo-text);
+  font-size: 12px;
+  font-weight: 600;
+}
+
 .potoo-game-preview-area {
   background-color: var(--potoo-panel-deep-bg);
 }

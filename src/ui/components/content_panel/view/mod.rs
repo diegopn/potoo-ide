@@ -1,6 +1,7 @@
 mod diagnostics;
 mod learning;
 mod output;
+mod robot;
 mod syntax;
 
 pub(crate) use diagnostics::{apply_diagnostics, install_diagnostic_markers, show_diagnostics};
@@ -15,9 +16,12 @@ pub(crate) use syntax::{
 };
 
 use self::learning::{build_debugger_learning, connect_debugger_start};
+use self::robot::build_robot_simulator;
+pub(crate) use self::robot::robot_position_text;
 use self::syntax::apply_tag_range;
 
 use super::model::SourceDocument;
+use crate::features::robot::RobotWorld;
 use crate::languages::model::Language;
 use crate::{
     app::{MainWindow, MainWindowMsg, RightPanelSection, UiLanguage, tr},
@@ -28,6 +32,7 @@ use gtk::prelude::*;
 use relm4::prelude::*;
 use sourceview5::prelude::*;
 use std::collections::BTreeMap;
+use std::{cell::Cell, rc::Rc};
 
 #[derive(Clone)]
 pub(crate) struct SyntaxTags {
@@ -101,6 +106,11 @@ pub(crate) struct ToolPanelUi {
     pub(crate) game_preview_stack: gtk::Stack,
     pub(crate) game_preview_area: gtk::DrawingArea,
     pub(crate) game_preview_open_button: gtk::Button,
+    pub(crate) robot_simulator_button: gtk::Button,
+    pub(crate) robot_drawing_area: gtk::DrawingArea,
+    pub(crate) robot_world: Rc<Cell<RobotWorld>>,
+    pub(crate) robot_position_label: gtk::Label,
+    pub(crate) robot_reset_button: gtk::Button,
 }
 
 pub(crate) fn rebuild_editor_tabs(
@@ -253,6 +263,9 @@ pub(crate) fn build_tool_panel(
     });
     preview_panel.append(&game_preview_open_button);
     stack.add_named(&preview_panel, Some("game-preview"));
+
+    let simulator = build_robot_simulator(language, sender.clone());
+    stack.add_named(&simulator.panel, Some("robot-simulator"));
     stack.set_visible_child_name("learning");
 
     let revealer = gtk::Revealer::new();
@@ -297,9 +310,21 @@ pub(crate) fn build_tool_panel(
         ));
     });
 
+    let robot_simulator_button = gtk::Button::new();
+    robot_simulator_button.set_child(Some(&icon("robot")));
+    robot_simulator_button.set_tooltip_text(Some(tr(language, "Abrir simulador do robô")));
+    robot_simulator_button.add_css_class("potoo-tool-rail-button");
+    let sender_for_robot_simulator = sender;
+    robot_simulator_button.connect_clicked(move |_| {
+        sender_for_robot_simulator.input(MainWindowMsg::SelectRightPanel(
+            RightPanelSection::RobotSimulator,
+        ));
+    });
+
     rail.append(&learning_button);
     rail.append(&debugger_button);
     rail.append(&game_preview_button);
+    rail.append(&robot_simulator_button);
     panel.append(&rail);
 
     ToolPanelUi {
@@ -312,6 +337,11 @@ pub(crate) fn build_tool_panel(
         game_preview_stack,
         game_preview_area,
         game_preview_open_button,
+        robot_simulator_button,
+        robot_drawing_area: simulator.drawing_area,
+        robot_world: simulator.world,
+        robot_position_label: simulator.position_label,
+        robot_reset_button: simulator.reset_button,
     }
 }
 

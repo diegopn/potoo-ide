@@ -184,6 +184,25 @@ pub(super) fn translate(portuguese: &'static str) -> &'static str {
         "Abrir prévia do jogo" => "Abrir vista previa del juego",
         "Recolher prévia do jogo" => "Ocultar vista previa del juego",
         "Prévia do jogo" => "Vista previa del juego",
+        "Abrir simulador do robô" => "Abrir simulador del robot",
+        "Recolher simulador do robô" => "Contraer simulador del robot",
+        "Simulador" => "Simulador",
+        "Mundo do robô · AP CSP" => "Mundo del robot · AP CSP",
+        "Grade 5 × 5" => "Cuadrícula 5 × 5",
+        "▲ Robô" => "▲ Robot",
+        "■ Obstáculo" => "■ Obstáculo",
+        "Reiniciar mundo" => "Reiniciar mundo",
+        "A posição do robô acompanha a execução e a depuração." => {
+            "La posición del robot sigue la ejecución y la depuración."
+        }
+        "Painel disponível para linguagens com ambiente de robô." => {
+            "Este panel está disponible para lenguajes con entorno de robot."
+        }
+        "Direção" => "Dirección",
+        "Norte" => "Norte",
+        "Leste" => "Este",
+        "Sul" => "Sur",
+        "Oeste" => "Oeste",
         "Abrir em janela separada" => "Abrir en ventana separada",
         "Execute um programa Potigol Jerimum para ver o jogo aqui." => {
             "Ejecuta un programa de Potigol Jerimum para ver el juego aquí."

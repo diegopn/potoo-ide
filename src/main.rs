@@ -515,6 +515,7 @@ mod tests {
             "potoo-window-maximize-symbolic.svg",
             "potoo-window-restore-symbolic.svg",
             "potoo-close-symbolic.svg",
+            "potoo-robot-symbolic.svg",
         ] {
             assert!(paths.iter().any(|path| {
                 path.join(format!("hicolor/scalable/actions/{icon}"))

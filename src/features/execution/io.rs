@@ -13,6 +13,7 @@ use super::{
     ControlAction, DebugPauseReason, DebuggerSnapshot, ExecutionEvent, HostRequest, InputPrompt,
     MAX_FILE_BYTES, STOP_SENTINEL,
 };
+use crate::features::robot::RobotWorld;
 
 const MAX_OUTPUT_BYTES: usize = 1024 * 1024;
 const OUTPUT_LIMIT_MESSAGE: &str = "\n[saída truncada: limite de 1 MiB]\n";
@@ -128,6 +129,7 @@ impl WorkerIo {
                         return Err(STOP_SENTINEL.to_owned());
                     }
                     if timeout.is_some_and(|limit| started.elapsed() >= limit) {
+                        let _ = self.events.send(ExecutionEvent::InputPromptCancelled);
                         return Err("tempo limite de entrada excedido".to_owned());
                     }
                 }
@@ -200,6 +202,37 @@ impl WorkerIo {
             self.output_truncated = true;
             self.flush_output();
         }
+    }
+
+    pub(crate) fn replace_output(&mut self, text: &str) {
+        self.output_pending.clear();
+        let mut end = text.len().min(MAX_OUTPUT_BYTES);
+        while !text.is_char_boundary(end) {
+            end -= 1;
+        }
+        let mut output = text[..end].to_owned();
+        if end < text.len() {
+            output.push_str(OUTPUT_LIMIT_MESSAGE);
+        }
+        self.output_bytes = output.len();
+        self.output_truncated = end < text.len();
+        let _ = self.events.send(ExecutionEvent::ReplaceOutput(output));
+    }
+
+    pub(crate) fn clear_output(&mut self) {
+        self.output_pending.clear();
+        self.output_bytes = 0;
+        self.output_truncated = false;
+        let _ = self.events.send(ExecutionEvent::ClearOutput);
+    }
+
+    pub(crate) fn publish_robot_world(&mut self, world: RobotWorld) {
+        self.flush_output();
+        let _ = self.events.send(ExecutionEvent::RobotWorldChanged(world));
+    }
+
+    pub(crate) fn system_beep(&mut self) {
+        let _ = self.events.send(ExecutionEvent::SystemBeep);
     }
 
     pub(crate) fn execution_snapshot(

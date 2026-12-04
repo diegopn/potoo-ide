@@ -4,6 +4,7 @@ use crate::features::execution::{
     ControlAction, DebugPauseReason, DiagnosticKind, ExecutionDiagnostic, InputPrompt,
     STOP_SENTINEL, WorkerIo,
 };
+use crate::features::robot::{RelativeDirection, RobotWorld};
 use potoo_ap_csp_pseudocode_interpreter as ap_csp;
 
 struct ApCspHost<'a> {
@@ -11,6 +12,42 @@ struct ApCspHost<'a> {
     random_state: u64,
     next_pause_reason: Option<DebugPauseReason>,
     last_location: (usize, usize),
+    robot_world: RobotWorld,
+}
+
+impl ApCspHost<'_> {
+    fn publish_robot_world(&mut self) {
+        self.io.publish_robot_world(self.robot_world);
+    }
+}
+
+impl ap_csp::RobotGrid for ApCspHost<'_> {
+    fn can_move(&self, direction: ap_csp::Direction) -> bool {
+        self.robot_world.can_move(match direction {
+            ap_csp::Direction::Left => RelativeDirection::Left,
+            ap_csp::Direction::Right => RelativeDirection::Right,
+            ap_csp::Direction::Forward => RelativeDirection::Forward,
+            ap_csp::Direction::Backward => RelativeDirection::Backward,
+        })
+    }
+
+    fn move_forward(&mut self) -> bool {
+        let moved = self.robot_world.move_forward();
+        if moved {
+            self.publish_robot_world();
+        }
+        moved
+    }
+
+    fn rotate_left(&mut self) {
+        self.robot_world.rotate_left();
+        self.publish_robot_world();
+    }
+
+    fn rotate_right(&mut self) {
+        self.robot_world.rotate_right();
+        self.publish_robot_world();
+    }
 }
 
 impl ap_csp::Host for ApCspHost<'_> {
@@ -94,6 +131,10 @@ impl ap_csp::Host for ApCspHost<'_> {
         };
         Ok((lower as i128 + offset as i128) as i64)
     }
+
+    fn robot(&mut self) -> Option<&mut dyn ap_csp::RobotGrid> {
+        Some(self)
+    }
 }
 
 pub(crate) fn execute(source: &str, io: &mut WorkerIo) -> Result<(), Vec<ExecutionDiagnostic>> {
@@ -111,6 +152,7 @@ pub(crate) fn execute(source: &str, io: &mut WorkerIo) -> Result<(), Vec<Executi
         random_state: seed,
         next_pause_reason: None,
         last_location: (1, 1),
+        robot_world: RobotWorld::default(),
     });
     let result = interpreter.run(&checked).map(|_| ());
     let location = interpreter.host().last_location;

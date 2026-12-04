@@ -1,3 +1,4 @@
+pub(crate) mod console;
 pub(crate) mod diagnostics;
 pub(crate) mod examples;
 pub(crate) mod learning;

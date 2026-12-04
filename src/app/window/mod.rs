@@ -44,6 +44,7 @@ use crate::features::learning::{
     LearningHint, LearningSymbol, LearningTopic, assignment_operator, catalog,
     learning_hint_with_runtime_cancellable,
 };
+use crate::features::robot::RobotWorld;
 use crate::languages::model::{Language, ProjectTemplate};
 use crate::ui::{
     components::{
@@ -117,6 +118,7 @@ pub(crate) struct MainWindow {
     problem_text: String,
     debugger_error: bool,
     game_preview_active: bool,
+    robot_world: RobotWorld,
     next_execution_id: u64,
     active_execution_id: Option<u64>,
     debugging_active: bool,

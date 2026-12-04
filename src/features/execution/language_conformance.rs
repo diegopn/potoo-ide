@@ -1,8 +1,11 @@
 use std::cell::{Cell, RefCell};
 use std::collections::VecDeque;
+use std::fs;
+use std::path::PathBuf;
 use std::time::Duration;
 
-use super::{ControlAction, ExecutionEvent, start};
+use super::{ControlAction, ExecutionDiagnostic, ExecutionEvent, InputPrompt, start};
+use crate::features::robot::{RobotFacing, RobotWorld};
 use crate::languages::model::Language;
 use potoo_ap_csp_pseudocode_interpreter as ap_csp;
 use potoo_sl_interpreter as sl;
@@ -18,11 +21,13 @@ fn run_through_ide(source: &str, language: Language, inputs: &[&str]) -> String 
             .expect("execution event should arrive")
         {
             ExecutionEvent::Output(text) => output.push_str(&text),
+            ExecutionEvent::ReplaceOutput(text) => output.clone_from(&text),
             ExecutionEvent::ClearOutput => output.clear(),
             ExecutionEvent::InputRequested(_) => program
                 .input
                 .send(next_input.next().copied().unwrap_or_default().to_owned())
                 .unwrap(),
+            ExecutionEvent::InputPromptCancelled | ExecutionEvent::SystemBeep => {}
             ExecutionEvent::FileSelectionRequested { .. } => {
                 program.input.send(String::new()).unwrap()
             }
@@ -33,6 +38,7 @@ fn run_through_ide(source: &str, language: Language, inputs: &[&str]) -> String 
                 let _ = response.send(Err("unsupported in conformance host".to_owned()));
             }
             ExecutionEvent::Debugger(_) => program.control.send(ControlAction::Continue).unwrap(),
+            ExecutionEvent::RobotWorldChanged(_) => {}
             ExecutionEvent::LineChanged(_) => {}
             ExecutionEvent::Finished { result, .. } => {
                 result.expect("program should finish successfully");
@@ -41,6 +47,93 @@ fn run_through_ide(source: &str, language: Language, inputs: &[&str]) -> String 
         }
     }
     output
+}
+
+struct TestProject(PathBuf);
+
+impl TestProject {
+    fn new(label: &str) -> Self {
+        let path = std::env::temp_dir().join(format!("potoo-ide-{label}-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&path);
+        fs::create_dir_all(&path).expect("temporary project should be created");
+        Self(path)
+    }
+}
+
+impl Drop for TestProject {
+    fn drop(&mut self) {
+        let _ = fs::remove_dir_all(&self.0);
+    }
+}
+
+fn run_ide_with_project(
+    source: &str,
+    project_root: Option<PathBuf>,
+    inputs: &[&str],
+    send_empty_when_missing: bool,
+) -> (
+    String,
+    Vec<String>,
+    Vec<InputPrompt>,
+    bool,
+    bool,
+    Result<(), Vec<ExecutionDiagnostic>>,
+) {
+    let program = start(source.to_owned(), Language::Sl, None, project_root, false);
+    let mut output = String::new();
+    let mut output_snapshots = Vec::new();
+    let mut prompts = Vec::new();
+    let mut next_input = inputs.iter();
+    let mut system_beep = false;
+    let mut input_cancelled = false;
+    loop {
+        match program
+            .events
+            .recv_timeout(Duration::from_secs(2))
+            .expect("SL execution event should arrive")
+        {
+            ExecutionEvent::Output(text) => output.push_str(&text),
+            ExecutionEvent::ReplaceOutput(text) => {
+                output = text;
+                output_snapshots.push(output.clone());
+            }
+            ExecutionEvent::ClearOutput => {
+                output.clear();
+                output_snapshots.push(String::new());
+            }
+            ExecutionEvent::InputRequested(prompt) => {
+                prompts.push(prompt);
+                if let Some(input) = next_input.next() {
+                    program.input.send((*input).to_owned()).unwrap();
+                } else if send_empty_when_missing {
+                    program.input.send(String::new()).unwrap();
+                }
+            }
+            ExecutionEvent::InputPromptCancelled => input_cancelled = true,
+            ExecutionEvent::SystemBeep => system_beep = true,
+            ExecutionEvent::FileSelectionRequested { .. } => {
+                program.input.send(String::new()).unwrap()
+            }
+            ExecutionEvent::HostRequest { response, .. } => {
+                let _ = response.send(Err("unsupported in SL integration test".to_owned()));
+            }
+            ExecutionEvent::AudioRequest { response, .. } => {
+                let _ = response.send(Err("unsupported in SL integration test".to_owned()));
+            }
+            ExecutionEvent::Debugger(_) => program.control.send(ControlAction::Continue).unwrap(),
+            ExecutionEvent::RobotWorldChanged(_) | ExecutionEvent::LineChanged(_) => {}
+            ExecutionEvent::Finished { result, .. } => {
+                return (
+                    output,
+                    output_snapshots,
+                    prompts,
+                    system_beep,
+                    input_cancelled,
+                    result,
+                );
+            }
+        }
+    }
 }
 
 #[test]
@@ -635,14 +728,20 @@ ROTATE_RIGHT()
 }
 
 #[test]
-fn ap_csp_robot_calls_report_the_missing_grid_in_the_ide() {
-    let program = start(
-        "DISPLAY(CAN_MOVE(\"forward\"))".to_owned(),
-        Language::ApCsp,
-        None,
-        None,
-        false,
-    );
+fn ap_csp_robot_program_runs_and_reports_its_world_to_the_ide() {
+    let source = r#"DISPLAY(CAN_MOVE("forward"))
+MOVE_FORWARD()
+ROTATE_RIGHT()
+MOVE_FORWARD()
+MOVE_FORWARD()
+DISPLAY(CAN_MOVE("forward"))
+ROTATE_LEFT()
+DISPLAY(CAN_MOVE("forward"))
+MOVE_FORWARD()
+DISPLAY(CAN_MOVE("forward"))"#;
+    let program = start(source.to_owned(), Language::ApCsp, None, None, false);
+    let mut output = String::new();
+    let mut world = RobotWorld::default();
 
     loop {
         match program
@@ -651,26 +750,187 @@ fn ap_csp_robot_calls_report_the_missing_grid_in_the_ide() {
             .expect("AP CSP execution should finish")
         {
             ExecutionEvent::Finished { result, .. } => {
-                let diagnostics = result.expect_err("the IDE does not supply a robot grid");
-                assert!(
-                    diagnostics[0].message.contains("grade para executá-los"),
-                    "{}",
-                    diagnostics[0].message
-                );
+                result.expect("robot program should execute through the IDE adapter");
                 break;
             }
             ExecutionEvent::InputRequested(_) => program.input.send(String::new()).unwrap(),
             ExecutionEvent::FileSelectionRequested { .. }
             | ExecutionEvent::HostRequest { .. }
             | ExecutionEvent::AudioRequest { .. }
+            | ExecutionEvent::SystemBeep
+            | ExecutionEvent::InputPromptCancelled
             | ExecutionEvent::Debugger(_)
             | ExecutionEvent::LineChanged(_)
-            | ExecutionEvent::Output(_)
             | ExecutionEvent::ClearOutput => {
-                panic!("unexpected event in the AP CSP robot limitation check")
+                panic!("unexpected event in AP CSP robot integration test")
             }
+            ExecutionEvent::Output(text) => output.push_str(&text),
+            ExecutionEvent::ReplaceOutput(text) => output.clone_from(&text),
+            ExecutionEvent::RobotWorldChanged(updated) => world = updated,
         }
     }
+
+    assert_eq!(
+        output.split_whitespace().collect::<Vec<_>>(),
+        ["true", "false", "true", "false"]
+    );
+    assert_eq!((world.row(), world.column()), (2, 2));
+    assert_eq!(world.facing(), RobotFacing::North);
+}
+
+#[test]
+fn ap_csp_robot_world_tracks_each_debug_step() {
+    let source = "MOVE_FORWARD()\nROTATE_RIGHT()\nMOVE_FORWARD()";
+    let program = start(source.to_owned(), Language::ApCsp, None, None, true);
+    let mut worlds = Vec::new();
+    let mut debug_steps = 0;
+    loop {
+        match program
+            .events
+            .recv_timeout(Duration::from_secs(2))
+            .expect("debug execution should produce events")
+        {
+            ExecutionEvent::Debugger(_) => {
+                debug_steps += 1;
+                program.control.send(ControlAction::Step).unwrap();
+            }
+            ExecutionEvent::RobotWorldChanged(world) => worlds.push(world),
+            ExecutionEvent::Finished { result, .. } => {
+                result.expect("AP CSP debug run should finish");
+                break;
+            }
+            ExecutionEvent::InputRequested(_) => program.input.send(String::new()).unwrap(),
+            ExecutionEvent::Output(_)
+            | ExecutionEvent::ReplaceOutput(_)
+            | ExecutionEvent::ClearOutput
+            | ExecutionEvent::InputPromptCancelled
+            | ExecutionEvent::FileSelectionRequested { .. }
+            | ExecutionEvent::HostRequest { .. }
+            | ExecutionEvent::AudioRequest { .. }
+            | ExecutionEvent::SystemBeep
+            | ExecutionEvent::LineChanged(_) => {}
+        }
+    }
+
+    assert_eq!(debug_steps, 3);
+    assert_eq!(worlds.len(), 3);
+    assert_eq!((worlds[0].row(), worlds[0].column()), (3, 0));
+    assert_eq!((worlds[1].row(), worlds[1].column()), (3, 0));
+    assert_eq!(worlds[1].facing(), RobotFacing::East);
+    assert_eq!((worlds[2].row(), worlds[2].column()), (3, 1));
+}
+
+#[test]
+fn sl_console_services_render_in_the_existing_output_and_clear_it() {
+    let source = r#"programa console
+var
+row: numerico
+column: numerico
+rows: numerico
+columns: numerico
+foreground: numerico
+background: numerico
+inicio
+imprimir("A")
+set_curpos(2, 4)
+imprimir("B")
+get_curpos(row, column)
+imprimir(row)
+imprimir(column)
+get_scrsize(rows, columns)
+imprimir(rows)
+imprimir(columns)
+set_color(3, 4)
+get_color(foreground, background)
+imprimir(foreground)
+imprimir(background)
+beep(440, 0)
+cls()
+imprimir("Tela limpa")
+fin"#;
+
+    let (output, snapshots, _, system_beep, _, result) =
+        run_ide_with_project(source, None, &[], true);
+
+    result.expect("SL console services should run in the IDE");
+    assert!(
+        snapshots
+            .iter()
+            .any(|screen| screen.contains('A') && screen.contains('B'))
+    );
+    assert!(
+        snapshots
+            .iter()
+            .any(|screen| screen.contains("25") && screen.contains("80"))
+    );
+    assert!(
+        snapshots.iter().any(String::is_empty),
+        "cls should clear Saída"
+    );
+    assert!(output.contains("Tela limpa"));
+    assert!(system_beep, "beep should request the desktop system sound");
+}
+
+#[test]
+fn sl_standard_input_and_output_use_only_project_files() {
+    let project = TestProject::new("sl-files");
+    fs::write(project.0.join("entrada.txt"), "8\n6\n").expect("input fixture should be created");
+    let source = r#"programa arquivos
+var
+nota: numerico
+inicio
+imprimir(set_stdin("entrada.txt"))
+imprimir(eof())
+leer(nota)
+imprimir(nota)
+leer(nota)
+imprimir(nota)
+imprimir(eof())
+imprimir(set_stdin("ausente.txt"))
+imprimir(set_stdout("saida.txt", "wt"))
+imprimir("primeira")
+imprimir(set_stdout("saida.txt", "at"))
+imprimir("segunda")
+imprimir(set_stdout(""))
+imprimir("visível")
+fin"#;
+
+    let (output, _, _, _, _, result) =
+        run_ide_with_project(source, Some(project.0.clone()), &[], true);
+
+    result.expect("SL file input and output should run inside the project");
+    let written = fs::read_to_string(project.0.join("saida.txt"))
+        .expect("SL should create its redirected output file");
+    assert!(written.contains("primeira"), "{written:?}");
+    assert!(written.contains("segunda"), "{written:?}");
+    assert!(output.contains("visível"), "{output:?}");
+    assert!(!output.contains("primeira") && !output.contains("segunda"));
+}
+
+#[test]
+fn sl_readkey_uses_character_input_and_timeout_clears_the_prompt() {
+    let source = "programa teclado\nvar\nkey: numerico\ninicio\nkey = readkey()\nimprimir(key)\nbeep(440, 0)\nfin";
+    let (output, _, prompts, system_beep, _, result) =
+        run_ide_with_project(source, None, &["K"], false);
+
+    result.expect("readkey should accept the existing program input field");
+    assert!(output.contains("75"), "{output:?}");
+    assert!(prompts.len() == 1 && prompts[0].immediate_character);
+    assert!(system_beep);
+
+    let (output, _, prompts, _, input_cancelled, result) = run_ide_with_project(
+        "programa timeout\ninicio\nimprimir(readkey(1))\nfin",
+        None,
+        &[],
+        false,
+    );
+    result.expect("timed-out readkey should return zero instead of failing");
+    assert!(output.contains('0'), "{output:?}");
+    assert_eq!(prompts.len(), 1);
+    assert!(
+        input_cancelled,
+        "timed-out input prompt should be dismissed"
+    );
 }
 
 #[derive(Default)]
@@ -942,9 +1202,9 @@ fin
 }
 
 #[test]
-fn sl_terminal_environment_calls_report_the_missing_ide_host_service() {
+fn sl_runcmd_reports_that_external_commands_are_not_available_in_the_ide() {
     let program = start(
-        "programa terminal\ninicio\nbeep()\nfin\n".to_owned(),
+        "programa terminal\ninicio\nruncmd(\"echo fora\")\nfin\n".to_owned(),
         Language::Sl,
         None,
         None,
@@ -957,10 +1217,10 @@ fn sl_terminal_environment_calls_report_the_missing_ide_host_service() {
             .expect("SL terminal operation should finish")
         {
             ExecutionEvent::Finished { result, .. } => {
-                let diagnostics = result.expect_err("the IDE has no SL terminal host");
+                let diagnostics = result.expect_err("external commands are disabled in the IDE");
                 assert!(
-                    diagnostics[0].message.contains("beep")
-                        && diagnostics[0].message.contains("unavailable"),
+                    diagnostics[0].message.contains("runcmd")
+                        && diagnostics[0].message.contains("não está disponível"),
                     "{}",
                     diagnostics[0].message
                 );
@@ -971,6 +1231,10 @@ fn sl_terminal_environment_calls_report_the_missing_ide_host_service() {
             ExecutionEvent::FileSelectionRequested { .. }
             | ExecutionEvent::HostRequest { .. }
             | ExecutionEvent::AudioRequest { .. }
+            | ExecutionEvent::SystemBeep
+            | ExecutionEvent::RobotWorldChanged(_)
+            | ExecutionEvent::InputPromptCancelled
+            | ExecutionEvent::ReplaceOutput(_)
             | ExecutionEvent::LineChanged(_)
             | ExecutionEvent::Output(_)
             | ExecutionEvent::ClearOutput => {
