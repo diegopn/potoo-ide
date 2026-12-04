@@ -131,7 +131,7 @@ impl MainWindow {
                     self.persist_session(true, true);
                 }
             }
-            MainWindowMsg::SourceChanged(contents, syntax_edit, buffer_revision) => {
+            MainWindowMsg::SourceChanged(source_edit, syntax_edit, buffer_revision) => {
                 self.last_syntax_edit.set(syntax_edit);
                 self.source_buffer_revision = buffer_revision;
                 self.analysis_source_snapshot = None;
@@ -141,7 +141,8 @@ impl MainWindow {
                     .iter_mut()
                     .find(|document| Some(document.id) == edited_document_id)
                 {
-                    document.replace_contents(contents);
+                    let edit_applied = document.apply_edit(source_edit);
+                    debug_assert!(edit_applied, "editor changes must apply in order");
                     document.revision = document.revision.wrapping_add(1);
                     document.diagnostics = None;
                     document.runtime_diagnostics = Arc::from([]);

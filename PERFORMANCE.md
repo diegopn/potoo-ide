@@ -1,13 +1,13 @@
 # Potoo IDE 0.4.0: Performance and Functional Audit
 
 Audit date: 2026-12-04 (measurements collected 2026-12-03 through 2026-12-04)
-Audited checkout: branch `develop`, starting at `610a8c2`, plus the program-input layout correction described below.
+Audited checkout: branch `develop`, with `53ae6a0` as the source-edit benchmark baseline. The earlier project-tree comparison remains `fcaaf00` versus `ed43631`.
 
 ## Executive summary
 
-The strongest measured cost was opening large projects and materializing their file tree. The existing optimization in `ed43631` reduced CPU use and process memory in repeated comparisons. The same tree change also reduced memory while opening and editing a 25,007-line source in the large workspace. The edit-following CPU result did not improve, so it is not counted as a performance gain.
+The strongest earlier measured cost was opening large projects and materializing their file tree. The optimization in `ed43631` reduced project-open CPU by 44.6% and PSS by 33.2% in repeated comparisons. This revalidation also found repeated full-buffer copying on every editor change. Replacing that path with character-range updates reduced the measured model-update median by 44.5% for 120 edits to a 25,007-line source; the test-process user CPU total fell by 40.5%, and peak RSS fell by about 2.0 MiB.
 
-The broader audit found no additional hotspot with enough evidence to justify another performance code change. Idle CPU use is negligible after the first render. A representative 60 FPS game loop used little CPU in five repeated software-renderer runs. The packaged application payload is small; the shared desktop runtime dominates installed disk use and is not owned by the app. A later UI test found and fixed a program-input sizing defect; this is a usability correction, not a measured performance gain.
+The targeted edit benchmark isolates GTK buffer edits and synchronization into the document model. It is not an end-to-end typing-latency result and excludes syntax highlighting, diagnostics, and rendering. Idle CPU use remains negligible after the first render. A representative 60 FPS software-renderer loop used little CPU. A physical-display measurement now covers the production Jerimum graphics host, but not the complete IDE while editing or executing a game. The packaged application payload is small; the shared desktop runtime dominates installed disk use and is not owned by the app.
 
 This audit validates all nine executable language profiles through their IDE adapters and starter scenarios, plus major UI workflows. It does not prove every grammar production or every standard-library call in every interpreter. The Linux file chooser could not be completed in this isolated environment, and physical GPU load during project editing or game execution was not measured.
 
@@ -15,6 +15,7 @@ This audit validates all nine executable language profiles through their IDE ada
 
 - Compared the release build at `fcaaf00` with the audited tree at `ed43631`, using the locked dependency set for the measured project and editor workloads.
 - Repeated the 1,003-file project workload three times per revision and the 25,007-line editor workload in eight paired runs. Order was alternated for the paired runs.
+- Compared the prior full-buffer snapshot path with the incremental document-model update in seven release-mode repetitions per path. Each repetition made 120 one-character insertions at the middle of a generated 25,007-line, 1,153,109-byte source in a GTK `TextBuffer`.
 - Read process CPU ticks from `/proc`, and sampled PSS, RSS, and private memory. PSS is the primary memory figure because it apportions shared pages.
 - Ran isolated GUI sessions with disposable home and XDG directories. Manual UI checks used Xvfb and software rendering; physical desktop observations are identified separately.
 - Ran release-mode language smoke programs through the IDE UI. Each language observation is one run and is not a ranking of interpreter speed.
@@ -35,6 +36,16 @@ The test host for the repeated workload comparison was an Intel Core i7-1185G7 w
 | Process CPU in the 8 s after that edit | 1.06 s | 1.135 s | +0.075 s / +7.1%; no gain demonstrated |
 
 The CPU windows begin after the interaction and are not end-to-end click-to-ready latency. The post-edit CPU medians have overlapping run variation; the small increase is a follow-up signal, not evidence of a regression by itself.
+
+## Targeted editor source-update comparison
+
+| Measurement | Full-buffer snapshot (`53ae6a0`) | Incremental source edit | Change |
+| --- | ---: | ---: | ---: |
+| Median time for 120 edits, seven repetitions | 158.32 ms | 87.81 ms | −44.5% |
+| Test-process user CPU across seven repetitions | 1.26 s | 0.75 s | −40.5% |
+| Peak RSS | 115,860 KiB | 113,800 KiB | −2,060 KiB / −1.8% |
+
+The source contained 25,007 lines, 1,153,109 UTF-8 bytes, and 1,103,095 Unicode characters. The old path retrieved and copied the entire GTK buffer for each change before replacing the model string. The new path applies the inserted or deleted character range to the existing model string and retains copy-on-write snapshots for background analysis. The timing is for buffer editing plus document-model synchronization only; it does not include syntax highlighting, worker scheduling, or screen presentation. Peak RSS is from the isolated test process; PSS was not captured for this microbenchmark.
 
 The tree expansion check changed 100,281 pixels in the tree region. PSS increased by 134 KiB when a folder was expanded and did not keep increasing when the folder was collapsed. This confirms the visible transition and that collapsed descendants are not retained as row widgets.
 
@@ -64,13 +75,15 @@ A separate 60 FPS Potigol Jerimum loop was measured for five 5-second windows. P
 
 Three paired Xvfb startup observations showed median time to a mapped window of 0.261 s before and 0.313 s after the earlier startup changes. The 52 ms difference is below the 50 ms polling interval used to detect the window and is not a reliable gain or regression. PSS at 10 seconds was 146.6 MiB and 147.7 MiB, respectively. CPU in the 7 seconds after the first render was 0% in both builds.
 
-The latest available physical-display sample predates the final removal of an experimental deferred-analysis change and the file-tree change. It covers only the start screen and idle period, so it does not measure the changed workspace tree. Across three 5-second idle intervals, CPU was 0.00 s and DRM render-engine time was 0.00 ms. Median PSS was 109.3 MiB, RSS 192.1 MiB, and private memory 99.1 MiB. During the first three seconds after mapping, the median was 0.53 s of process CPU and 2.045 ms of Iris Xe render-engine time. This physical sample does not cover project editing or game execution.
+The earlier physical-display sample covers the start screen and idle period. Across three 5-second idle intervals, CPU was 0.00 s and DRM render-engine time was 0.00 ms. Median PSS was 109.3 MiB, RSS 192.1 MiB, and private memory 99.1 MiB. During the first three seconds after mapping, the median was 0.53 s of process CPU and 2.045 ms of Iris Xe render-engine time.
+
+A later physical-display harness exercised the production Jerimum graphics-host renderer through a GTK window on the Iris Xe. Three 5-second runs rendered 301, 301, and 302 frames. DRM render-engine time was 122.943, 124.319, and 125.927 ms, or 2.46%, 2.49%, and 2.52% of each 5-second interval. This measures the production renderer component; it does not include a full IDE session executing user game code or editing a document.
 
 The Xvfb renderer reports `llvmpipe` and is not hardware accelerated. An idle Potoo process there had 31 threads, including eight `llvmpipe` worker threads. Therefore, the Xvfb thread count and memory readings must not be compared directly with the physical-display sample as if they were app-only deltas.
 
 ### GPU and profiling limits
 
-No physical-GPU workload sample was obtained for opening a project, editing a large document, or running the game loop. The game-loop measurement above uses software rendering. Linux had `perf_event_paranoid=4`, which blocked hardware-counter and stack sampling. A Callgrind run attributed 99.39% of instructions to an unnamed GTK function because system GTK symbols were unavailable; it did not identify a Potoo function hot spot. These constraints prevent a defensible function-level CPU or workload-GPU optimization claim.
+No physical-GPU sample was obtained for opening a project or editing a large document, and the physical renderer harness did not run an IDE session with user game code. The separate 60 FPS application loop above uses software rendering. Linux had `perf_event_paranoid=4`, which blocked hardware-counter and stack sampling. A Callgrind run attributed 99.39% of instructions to an unnamed GTK function because system GTK symbols were unavailable; it did not identify a Potoo function hot spot. These constraints prevent a defensible function-level CPU attribution claim.
 
 ### App-owned installed size
 
@@ -104,8 +117,8 @@ This verifies the IDE integration paths and representative language examples. It
 
 ## Findings and next decision
 
-The file-tree optimization is supported by the strongest repeatable data: lower CPU and PSS on the large-project workload, with the expected folder expansion/collapse behavior. It also lowers PSS in the large-workspace session that opens and edits the very large source. The edit-following CPU number did not improve. No new code optimization was justified by this broader pass: idle use is negligible, the sample game loop is light in the measured environment, and no attributable hot function was identified.
+The file-tree optimization remains supported by the repeated large-project CPU and PSS measurements and the expected folder expansion/collapse behavior. The editor source-update change is supported by a separate seven-run comparison: the median for the measured synchronization path fell 44.5%, with peak RSS 2,060 KiB lower. The earlier full editor post-edit CPU window remains inconclusive, so this targeted result is not presented as end-to-end typing latency. No disk-size optimization was made; the app-owned payload remains small relative to the shared runtime.
 
 GTK emitted a `GtkButton` / `GtkPopover` finalization warning during file-tree teardown in both compared revisions. The warning count followed the number of materialized rows (1,001 for the flattened baseline, 1 for a collapsed optimized tree, and 101 after expanding a folder with 100 children). The UI checks completed without a functional failure. This is a separate lifecycle cleanup candidate, not a demonstrated performance bottleneck.
 
-Further optimization should start with new comparable workloads: current physical-GPU capture during game rendering, native file-picker completion on a normal desktop session, and repeated edit CPU profiling with usable symbols. The app should not be changed on the basis of the software-renderer-only readings or the inconclusive post-edit CPU result.
+Further optimization should start with comparable full-IDE workloads: physical-GPU capture while running Jerimum code and editing a large document, native file-picker completion on a normal desktop session, and repeated edit CPU profiling with usable symbols. The current renderer-component data should not be substituted for those full-application measurements.

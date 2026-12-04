@@ -11,6 +11,7 @@ pub(in crate::app::window) struct WorkspaceUi {
     pub(super) syntax_revision: content_panel::SyntaxRevisionKey,
     pub(super) syntax_buffer_revision: u64,
     pub(super) buffer_revision: Rc<Cell<u64>>,
+    pub(super) suppress_source_changes: Rc<Cell<bool>>,
     pub(super) syntax_delimiters: Vec<(usize, usize)>,
     pub(super) cursor_highlights: content_panel::CursorHighlights,
     pub(super) output_buffer: gtk::TextBuffer,
@@ -130,6 +131,7 @@ pub(super) fn build_workspace_ui(
         initial_language,
     );
     let buffer_revision = Rc::new(Cell::new(0_u64));
+    let suppress_source_changes = Rc::new(Cell::new(false));
 
     let code_view = sourceview5::View::with_buffer(&source_buffer);
     apply_editor_preferences(
@@ -352,8 +354,14 @@ pub(super) fn build_workspace_ui(
 
     let pending_syntax_edit = Rc::new(Cell::new(None));
     let pending_edit_for_insert = pending_syntax_edit.clone();
+    let pending_source_edit = Rc::new(Cell::new(None));
+    let pending_source_for_insert = pending_source_edit.clone();
     let insert_tags = syntax_tags.clone();
     code_buffer.connect_insert_text(move |_, iter, text| {
+        pending_source_for_insert.set(Some(content_panel::SourceEdit::insertion(
+            iter.offset(),
+            text,
+        )));
         pending_edit_for_insert.set(Some(content_panel::SyntaxEdit::insertion(
             iter,
             text,
@@ -362,8 +370,13 @@ pub(super) fn build_workspace_ui(
     });
 
     let pending_edit_for_delete = pending_syntax_edit.clone();
+    let pending_source_for_delete = pending_source_edit.clone();
     let delete_tags = syntax_tags.clone();
     code_buffer.connect_delete_range(move |buffer, start, end| {
+        pending_source_for_delete.set(Some(content_panel::SourceEdit::deletion(
+            start.offset(),
+            end.offset(),
+        )));
         pending_edit_for_delete.set(Some(content_panel::SyntaxEdit::deletion(
             buffer,
             start,
@@ -374,13 +387,26 @@ pub(super) fn build_workspace_ui(
 
     let sender_for_source = sender.clone();
     let pending_edit_for_source = pending_syntax_edit;
+    let pending_source_for_change = pending_source_edit;
     let buffer_revision_for_source = buffer_revision.clone();
+    let suppress_source_for_change = suppress_source_changes.clone();
     code_buffer.connect_changed(move |buffer| {
-        let contents = buffer.text(&buffer.start_iter(), &buffer.end_iter(), true);
+        if suppress_source_for_change.get() {
+            pending_source_for_change.take();
+            pending_edit_for_source.take();
+            return;
+        }
+        let source_edit = pending_source_for_change.take().unwrap_or_else(|| {
+            content_panel::SourceEdit::snapshot(
+                buffer
+                    .text(&buffer.start_iter(), &buffer.end_iter(), true)
+                    .to_string(),
+            )
+        });
         let revision = buffer_revision_for_source.get().wrapping_add(1);
         buffer_revision_for_source.set(revision);
         sender_for_source.input(MainWindowMsg::SourceChanged(
-            contents.to_string(),
+            source_edit,
             pending_edit_for_source.take(),
             revision,
         ));
@@ -402,6 +428,7 @@ pub(super) fn build_workspace_ui(
         syntax_revision,
         syntax_buffer_revision: buffer_revision.get(),
         buffer_revision,
+        suppress_source_changes,
         syntax_delimiters,
         cursor_highlights,
         output_buffer,

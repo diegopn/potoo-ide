@@ -3,7 +3,7 @@ mod model;
 mod view;
 
 pub(crate) use completion::Provider as CompletionProvider;
-pub(crate) use model::SourceDocument;
+pub(crate) use model::{SourceDocument, SourceEdit};
 pub(crate) use view::{
     CursorHighlights, DebuggerLearningUi, OutputPanelUi, SyntaxEdit, SyntaxRevisionKey, SyntaxTags,
     apply_diagnostics, build_learning_panel, build_output_panel, build_tool_panel,

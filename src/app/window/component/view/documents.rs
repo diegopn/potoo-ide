@@ -29,11 +29,13 @@ impl MainWindow {
         if active_document_changed {
             if let Some(workspace) = ui.workspace.as_ref() {
                 workspace.code_view.completion().hide();
+                workspace.suppress_source_changes.set(true);
                 workspace.code_buffer.set_text(
                     active_document
                         .map(|document| document.contents.as_str())
                         .unwrap_or_default(),
                 );
+                workspace.suppress_source_changes.set(false);
             }
             ui.displayed_active_document_id = active_document_id;
         }
