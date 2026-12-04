@@ -1489,3 +1489,136 @@ fn sl_runcmd_reports_that_external_commands_are_not_available_in_the_ide() {
         }
     }
 }
+
+#[test]
+fn calango_arrays_procedures_and_typed_functions_run_through_the_ide_adapter() {
+    let source = r#"algoritmo conformance;
+funcao inteiro duplicar(inteiro valor)
+retorna valor * 2;
+fimFuncao
+procedimento mostrar(inteiro valor)
+escreval(valor);
+fimProcedimento
+principal
+inteiro valores[2];
+valores[0] = 3;
+valores[1] = 4;
+mostrar(duplicar(valores[0] + valores[1]));
+fimPrincipal
+"#;
+
+    assert_eq!(run_through_ide(source, Language::Calango, &[]), "14\n");
+}
+
+#[test]
+fn gportugol_vectors_matrices_and_functions_run_through_the_ide_adapter() {
+    let source = r#"algoritmo conformance;
+variáveis vetor: matriz[3] de inteiros; grade: matriz[2][2] de inteiros; fim-variáveis
+início
+  vetor[0] := 7;
+  vetor[2] := 9;
+  grade[1][0] := 4;
+  grade[1][1] := 5;
+  imprima(somar(vetor[0], grade[1][1]));
+  imprima(vetor[2], "|", grade[1][0] + grade[1][1]);
+fim
+função somar(a: inteiro, b: inteiro): inteiro
+início retorne a + b; fim
+"#;
+
+    assert_eq!(
+        run_through_ide(source, Language::GPortugol, &[]),
+        "12\n9|9\n"
+    );
+}
+
+#[test]
+fn portugol_studio_vectors_matrices_and_functions_run_through_the_ide_adapter() {
+    let source = r#"programa {
+  funcao inteiro soma(inteiro a, inteiro b) {
+    retorne a + b
+  }
+  funcao inicio() {
+    inteiro valores[3]
+    valores[0] = 4
+    valores[1] = 5
+    inteiro matriz[2][2]
+    matriz[1][0] = 6
+    escreva(soma(valores[0] + valores[1], matriz[1][0]))
+  }
+}"#;
+
+    assert_eq!(
+        run_through_ide(source, Language::Portugol, &[]).trim(),
+        "15"
+    );
+}
+
+#[test]
+fn potigol_functions_and_collection_operations_run_through_the_ide_adapter() {
+    let source = r#"soma(a, b: Inteiro): Inteiro = a + b
+escreva soma(2, 3)
+escreva [1, 2, 3].mapeie(x => x * 2)
+escreva [1, 2, 3].selecione(x => x > 1)
+escreva [1, 2, 3].reduza((x: Inteiro, y: Inteiro) => x + y)
+"#;
+
+    assert_eq!(
+        run_through_ide(source, Language::Potigol, &[])
+            .lines()
+            .collect::<Vec<_>>(),
+        ["5", "[2, 4, 6]", "[2, 3]", "6"]
+    );
+}
+
+#[test]
+fn pseint_arrays_subprograms_and_recursive_functions_run_through_the_ide_adapter() {
+    let source = r#"SubProceso IncrementarArreglo(valores)
+    valores[1] <- valores[1] + 1
+FinSubProceso
+
+Funcion resultado <- Factorial(numero)
+    Si numero <= 1 Entonces
+        resultado <- 1
+    Sino
+        resultado <- numero * Factorial(numero - 1)
+    Fin Si
+Fin Funcion
+
+Algoritmo Conformance
+    Dimension valores[1]
+    valores[1] <- 1
+    IncrementarArreglo(valores)
+    Escribir valores[1], ":", Factorial(5)
+FinAlgoritmo
+"#;
+
+    assert_eq!(run_through_ide(source, Language::PseInt, &[]), "2:120\n");
+}
+
+#[test]
+fn visualg_vectors_procedures_and_functions_run_through_the_ide_adapter() {
+    let source = r#"algoritmo "conformance"
+var
+  valores: vetor[1..2] de inteiro
+procedimento alterar(var itens: vetor[1..2] de inteiro)
+inicio
+  itens[1] <- itens[1] + 1
+fimprocedimento
+funcao somar(a, b: inteiro): inteiro
+inicio
+  retorne a + b
+fimfuncao
+inicio
+  valores[1] <- 3
+  valores[2] <- 4
+  alterar(valores)
+  escreva(valores[1], "|", valores[2], "|", somar(valores[1], valores[2]))
+fimalgoritmo
+"#;
+
+    assert_eq!(
+        run_through_ide(source, Language::Visualg, &[]).trim(),
+        "4| 4| 8"
+    );
+}
