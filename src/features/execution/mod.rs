@@ -6,6 +6,9 @@ mod worker;
 mod tests;
 
 #[cfg(test)]
+mod language_conformance;
+
+#[cfg(test)]
 use potoo_calango_interpreter as calango;
 #[cfg(test)]
 use potoo_portugol_interpreter as portugol;

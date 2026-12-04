@@ -1,0 +1,981 @@
+use std::cell::{Cell, RefCell};
+use std::collections::VecDeque;
+use std::time::Duration;
+
+use super::{ControlAction, ExecutionEvent, start};
+use crate::languages::model::Language;
+use potoo_ap_csp_pseudocode_interpreter as ap_csp;
+use potoo_sl_interpreter as sl;
+
+fn run_through_ide(source: &str, language: Language, inputs: &[&str]) -> String {
+    let program = start(source.to_owned(), language, None, None, false);
+    let mut output = String::new();
+    let mut next_input = inputs.iter();
+    loop {
+        match program
+            .events
+            .recv_timeout(Duration::from_secs(2))
+            .expect("execution event should arrive")
+        {
+            ExecutionEvent::Output(text) => output.push_str(&text),
+            ExecutionEvent::ClearOutput => output.clear(),
+            ExecutionEvent::InputRequested(_) => program
+                .input
+                .send(next_input.next().copied().unwrap_or_default().to_owned())
+                .unwrap(),
+            ExecutionEvent::FileSelectionRequested { .. } => {
+                program.input.send(String::new()).unwrap()
+            }
+            ExecutionEvent::HostRequest { response, .. } => {
+                let _ = response.send(Err("unsupported in conformance host".to_owned()));
+            }
+            ExecutionEvent::AudioRequest { response, .. } => {
+                let _ = response.send(Err("unsupported in conformance host".to_owned()));
+            }
+            ExecutionEvent::Debugger(_) => program.control.send(ControlAction::Continue).unwrap(),
+            ExecutionEvent::LineChanged(_) => {}
+            ExecutionEvent::Finished { result, .. } => {
+                result.expect("program should finish successfully");
+                break;
+            }
+        }
+    }
+    output
+}
+
+#[test]
+fn calango_library_functions_and_clear_screen_run_through_the_ide_adapter() {
+    let source = r#"algoritmo conformance;
+principal
+escreval("conteúdo temporário");
+limpaTela();
+escreval(pi());
+escreval(abs(-2));
+escreval(absoluto(-3));
+escreval(exp(2, 3));
+escreval(raizQuadrada(81));
+escreval(aleatorio(5));
+escreval(asciiCaracter(65));
+escreval(caracterAscii('B'));
+escreval(caracterTexto("abc", 1));
+escreval(convCaractTexto(convTextoCaract("Olá")));
+escreval(comparaTexto("a", "b"));
+escreval(copia("abcdef", 1, 3));
+escreval(maiusculo("ábc"));
+escreval(minusculo("ABC"));
+escreval(maiusculoCaracter('z'));
+escreval(minusculoCaracter('A'));
+escreval(tamanhoTexto("ação"));
+fimPrincipal
+"#;
+
+    let output = run_through_ide(source, Language::Calango, &[]);
+    let values = output.lines().collect::<Vec<_>>();
+
+    assert!(!output.contains("conteúdo temporário"), "{output:?}");
+    let pi = values[0].parse::<f64>().expect("pi should be numeric");
+    assert!((pi - std::f64::consts::PI).abs() < 1e-6);
+    assert_eq!(&values[1..5], &["2", "3", "8", "9"]);
+    assert!(
+        values[5]
+            .parse::<i64>()
+            .is_ok_and(|value| (0..5).contains(&value))
+    );
+    assert_eq!(
+        &values[6..],
+        &[
+            "A", "66", "b", "Olá", "-1", "bcd", "ÁBC", "abc", "Z", "a", "4"
+        ]
+    );
+}
+
+#[test]
+fn visualg_every_numeric_and_text_builtin_runs_through_the_ide_adapter() {
+    let source = r#"algoritmo "conformance"
+inicio
+  escreval(Abs(-2), ArcCos(1), ArcSen(0), ArcTan(0), Cos(0), CoTan(Pi / 4))
+  escreval(Exp(2.0, 3.0), GrauPrad(180), Int(-1.8), Log(100), LogN(1), Pi)
+  escreval(Quad(3), RadpGrau(Pi), RaizQ(9), Sen(0), Tan(0))
+  escreval(Rand(), RandI(10))
+  escreval(Asc("B"), Carac(65), Caracpnum("42"), Caracpnum("2.5"))
+  escreval(Compr("abc"), Copia("abcdef", 2, 3), Maiusc("abc"), Minusc("ABC"))
+  escreval(Numpcarac(7), Pos("cd", "abcd"), Pos("xy", "abcd"))
+fimalgoritmo
+"#;
+
+    let output = run_through_ide(source, Language::Visualg, &[]);
+    let lines = output
+        .lines()
+        .map(|line| line.split_whitespace().collect::<Vec<_>>())
+        .collect::<Vec<_>>();
+
+    assert_eq!(lines[0][0], "2");
+    assert!((lines[0][1].parse::<f64>().unwrap()).abs() < 1e-12);
+    assert!((lines[0][2].parse::<f64>().unwrap()).abs() < 1e-12);
+    assert!((lines[0][3].parse::<f64>().unwrap()).abs() < 1e-12);
+    assert!((lines[0][4].parse::<f64>().unwrap() - 1.0).abs() < 1e-12);
+    assert!((lines[0][5].parse::<f64>().unwrap() - 1.00000065).abs() < 1e-6);
+    assert!((lines[1][0].parse::<f64>().unwrap() - 8.0).abs() < 1e-12);
+    assert!((lines[1][1].parse::<f64>().unwrap() - std::f64::consts::PI).abs() < 1e-12);
+    assert_eq!(lines[1][2], "-1");
+    assert!((lines[1][3].parse::<f64>().unwrap() - 2.0).abs() < 1e-12);
+    assert!((lines[1][4].parse::<f64>().unwrap()).abs() < 1e-12);
+    assert!((lines[1][5].parse::<f64>().unwrap() - 3.141592).abs() < 1e-12);
+    assert_eq!(lines[2][0], "9");
+    assert!((lines[2][1].parse::<f64>().unwrap() - 179.99996).abs() < 1e-5);
+    assert_eq!(&lines[2][2..], &["3", "0", "0"]);
+    let random = lines[3][0].parse::<f64>().unwrap();
+    let random_integer = lines[3][1].parse::<i64>().unwrap();
+    assert!((0.0..1.0).contains(&random));
+    assert!((0..10).contains(&random_integer));
+    assert_eq!(
+        &lines[4..],
+        &[
+            vec!["66A", "42", "2.5"],
+            vec!["3bcdABCabc"],
+            vec!["7", "3", "0"],
+        ]
+    );
+}
+
+#[test]
+fn gportugol_input_output_and_every_math_builtin_run_through_the_ide_adapter() {
+    let source = r#"algoritmo conformance;
+variáveis valor: real; fim-variáveis
+início
+  valor := leia();
+  imprima(absoluto(valor), "|", arredonda(2.5), "|", potencia(2.0, 3.0), "|", raiz_quadrada(81.0));
+fim
+"#;
+
+    assert_eq!(
+        run_through_ide(source, Language::GPortugol, &["-3.5"]),
+        "3.50|3.50|8.00|9.00\n"
+    );
+}
+
+#[test]
+fn potigol_builtin_aliases_and_input_helpers_run_through_the_ide_adapter() {
+    let source = r#"escreva [abs(-2), sqrt(9), sen(0), cos(0), tan(0), tg(0), arcsen(0), arccos(1), arctg(0), log(1), log10(100), raiz(16), raiz(27, 3)]
+escreva [min(3, 2), menor(3, 2), max(3, 2), maior(3, 2)]
+escreva Lista(2, 7)
+escreva lista(2, 9)
+escreva BigInt("12345678901234567890")
+escreva bigint("12345678901234567891")
+escreva aleatório() >= 0.0 e aleatório() < 1.0
+escreva aleatorio() >= 0.0 e aleatorio() < 1.0
+escreva aleatório(10) >= 1 e aleatório(10) <= 10
+escreva aleatorio(10) >= 1 e aleatorio(10) <= 10
+escreva aleatório([2, 4, 6])
+escreva aleatorio([2, 4, 6])
+inteiros = leia_inteiros(2)
+reais = leia_reais(2)
+numeros = leia_numeros(2)
+números = leia_números(2)
+textos = leia_textos(",")
+escreva inteiros
+escreva reais
+escreva numeros
+escreva números
+escreva textos
+espera(0)
+escreva "fim"
+"#;
+    let inputs = ["1 2", "1.5 2.5", "3.5 4.5", "5.5 6.5", "um,dois"];
+
+    let output = run_through_ide(source, Language::Potigol, &inputs);
+    let lines = output.lines().collect::<Vec<_>>();
+
+    assert_eq!(
+        lines[0],
+        "[2.0, 3.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 2.0, 4.0, 3.0]"
+    );
+    assert_eq!(lines[1], "[2, 2, 3, 3]");
+    assert_eq!(lines[2], "[7, 7]");
+    assert_eq!(lines[3], "[9, 9]");
+    assert_eq!(lines[4], "12345678901234567890");
+    assert_eq!(lines[5], "12345678901234567891");
+    assert_eq!(&lines[6..10], &["verdadeiro"; 4]);
+    for value in &lines[10..12] {
+        assert!(
+            value
+                .parse::<i64>()
+                .is_ok_and(|number| [2, 4, 6].contains(&number)),
+            "random list value should be an element of the source list, got {value:?}"
+        );
+    }
+    assert_eq!(
+        &lines[12..],
+        &[
+            "[1, 2]",
+            "[1.5, 2.5]",
+            "[3.5, 4.5]",
+            "[5.5, 6.5]",
+            "[um, dois]",
+            "fim"
+        ]
+    );
+}
+
+#[test]
+fn mapler_statement_expression_and_primitive_type_productions_run_through_the_ide_adapter() {
+    let source = r#"variaveis
+    inteiro: inteiro;
+    decimal: real;
+    ativo: logico;
+    texto: cadeia;
+    letra: caractere;
+    valores: vetor [1..2] de inteiro;
+    i: inteiro;
+    verificar: modulo;
+inicio
+    inteiro <- -2;
+    decimal <- 2.5 + 0.5;
+    ativo <- verdadeiro e nao falso ou falso;
+    texto <- "mapler";
+    ler letra;
+    valores[1] <- 3;
+    valores[2] <- 4;
+    escrever inteiro;
+    escrever decimal;
+    escrever ativo;
+    escrever texto;
+    escrever letra;
+    escrever valores[1] + valores[2];
+    escrever 9 - 4;
+    escrever 2 * 3;
+    escrever 8 / 2;
+    escrever 1 = 1;
+    escrever 1 < 2;
+    escrever 1 <= 1;
+    escrever 2 > 1;
+    escrever 2 >= 2;
+    se ativo entao
+        escrever "if";
+    senao
+        escrever "else";
+    fim se;
+    i <- 0;
+    enquanto i < 1 faca
+        i <- i + 1;
+    fim enquanto;
+    repita
+        i <- i + 1;
+    ate (i < 2);
+    para i de 1 ate 2 passo 1 faca
+        escrever i;
+    fim para;
+    verificar;
+fim.
+
+modulo verificar;
+    se inteiro = -2 entao
+        escrever "module";
+    senao
+        escrever "module error";
+    fim se;
+fim modulo;
+"#;
+
+    let output = run_through_ide(source, Language::Mapler, &["M"]);
+
+    assert_eq!(
+        output.lines().collect::<Vec<_>>(),
+        [
+            "-2",
+            "3",
+            "verdadeiro",
+            "mapler",
+            "M",
+            "7",
+            "5",
+            "6",
+            "4",
+            "verdadeiro",
+            "verdadeiro",
+            "verdadeiro",
+            "verdadeiro",
+            "verdadeiro",
+            "if",
+            "1",
+            "2",
+            "module"
+        ]
+    );
+}
+
+#[test]
+fn pseint_builtin_names_and_accented_aliases_run_through_the_ide_adapter() {
+    let source = r#"Algoritmo FuncionesPseInt
+    Escribir PI, ":", EULER, ":", RC(9), ":", RAIZ(9), ":", ABS(-2)
+    Escribir LN(1), ":", EXP(0), ":", SEN(0), ":", ASEN(0), ":", COS(0), ":", ACOS(1), ":", TAN(0), ":", ATAN(0)
+    Escribir TRUNC(-1.8), ":", REDON(2.5), ":", LONGITUD("niño"), ":", CONVERTIRANUMERO("12.5"), ":", CONVERTIRANÚMERO("13.5")
+    Escribir CONVERTIRATEXTO(1.25), ":", SUBCADENA("abcdef", 2, 4)
+    Escribir MAYUSCULAS("ábc"), ":", MAYÚSCULAS("niño"), ":", MINUSCULAS("ÁBC"), ":", MINÚSCULAS("NIÑO")
+    Escribir CONCATENAR("ola", "mundo")
+    Escribir AZAR(10), ":", ALEATORIO(2, 4)
+FinAlgoritmo
+"#;
+
+    let output = run_through_ide(source, Language::PseInt, &[]);
+    let lines = output.lines().collect::<Vec<_>>();
+
+    assert!(lines[0].starts_with("3.1415926536:2.7182818285:3:3:2"));
+    assert_eq!(lines[1], "0:1:0:0:1:0:0:0");
+    assert_eq!(lines[2], "-1:3:4:12.5:13.5");
+    assert_eq!(lines[3], "1.25:bcd");
+    assert_eq!(lines[4], "ÁBC:NIÑO:ábc:niño");
+    assert_eq!(lines[5], "olamundo");
+    let (random, inclusive) = lines[6]
+        .split_once(':')
+        .expect("random built-ins should produce two values");
+    assert!(
+        random
+            .parse::<i64>()
+            .is_ok_and(|value| (0..10).contains(&value))
+    );
+    assert!(
+        inclusive
+            .parse::<i64>()
+            .is_ok_and(|value| (2..=4).contains(&value))
+    );
+}
+
+#[derive(Default)]
+struct ConformanceRobot {
+    can_move_calls: Cell<usize>,
+    can_move_directions: RefCell<Vec<ap_csp::Direction>>,
+    forward_calls: usize,
+    left_calls: usize,
+    right_calls: usize,
+    move_blocked: bool,
+}
+
+impl ap_csp::RobotGrid for ConformanceRobot {
+    fn can_move(&self, direction: ap_csp::Direction) -> bool {
+        self.can_move_calls.set(self.can_move_calls.get() + 1);
+        self.can_move_directions.borrow_mut().push(direction);
+        true
+    }
+
+    fn move_forward(&mut self) -> bool {
+        self.forward_calls += 1;
+        !self.move_blocked
+    }
+
+    fn rotate_left(&mut self) {
+        self.left_calls += 1;
+    }
+
+    fn rotate_right(&mut self) {
+        self.right_calls += 1;
+    }
+}
+
+#[test]
+fn ap_csp_blocked_robot_move_terminates_the_remaining_program() {
+    let source = "DISPLAY(1)\nMOVE_FORWARD()\nDISPLAY(2)";
+    let program = ap_csp::parse(source).expect("blocked-move source should parse");
+    let checked = ap_csp::check(program).expect("blocked-move source should typecheck");
+    let host = ApCspConformanceHost {
+        robot: ConformanceRobot {
+            move_blocked: true,
+            ..ConformanceRobot::default()
+        },
+        ..ApCspConformanceHost::default()
+    };
+    let mut interpreter = ap_csp::Interpreter::new(host);
+
+    let execution = interpreter
+        .run(&checked)
+        .expect("a blocked robot move should terminate normally");
+
+    assert!(execution.terminated_by_robot);
+    assert_eq!(interpreter.host().output, [ap_csp::Value::Number(1.0)]);
+    assert_eq!(interpreter.host().robot.forward_calls, 1);
+}
+#[test]
+fn ap_csp_list_input_and_random_builtins_run_through_the_ide_adapter() {
+    let source = r#"PROCEDURE twice(value) {
+  RETURN(value * 2)
+}
+numbers ← [1, 3]
+APPEND(numbers, 5)
+INSERT(numbers, 2, 2)
+REMOVE(numbers, 1)
+numbers[1] ← 7
+DISPLAY(LENGTH(numbers))
+DISPLAY(numbers[1])
+DISPLAY(twice(INPUT()))
+DISPLAY(RANDOM(3, 7))
+"#;
+
+    let output = run_through_ide(source, Language::ApCsp, &["6"]);
+    let values = output.split_whitespace().collect::<Vec<_>>();
+
+    assert_eq!(&values[..3], &["3", "7", "12"]);
+    assert!(
+        values[3]
+            .parse::<i64>()
+            .is_ok_and(|value| (3..=7).contains(&value)),
+        "AP CSP random value should be in the inclusive requested range, got {:?}",
+        values[3]
+    );
+}
+
+#[test]
+fn sl_statement_expression_target_and_type_productions_execute_through_the_interpreter() {
+    let source = r#"programa grammar
+tipos
+Ponto: registro
+{
+x: numerico
+z: numerico
+}
+var
+p: Ponto
+matrix: matriz [2,2] numerico
+opened: vector [*] numerico
+fixed: vector [3] numerico
+i: numerico
+total: numerico
+inputValue: numerico
+flag: logico
+name: cadena
+const
+limit = 2
+inicio
+p = {3, 4}
+p.x = p.x + 1
+matrix[1,1] = 2
+matrix[1][2] = 3
+dim(opened, 2)
+opened[1] = 1
+opened[2] = 2
+fixed = {1, 2, 3}
+name = "grammar"
+flag = (not false) and ((-1 < +2) and (2 <= 2) and (3 > 2) and (3 >= 3) and (1 != 2)) or false
+si flag {
+total = matrix[1][2] + p.x
+}
+sino {
+total = 99
+}
+eval {
+caso total = 7
+total = total + 1
+caso false
+total = 99
+sino
+total = 99
+}
+i = 0
+mientras i < 1 {
+i = i + 1
+}
+repetir
+i = i + 1
+hasta (i >= 2)
+desde i = 1 hasta limit paso 1 {
+total = total + i
+}
+leer(inputValue)
+total = total + inputValue
+imprimir(name, p.x, matrix[1][2], opened[2], fixed[3], -inputValue, +inputValue, 2 ^ 3, 8 % 3, total)
+imprimir(dobro(total))
+incrementar(total)
+imprimir(total)
+imprimir(ifval(false, "no", "yes"), ifval(true, "yes", "no"))
+fin
+subrutina dobro(value: numerico) retorna numerico
+inicio
+retorna value * 2
+fin
+subrutina incrementar(ref value: numerico)
+inicio
+value = value + 1
+retorna
+fin
+"#;
+    let program = sl::parse(source).expect("all SL grammar productions should parse");
+    let host = SlConformanceHost {
+        input: ["3".to_owned()].into(),
+        ..SlConformanceHost::default()
+    };
+    let mut interpreter = sl::Interpreter::new(host);
+
+    interpreter
+        .run(&program)
+        .expect("all SL statement and expression productions should run");
+
+    assert_eq!(
+        interpreter.host().output,
+        "grammar§4§3§2§3§-3§3§8§2§14§28§15§yes§yes§"
+    );
+}
+
+#[derive(Default)]
+struct ApCspConformanceHost {
+    input: VecDeque<ap_csp::Value>,
+    output: Vec<ap_csp::Value>,
+    random_calls: usize,
+    robot: ConformanceRobot,
+}
+
+impl ap_csp::Host for ApCspConformanceHost {
+    fn input(&mut self) -> Result<ap_csp::Value, String> {
+        self.input
+            .pop_front()
+            .ok_or_else(|| "unexpected conformance input".to_owned())
+    }
+
+    fn display(&mut self, value: &ap_csp::Value) -> Result<(), String> {
+        self.output.push(value.clone());
+        Ok(())
+    }
+
+    fn random_integer(&mut self, _lower: i64, upper: i64) -> Result<i64, String> {
+        self.random_calls += 1;
+        Ok(upper)
+    }
+
+    fn robot(&mut self) -> Option<&mut dyn ap_csp::RobotGrid> {
+        Some(&mut self.robot)
+    }
+}
+
+#[test]
+fn ap_csp_statements_expressions_lists_and_procedures_run_with_all_builtin_calls() {
+    let source = r#"PROCEDURE twice(value) {
+  RETURN(value * 2)
+}
+numbers ← [1, 3]
+APPEND(numbers, 5)
+INSERT(numbers, 2, 2)
+REMOVE(numbers, 1)
+numbers[1] ← 7
+result ← twice(21)
+DISPLAY(LENGTH(numbers))
+DISPLAY(numbers[1])
+DISPLAY(result)
+DISPLAY(INPUT())
+DISPLAY(RANDOM(3, 7))
+negative ← -1
+DISPLAY(negative)
+counter ← 0
+REPEAT 2 TIMES {
+  counter ← counter + 1
+}
+REPEAT UNTIL (counter = 4) {
+  counter ← counter + 1
+}
+FOR EACH item IN numbers {
+  counter ← counter + item
+}
+IF (NOT FALSE AND counter >= 14) {
+  DISPLAY(TRUE)
+} ELSE {
+  DISPLAY(FALSE)
+}
+DISPLAY(9 - 4 = 5 AND 2 * 3 = 6 AND 8 / 2 = 4 AND 7 MOD 4 = 3)
+DISPLAY(1 != 2 AND 1 < 2 AND 2 <= 2 AND 3 > 2 AND 3 >= 3)
+DISPLAY(CAN_MOVE("forward"))
+DISPLAY(CAN_MOVE("backward"))
+DISPLAY(CAN_MOVE("left"))
+DISPLAY(CAN_MOVE("right"))
+MOVE_FORWARD()
+ROTATE_LEFT()
+ROTATE_RIGHT()
+"#;
+    let program = ap_csp::parse(source).expect("every AP CSP grammar construct should parse");
+    let checked = ap_csp::check(program).expect("the AP CSP conformance program should typecheck");
+    let host = ApCspConformanceHost {
+        input: [ap_csp::Value::Number(6.0)].into(),
+        ..ApCspConformanceHost::default()
+    };
+    let mut interpreter = ap_csp::Interpreter::new(host);
+
+    interpreter
+        .run(&checked)
+        .expect("all AP CSP library operations should execute");
+
+    let host = interpreter.host();
+    assert_eq!(
+        host.output,
+        [
+            ap_csp::Value::Number(3.0),
+            ap_csp::Value::Number(7.0),
+            ap_csp::Value::Number(42.0),
+            ap_csp::Value::Number(6.0),
+            ap_csp::Value::Number(7.0),
+            ap_csp::Value::Number(-1.0),
+            ap_csp::Value::Boolean(true),
+            ap_csp::Value::Boolean(true),
+            ap_csp::Value::Boolean(true),
+            ap_csp::Value::Boolean(true),
+            ap_csp::Value::Boolean(true),
+            ap_csp::Value::Boolean(true),
+            ap_csp::Value::Boolean(true),
+        ]
+    );
+    assert_eq!(host.random_calls, 1);
+    assert_eq!(host.robot.can_move_calls.get(), 4);
+    assert_eq!(
+        host.robot.can_move_directions.borrow().as_slice(),
+        [
+            ap_csp::Direction::Forward,
+            ap_csp::Direction::Backward,
+            ap_csp::Direction::Left,
+            ap_csp::Direction::Right,
+        ]
+    );
+    assert_eq!(host.robot.forward_calls, 1);
+    assert_eq!(host.robot.left_calls, 1);
+    assert_eq!(host.robot.right_calls, 1);
+}
+
+#[test]
+fn ap_csp_robot_calls_report_the_missing_grid_in_the_ide() {
+    let program = start(
+        "DISPLAY(CAN_MOVE(\"forward\"))".to_owned(),
+        Language::ApCsp,
+        None,
+        None,
+        false,
+    );
+
+    loop {
+        match program
+            .events
+            .recv_timeout(Duration::from_secs(2))
+            .expect("AP CSP execution should finish")
+        {
+            ExecutionEvent::Finished { result, .. } => {
+                let diagnostics = result.expect_err("the IDE does not supply a robot grid");
+                assert!(
+                    diagnostics[0].message.contains("grade para executá-los"),
+                    "{}",
+                    diagnostics[0].message
+                );
+                break;
+            }
+            ExecutionEvent::InputRequested(_) => program.input.send(String::new()).unwrap(),
+            ExecutionEvent::FileSelectionRequested { .. }
+            | ExecutionEvent::HostRequest { .. }
+            | ExecutionEvent::AudioRequest { .. }
+            | ExecutionEvent::Debugger(_)
+            | ExecutionEvent::LineChanged(_)
+            | ExecutionEvent::Output(_)
+            | ExecutionEvent::ClearOutput => {
+                panic!("unexpected event in the AP CSP robot limitation check")
+            }
+        }
+    }
+}
+
+#[derive(Default)]
+struct SlConformanceHost {
+    input: VecDeque<String>,
+    output: String,
+    parameters: Vec<String>,
+    environment_calls: Vec<(String, Vec<sl::Value>)>,
+}
+
+impl sl::Host for SlConformanceHost {
+    fn input(&mut self) -> Result<String, String> {
+        self.input
+            .pop_front()
+            .ok_or_else(|| "unexpected SL conformance input".to_owned())
+    }
+
+    fn output(&mut self, text: &str) -> Result<(), String> {
+        self.output.push_str(text);
+        self.output.push('§');
+        Ok(())
+    }
+
+    fn parameters(&self) -> Vec<String> {
+        self.parameters.clone()
+    }
+
+    fn environment(
+        &mut self,
+        operation: &str,
+        arguments: &[sl::Value],
+    ) -> Result<sl::HostResponse, String> {
+        self.environment_calls
+            .push((operation.to_owned(), arguments.to_vec()));
+        let response = match operation {
+            "eof" => Some(sl::Value::Boolean(false)),
+            "get_color" => {
+                return Ok(sl::HostResponse {
+                    value: None,
+                    out_parameters: vec![(0, sl::Value::Number(7.0)), (1, sl::Value::Number(0.0))],
+                });
+            }
+            "get_curpos" => {
+                return Ok(sl::HostResponse {
+                    value: None,
+                    out_parameters: vec![(0, sl::Value::Number(4.0)), (1, sl::Value::Number(9.0))],
+                });
+            }
+            "get_scrsize" => {
+                return Ok(sl::HostResponse {
+                    value: None,
+                    out_parameters: vec![
+                        (0, sl::Value::Number(24.0)),
+                        (1, sl::Value::Number(80.0)),
+                    ],
+                });
+            }
+            "readkey" | "runcmd" => Some(sl::Value::Number(65.0)),
+            "set_stdin" | "set_stdout" => Some(sl::Value::Boolean(true)),
+            "beep" | "cls" | "set_color" | "set_curpos" | "terminar" => None,
+            other => return Err(format!("unexpected SL host operation `{other}`")),
+        };
+        Ok(sl::HostResponse {
+            value: response,
+            out_parameters: Vec::new(),
+        })
+    }
+}
+
+#[test]
+fn sl_standard_functions_and_environment_calls_run_with_a_complete_host() {
+    let source = r#"programa conformance
+var
+value: numerico
+other: numerico
+first: numerico
+second: numerico
+row: numerico
+column: numerico
+height: numerico
+width: numerico
+values: vector [2] numerico
+inicio
+imprimir(abs(-2))
+imprimir(arctan(1))
+imprimir(cos(0))
+imprimir(exp(1))
+imprimir(int(-1.8))
+imprimir(log(100))
+imprimir(sin(0))
+imprimir(sqrt(9))
+imprimir(tan(0))
+imprimir(ascii(65))
+imprimir(lower("ABC"))
+imprimir(ord("A"))
+imprimir(pos("café", "é"))
+imprimir(strdup("ha", 3))
+imprimir(strlen("açã"))
+imprimir(substr("açã🙂", 2, 2))
+imprimir(upper("ábc"))
+imprimir(str(12.5))
+imprimir(str(12.5, 6))
+imprimir(str(12.5, 6, 1))
+imprimir(str(12.5, 6, 1, "0"))
+imprimir(val("23.5"))
+values[1] = 2
+values[2] = 5
+imprimir(alen(values))
+imprimir(ifval(true, "yes", "no"))
+value = 3
+first = 5
+second = 9
+imprimir(inc(value))
+imprimir(dec(value, 2))
+swap(first, second)
+imprimir(first)
+intercambiar(first, second)
+imprimir(first)
+imprimir(second)
+imprimir(max(4, 7))
+imprimir(min(4, 7))
+imprimir(random(10, 7))
+imprimir(pcount())
+imprimir(paramval(1))
+imprimir(sec() > 0)
+imprimir(get_ifs())
+set_ifs("|")
+imprimir(get_ifs())
+leer(value, other)
+imprimir(value)
+imprimir(other)
+imprimir(get_ofs())
+set_ofs("|!")
+imprimir(get_ofs())
+imprimir(eof())
+beep(440, 20)
+cls()
+get_color(first, second)
+get_curpos(row, column)
+get_scrsize(height, width)
+imprimir(first)
+imprimir(second)
+imprimir(row)
+imprimir(column)
+imprimir(height)
+imprimir(width)
+imprimir(readkey())
+set_color(7, 0)
+set_curpos(1, 1)
+imprimir(set_stdin("keyboard"))
+leer(value, other)
+imprimir(value)
+imprimir(other)
+imprimir(set_stdout("output.txt", "wt"))
+imprimir(runcmd("true"))
+leer(value)
+imprimir(value)
+terminar("done")
+fin
+"#;
+    let program = sl::parse(source).expect("SL conformance program should parse");
+    let host = SlConformanceHost {
+        input: ["17|18".to_owned(), "19,20".to_owned(), "21".to_owned()].into(),
+        parameters: vec!["argument-1".to_owned(), "argument-2".to_owned()],
+        ..SlConformanceHost::default()
+    };
+    let mut interpreter = sl::Interpreter::new(host);
+
+    interpreter
+        .run(&program)
+        .expect("each SL standard function should execute with its required host");
+
+    let host = interpreter.host();
+    let expected_host_operations = [
+        "eof",
+        "beep",
+        "cls",
+        "get_color",
+        "get_curpos",
+        "get_scrsize",
+        "readkey",
+        "set_color",
+        "set_curpos",
+        "set_stdin",
+        "set_stdout",
+        "runcmd",
+        "terminar",
+    ];
+    assert_eq!(
+        host.environment_calls
+            .iter()
+            .map(|(operation, _)| operation.as_str())
+            .collect::<Vec<_>>(),
+        expected_host_operations
+    );
+    let values = host.output.split_terminator('§').collect::<Vec<_>>();
+    assert_eq!(values.len(), 55, "SL built-in outputs: {:?}", values);
+    assert_eq!(
+        &values[..31],
+        &[
+            "2",
+            "0.7853981633974483",
+            "1",
+            "2.718281828459045",
+            "-1",
+            "2",
+            "0",
+            "3",
+            "0",
+            "A",
+            "abc",
+            "65",
+            "4",
+            "hahaha",
+            "3",
+            "çã",
+            "ÁBC",
+            "12.50",
+            " 12.50",
+            "  12.5",
+            "0012.5",
+            "23.5",
+            "2",
+            "yes",
+            "4",
+            "2",
+            "9",
+            "5",
+            "9",
+            "7",
+            "4",
+        ]
+    );
+    assert!(
+        values[31]
+            .parse::<i64>()
+            .is_ok_and(|value| (0..10).contains(&value)),
+        "SL random result should be bounded, got {:?}",
+        values[31]
+    );
+    assert_eq!(
+        &values[32..],
+        &[
+            "2",
+            "argument-1",
+            "TRUE",
+            ",",
+            "|",
+            "17",
+            "18",
+            ",<nodim>",
+            "|!",
+            "FALSE",
+            "7",
+            "0",
+            "4",
+            "9",
+            "24",
+            "80",
+            "65",
+            "TRUE",
+            "19",
+            "20",
+            "TRUE",
+            "65",
+            "21",
+        ]
+    );
+}
+
+#[test]
+fn sl_terminal_environment_calls_report_the_missing_ide_host_service() {
+    let program = start(
+        "programa terminal\ninicio\nbeep()\nfin\n".to_owned(),
+        Language::Sl,
+        None,
+        None,
+        false,
+    );
+    loop {
+        match program
+            .events
+            .recv_timeout(Duration::from_secs(2))
+            .expect("SL terminal operation should finish")
+        {
+            ExecutionEvent::Finished { result, .. } => {
+                let diagnostics = result.expect_err("the IDE has no SL terminal host");
+                assert!(
+                    diagnostics[0].message.contains("beep")
+                        && diagnostics[0].message.contains("unavailable"),
+                    "{}",
+                    diagnostics[0].message
+                );
+                break;
+            }
+            ExecutionEvent::InputRequested(_) => program.input.send(String::new()).unwrap(),
+            ExecutionEvent::Debugger(_) => program.control.send(ControlAction::Continue).unwrap(),
+            ExecutionEvent::FileSelectionRequested { .. }
+            | ExecutionEvent::HostRequest { .. }
+            | ExecutionEvent::AudioRequest { .. }
+            | ExecutionEvent::LineChanged(_)
+            | ExecutionEvent::Output(_)
+            | ExecutionEvent::ClearOutput => {
+                panic!("unexpected event in the SL host limitation check")
+            }
+        }
+    }
+}
