@@ -59,6 +59,23 @@ fn initial_editor_source(contents: Option<&str>) -> &str {
     contents.unwrap_or_else(|| Language::Portugol.sample())
 }
 
+fn build_program_input(ui_language: UiLanguage) -> gtk::Entry {
+    let input_entry = gtk::Entry::new();
+    input_entry.set_hexpand(true);
+    input_entry.add_css_class("potoo-program-input");
+    input_entry.set_placeholder_text(Some(tr(ui_language, "Digite um valor e pressione Enter")));
+    input_entry.set_tooltip_text(Some(tr(
+        ui_language,
+        "Pressione Esc para cancelar a execução.",
+    )));
+    input_entry.set_margin_start(12);
+    input_entry.set_margin_end(12);
+    input_entry.set_margin_top(6);
+    input_entry.set_margin_bottom(6);
+    input_entry.set_visible(false);
+    input_entry
+}
+
 fn apply_editor_preferences(
     code_view: &sourceview5::View,
     font_size: u32,
@@ -200,18 +217,7 @@ pub(super) fn build_workspace_ui(
     let debugger_position = output_ui.debugger_position;
     let debugger_variables = output_ui.debugger_variables;
     let debugger_learning = output_ui.debugger_learning;
-    let input_entry = gtk::Entry::new();
-    input_entry.add_css_class("potoo-program-input");
-    input_entry.set_placeholder_text(Some(tr(ui_language, "Digite um valor e pressione Enter")));
-    input_entry.set_tooltip_text(Some(tr(
-        ui_language,
-        "Pressione Esc para cancelar a execução.",
-    )));
-    input_entry.set_margin_start(12);
-    input_entry.set_margin_end(12);
-    input_entry.set_margin_top(6);
-    input_entry.set_margin_bottom(6);
-    input_entry.set_visible(false);
+    let input_entry = build_program_input(ui_language);
     let output_status = gtk::Label::new(Some(tr(ui_language, "Pronto para executar")));
     output_status.set_xalign(0.0);
     output_status.add_css_class("potoo-muted");
@@ -449,8 +455,13 @@ pub(super) fn initialize_workspace_if_needed(
 
 #[cfg(test)]
 mod tests {
-    use super::{apply_editor_preferences, initial_editor_source, should_initialize_workspace};
+    use super::{
+        apply_editor_preferences, build_program_input, initial_editor_source,
+        should_initialize_workspace,
+    };
+    use crate::app::window::localization::UiLanguage;
     use crate::languages::model::Language;
+    use gtk::prelude::*;
 
     #[test]
     fn workspace_creation_policy_defers_fresh_start() {
@@ -474,6 +485,35 @@ mod tests {
         let source = "algoritmo\n  escreva(\"Olá\")\nfimalgoritmo";
 
         assert_eq!(initial_editor_source(Some(source)), source);
+    }
+
+    #[test]
+    #[ignore = "requires a GTK display; run with xvfb-run"]
+    fn program_input_expands_to_the_output_panel_width() {
+        gtk::init().expect("GTK should initialize under a display");
+        let window = gtk::Window::new();
+        window.set_default_size(640, 320);
+
+        let container = gtk::Box::new(gtk::Orientation::Vertical, 0);
+        let input = build_program_input(UiLanguage::Portuguese);
+        input.set_visible(true);
+        container.append(&input);
+        window.set_child(Some(&container));
+        window.present();
+
+        let main_context = gtk::glib::MainContext::default();
+        for _ in 0..20 {
+            while main_context.pending() {
+                main_context.iteration(false);
+            }
+        }
+
+        assert!(
+            input.width() >= 500,
+            "the program input should expand across a 640px output panel; got {}px",
+            input.width()
+        );
+        window.close();
     }
 
     #[test]
