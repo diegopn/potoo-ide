@@ -18,15 +18,15 @@ path = "src/main.rs"
 gtk = { package = "gtk4", version = "=0.11.3", features = ["v4_20"] }
 sourceview5 = "=0.11.2"
 relm4 = { version = "=0.11.0", default-features = false }
-potoo-portugol-interpreter = { git = "https://github.com/diegopn/potoo-portugol-studio-2-interpreter.git", rev = "590f5368c7b446e071fcad5e47b88bb63c969c31" }
-potoo-gportugol-interpreter = { git = "https://github.com/diegopn/potoo-gportugol-interpreter.git", rev = "bd9c514a5cb779ad0d6aa3805f817971ba9a549d" }
-potoo-visualg-interpreter = { git = "https://github.com/diegopn/potoo-portugol-visualg-interpreter.git", rev = "38a72d595862b794dece6d425fc6d090138febd0" }
-potoo-potigol-interpreter = { git = "https://github.com/diegopn/potoo-potigol-interpreter.git", rev = "520b77ad133bb1472b7f325afd5035dae0e1601a" }
-potoo-calango-interpreter = { git = "https://github.com/diegopn/potoo-calango-interpreter.git", rev = "a0144339532b08a15613ef8d4dc50a80d1f8a965" }
-potoo-mapler-interpreter = { git = "https://github.com/diegopn/potoo-portugol-mapler-interpreter.git", rev = "9f2c70de7cb5b1324b54bc3eeaaf6f7d308e98f9" }
-potoo-pseint-interpreter = { git = "https://github.com/diegopn/potoo-pseint-interpreter.git", rev = "00ddcf937e8122e5cc59b858e830f56c363b8ee5" }
-potoo-sl-interpreter = { git = "https://github.com/diegopn/potoo-sl-interpreter.git", rev = "764445fbfe9c8b78ce25520e1ebd36a4af8addae" }
-potoo-ap-csp-pseudocode-interpreter = { git = "https://github.com/diegopn/potoo-ap-csp-pseudocode-interpreter.git", rev = "19344d2a507dc763ceebbfe25c29951445d848a6" }
+potoo-portugol-interpreter = { git = "https://github.com/diegopn/potoo-portugol-studio-2-interpreter.git", branch = "main" }
+potoo-gportugol-interpreter = { git = "https://github.com/diegopn/potoo-gportugol-interpreter.git", branch = "main" }
+potoo-visualg-interpreter = { git = "https://github.com/diegopn/potoo-portugol-visualg-interpreter.git", branch = "main" }
+potoo-potigol-interpreter = { git = "https://github.com/diegopn/potoo-potigol-interpreter.git", branch = "main" }
+potoo-calango-interpreter = { git = "https://github.com/diegopn/potoo-calango-interpreter.git", branch = "main" }
+potoo-mapler-interpreter = { git = "https://github.com/diegopn/potoo-portugol-mapler-interpreter.git", branch = "main" }
+potoo-pseint-interpreter = { git = "https://github.com/diegopn/potoo-pseint-interpreter.git", branch = "main" }
+potoo-sl-interpreter = { git = "https://github.com/diegopn/potoo-sl-interpreter.git", branch = "main" }
+potoo-ap-csp-pseudocode-interpreter = { git = "https://github.com/diegopn/potoo-ap-csp-pseudocode-interpreter.git", branch = "main" }
 
 [profile.release]
 lto = "thin"
