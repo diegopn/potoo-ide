@@ -10,6 +10,7 @@ use std::{
     collections::{HashMap, HashSet},
     path::{Path, PathBuf},
     rc::Rc,
+    sync::Arc,
 };
 
 pub(crate) type ExpandedFolders = Rc<RefCell<HashSet<PathBuf>>>;
@@ -19,6 +20,38 @@ pub(crate) struct ProjectFile {
     pub(crate) path: PathBuf,
     pub(crate) relative_path: String,
     pub(crate) is_directory: bool,
+}
+
+struct ProjectFileTree {
+    files: Arc<[ProjectFile]>,
+    child_indices: HashMap<PathBuf, Vec<usize>>,
+}
+
+impl ProjectFileTree {
+    fn new(files: Arc<[ProjectFile]>) -> Self {
+        let mut child_indices = HashMap::<PathBuf, Vec<usize>>::new();
+        for (index, file) in files.iter().enumerate() {
+            if let Some(parent) = file.path.parent() {
+                child_indices
+                    .entry(parent.to_path_buf())
+                    .or_default()
+                    .push(index);
+            }
+        }
+
+        Self {
+            files,
+            child_indices,
+        }
+    }
+
+    fn children_of(&self, directory: &Path) -> impl Iterator<Item = &ProjectFile> {
+        self.child_indices
+            .get(directory)
+            .into_iter()
+            .flatten()
+            .map(|index| &self.files[*index])
+    }
 }
 
 pub(crate) struct SidebarUi {
@@ -171,7 +204,7 @@ pub(crate) fn build_file_sidebar(language: UiLanguage) -> SidebarUi {
 
 pub(crate) fn rebuild_file_list(
     file_list: &gtk::Box,
-    files: &[ProjectFile],
+    files: Arc<[ProjectFile]>,
     active_path: Option<&PathBuf>,
     project_open: bool,
     project_root: Option<&std::path::Path>,
@@ -200,11 +233,6 @@ pub(crate) fn rebuild_file_list(
         return;
     }
 
-    let mut folder_contents = HashMap::new();
-    if let Some(project_root) = project_root {
-        folder_contents.insert(project_root.to_path_buf(), file_list.clone());
-    }
-    let expanded_paths = expanded_folders.borrow().clone();
     if project_open
         && !files
             .iter()
@@ -224,14 +252,31 @@ pub(crate) fn rebuild_file_list(
         file_list.append(&empty_label);
     }
 
-    for file in files {
+    let tree = Arc::new(ProjectFileTree::new(files));
+    if let Some(project_root) = project_root {
+        append_directory_contents(
+            file_list,
+            project_root,
+            Arc::clone(&tree),
+            active_path.cloned(),
+            language,
+            Rc::clone(expanded_folders),
+            sender,
+        );
+    }
+}
+
+fn append_directory_contents(
+    parent: &gtk::Box,
+    directory: &Path,
+    tree: Arc<ProjectFileTree>,
+    active_path: Option<PathBuf>,
+    language: UiLanguage,
+    expanded_folders: ExpandedFolders,
+    sender: ComponentSender<MainWindow>,
+) {
+    for file in tree.children_of(directory) {
         if file.is_directory {
-            let parent = file
-                .path
-                .parent()
-                .and_then(|path| folder_contents.get(path))
-                .cloned()
-                .unwrap_or_else(|| file_list.clone());
             let expander = gtk::Expander::new(None);
             expander.add_css_class("potoo-folder-expander");
             expander.set_hexpand(true);
@@ -241,11 +286,7 @@ pub(crate) fn rebuild_file_list(
             title.set_margin_top(4);
             title.set_margin_bottom(4);
             title.add_css_class("potoo-folder-title");
-            let disclosure = icon(if expanded_paths.contains(&file.path) {
-                "chevron-down"
-            } else {
-                "chevron-right"
-            });
+            let disclosure = icon("chevron-right");
             disclosure.add_css_class("potoo-folder-disclosure");
             title.append(&disclosure);
             title.append(&icon("folder"));
@@ -265,34 +306,63 @@ pub(crate) fn rebuild_file_list(
             let children = gtk::Box::new(gtk::Orientation::Vertical, 1);
             children.set_margin_start(14);
             expander.set_child(Some(&children));
-            expander.set_expanded(expanded_paths.contains(&file.path));
             let expanded_path = file.path.clone();
-            let expanded_state = Rc::clone(expanded_folders);
+            let is_expanded = expanded_folders.borrow().contains(&expanded_path);
+            if is_expanded {
+                append_directory_contents(
+                    &children,
+                    &expanded_path,
+                    Arc::clone(&tree),
+                    active_path.clone(),
+                    language,
+                    Rc::clone(&expanded_folders),
+                    sender.clone(),
+                );
+                disclosure.set_icon_name(Some("potoo-chevron-down-symbolic"));
+            }
+            expander.set_expanded(is_expanded);
+
+            let expanded_state = Rc::clone(&expanded_folders);
             let disclosure_for_expander = disclosure.clone();
+            let children_for_expander = children.clone();
+            let tree_for_expander = Arc::clone(&tree);
+            let active_path_for_expander = active_path.clone();
+            let sender_for_expander = sender.clone();
             expander.connect_expanded_notify(move |expander| {
+                let is_expanded = expander.is_expanded();
                 let mut paths = expanded_state.borrow_mut();
-                if expander.is_expanded() {
+                if is_expanded {
                     paths.insert(expanded_path.clone());
-                    disclosure_for_expander.set_icon_name(Some("potoo-chevron-down-symbolic"));
                 } else {
                     paths.remove(&expanded_path);
+                }
+                drop(paths);
+
+                if is_expanded {
+                    disclosure_for_expander.set_icon_name(Some("potoo-chevron-down-symbolic"));
+                    if children_for_expander.first_child().is_none() {
+                        append_directory_contents(
+                            &children_for_expander,
+                            &expanded_path,
+                            Arc::clone(&tree_for_expander),
+                            active_path_for_expander.clone(),
+                            language,
+                            Rc::clone(&expanded_state),
+                            sender_for_expander.clone(),
+                        );
+                    }
+                } else {
                     disclosure_for_expander.set_icon_name(Some("potoo-chevron-right-symbolic"));
+                    clear_box(&children_for_expander);
                 }
             });
             parent.append(&expander);
-            folder_contents.insert(file.path.clone(), children);
             continue;
         }
 
-        let parent = file
-            .path
-            .parent()
-            .and_then(|path| folder_contents.get(path))
-            .cloned()
-            .unwrap_or_else(|| file_list.clone());
         let button = gtk::Button::new();
         button.add_css_class("potoo-file-row");
-        if active_path == Some(&file.path) {
+        if active_path.as_ref() == Some(&file.path) {
             button.add_css_class("potoo-file-row-selected");
         }
         button.set_tooltip_text(Some(&file.relative_path));
@@ -423,4 +493,62 @@ fn empty_project_state(language: UiLanguage) -> (gtk::Widget, gtk::Button, gtk::
     state.append(&open_file_button);
 
     (state.upcast(), open_project_button, open_file_button)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{ProjectFile, ProjectFileTree};
+    use std::path::{Path, PathBuf};
+
+    #[test]
+    fn project_tree_returns_only_direct_children_in_scan_order() {
+        let root = PathBuf::from("/workspace");
+        let source = root.join("src");
+        let nested = source.join("nested");
+        let tree = ProjectFileTree::new(
+            vec![
+                ProjectFile {
+                    path: source.clone(),
+                    relative_path: "src".to_owned(),
+                    is_directory: true,
+                },
+                ProjectFile {
+                    path: root.join("README.md"),
+                    relative_path: "README.md".to_owned(),
+                    is_directory: false,
+                },
+                ProjectFile {
+                    path: nested.clone(),
+                    relative_path: "src/nested".to_owned(),
+                    is_directory: true,
+                },
+                ProjectFile {
+                    path: source.join("principal.por"),
+                    relative_path: "src/principal.por".to_owned(),
+                    is_directory: false,
+                },
+                ProjectFile {
+                    path: nested.join("apoio.por"),
+                    relative_path: "src/nested/apoio.por".to_owned(),
+                    is_directory: false,
+                },
+            ]
+            .into(),
+        );
+
+        let names = |directory: &Path| {
+            tree.children_of(directory)
+                .map(|file| {
+                    file.path
+                        .file_name()
+                        .and_then(|name| name.to_str())
+                        .unwrap()
+                })
+                .collect::<Vec<_>>()
+        };
+
+        assert_eq!(names(&root), ["src", "README.md"]);
+        assert_eq!(names(&source), ["nested", "principal.por"]);
+        assert_eq!(names(&nested), ["apoio.por"]);
+    }
 }

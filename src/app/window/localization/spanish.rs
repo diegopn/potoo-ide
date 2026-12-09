@@ -7,6 +7,13 @@ pub(super) fn translate(portuguese: &'static str) -> &'static str {
             "Continúa donde lo dejaste o empieza a convertir tus ideas en algoritmos."
         }
         "Programas recentes" => "Programas recientes",
+        "Nenhum projeto recente" => "No hay proyectos recientes",
+        "Seus projetos aparecerão aqui quando você criar ou abrir um." => {
+            "Tus proyectos aparecerán aquí cuando crees o abras uno."
+        }
+        "Escolha uma linguagem e configure seu projeto." => {
+            "Elige un lenguaje y configura tu proyecto."
+        }
         "Ver todos os programas recentes" => "Ver todos los programas recientes",
         "Remover dos recentes" => "Quitar de recientes",
         "Comece um novo programa" => "Empieza un programa nuevo",
@@ -22,6 +29,7 @@ pub(super) fn translate(portuguese: &'static str) -> &'static str {
         }
         "4 variantes" => "4 variantes",
         "2 variantes" => "2 variantes",
+        "variantes" => "variantes",
         "Criar programa inicial (.clg)" => "Crear un programa inicial (.clg)",
         "Criar programa inicial (.poti)" => "Crear un programa inicial (.poti)",
         "Selecionar uma pasta" => "Seleccionar una carpeta",
@@ -31,6 +39,7 @@ pub(super) fn translate(portuguese: &'static str) -> &'static str {
         "Abra um arquivo .por, .alg, .poti, .gpt, .clg ou .mapler." => {
             "Abre un archivo .por, .alg, .poti, .gpt, .clg o .mapler."
         }
+        "Abra um arquivo existente." => "Abre un archivo existente.",
         "Projeto" => "Proyecto",
         "Abrir um programa recente" => "Abrir un programa reciente",
         "O arquivo ou a pasta recente não está mais disponível." => {
@@ -79,6 +88,20 @@ pub(super) fn translate(portuguese: &'static str) -> &'static str {
         "Criar item no projeto" => "Crear elemento del proyecto",
         "Novo projeto" => "Nuevo proyecto",
         "Criar projeto" => "Crear proyecto",
+        "Detalhes do projeto" => "Detalles del proyecto",
+        "Escolha uma linguagem para começar" => "Elige un lenguaje para empezar",
+        "Filtre por grupo e selecione a linguagem do projeto." => {
+            "Filtra por grupo y selecciona el lenguaje del proyecto."
+        }
+        "Buscar linguagem" => "Buscar lenguajes",
+        "Todas" => "Todas",
+        "Pseudolinguagens" => "Pseudolenguajes",
+        "Linguagens educacionais" => "Lenguajes educativos",
+        "Nenhuma linguagem encontrada." => "No se encontraron lenguajes.",
+        "Defina o nome e a pasta onde o projeto será criado." => {
+            "Define el nombre y la carpeta donde se creará el proyecto."
+        }
+        "A pasta do projeto será criada em" => "La carpeta del proyecto se creará en",
         "Criar um projeto Calango, G-Portugol, VisuAlg, Portugol Studio 2.0, Mapler ou Potigol" => {
             "Crear un proyecto de Calango, G-Portugol, VisuAlg, Portugol Studio 2.0, Mapler o Potigol"
         }
@@ -88,6 +111,8 @@ pub(super) fn translate(portuguese: &'static str) -> &'static str {
         "Linguagem/pseudolinguagem" => "Lenguaje/pseudolenguaje",
         "Depuração encerrada com erro" => "La depuración terminó con un error",
         "Variante do Portugol" => "Variante de Portugol",
+        "Variante" => "Variante",
+        "Variante do" => "Variante de",
         "Mapler" => "Mapler",
         "Variante do Potigol" => "Variante de Potigol",
         "Uma rotina executa ações sem devolver um resultado; cada linguagem define como seus parâmetros são passados." => {
@@ -108,7 +133,9 @@ pub(super) fn translate(portuguese: &'static str) -> &'static str {
         "Nome do projeto" => "Nombre del proyecto",
         "Por exemplo: Meu primeiro projeto" => "Por ejemplo: Mi primer proyecto",
         "Meu projeto" => "Mi proyecto",
+        "Meu Projeto" => "Mi proyecto",
         "Local do projeto" => "Ubicación del proyecto",
+        "Voltar" => "Volver",
         "Pasta" => "Carpeta",
         "Criar dentro de" => "Crear dentro de",
         "Pasta do projeto" => "Carpeta del proyecto",
@@ -157,6 +184,25 @@ pub(super) fn translate(portuguese: &'static str) -> &'static str {
         "Abrir prévia do jogo" => "Abrir vista previa del juego",
         "Recolher prévia do jogo" => "Ocultar vista previa del juego",
         "Prévia do jogo" => "Vista previa del juego",
+        "Abrir simulador do robô" => "Abrir simulador del robot",
+        "Recolher simulador do robô" => "Contraer simulador del robot",
+        "Simulador" => "Simulador",
+        "Mundo do robô · AP CSP" => "Mundo del robot · AP CSP",
+        "Grade 5 × 5" => "Cuadrícula 5 × 5",
+        "▲ Robô" => "▲ Robot",
+        "■ Obstáculo" => "■ Obstáculo",
+        "Reiniciar mundo" => "Reiniciar mundo",
+        "A posição do robô acompanha a execução e a depuração." => {
+            "La posición del robot sigue la ejecución y la depuración."
+        }
+        "Painel disponível para linguagens com ambiente de robô." => {
+            "Este panel está disponible para lenguajes con entorno de robot."
+        }
+        "Direção" => "Dirección",
+        "Norte" => "Norte",
+        "Leste" => "Este",
+        "Sul" => "Sur",
+        "Oeste" => "Oeste",
         "Abrir em janela separada" => "Abrir en ventana separada",
         "Execute um programa Potigol Jerimum para ver o jogo aqui." => {
             "Ejecuta un programa de Potigol Jerimum para ver el juego aquí."
@@ -651,6 +697,7 @@ pub(super) fn translate(portuguese: &'static str) -> &'static str {
         "um caractere" => "un carácter",
         "é uma constante do tipo" => "es una constante del tipo",
         "é uma variável do tipo" => "es una variable del tipo",
+        "é uma variável" => "es una variable",
         "passado por referência, pode alterar o valor original" => {
             "pasado por referencia, puede cambiar el valor original"
         }
@@ -764,6 +811,9 @@ pub(super) fn translate(portuguese: &'static str) -> &'static str {
         "Nome do arquivo, por exemplo: exercicio-1" => {
             "Nombre del archivo, por ejemplo: ejercicio-1"
         }
+        "Linguagem do projeto" => "Lenguaje del proyecto",
+        "Os novos arquivos usarão a extensão" => "Los archivos nuevos usarán la extensión",
+        "Use a extensão deste projeto:" => "Usa la extensión de este proyecto:",
         "Linguagem" => "Lenguaje",
         "Cancelar" => "Cancelar",
         "Alterações não salvas" => "Cambios sin guardar",
@@ -877,6 +927,24 @@ pub(super) fn translate(portuguese: &'static str) -> &'static str {
         }
         "Salvar arquivo (⌘S)" => "Guardar archivo (⌘S)",
         "Salvar arquivo (Ctrl+S)" => "Guardar archivo (Ctrl+S)",
+        "Pseudocódigo AP CSP" => "Pseudocódigo AP CSP",
+        "Pseudocódigo AP CSP (.apcsp)" => "Pseudocódigo AP CSP (.apcsp)",
+        "Abra um arquivo de código compatível com o Potoo." => {
+            "Abre un archivo de código compatible con Potoo."
+        }
+        "Arquivos de código do Potoo IDE" => "Archivos de código de Potoo IDE",
+        "Pasta aberta. Crie um arquivo em uma linguagem reconhecida para começar." => {
+            "Carpeta abierta. Crea un archivo en un lenguaje reconocido para empezar."
+        }
+        "O editor reconhece arquivos das linguagens suportadas; arquivos .txt só são abertos como Mapler após confirmação." => {
+            "El editor reconoce los archivos de lenguajes compatibles; los archivos .txt se abren como Mapler solo tras confirmación."
+        }
+        "Use a extensão de uma linguagem suportada." => {
+            "Usa una extensión de lenguaje compatible."
+        }
+        "Salve o código com a extensão de uma linguagem suportada." => {
+            "Guarda el código con una extensión de lenguaje compatible."
+        }
         _ => portuguese,
     }
 }

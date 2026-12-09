@@ -515,30 +515,29 @@ pub(super) fn restore_session(
         let (contents, saved_contents) = if snapshot.clean_exit {
             match saved.path.as_deref() {
                 Some(path) => match fs::read_to_string(path) {
-                    Ok(contents) => (contents.clone(), contents),
+                    Ok(contents) => (contents, None),
                     Err(_) => continue,
                 },
-                None => (saved.saved_contents.clone(), saved.saved_contents),
+                None => (saved.saved_contents, None),
             }
         } else {
-            (saved.contents, saved.saved_contents)
+            (saved.contents, Some(saved.saved_contents))
         };
         let id = documents.len() as u64 + 1;
-        recovered_changes |= contents != saved_contents;
+        recovered_changes |= saved_contents
+            .as_deref()
+            .is_some_and(|saved_contents| contents != saved_contents);
         if index == snapshot.active_index {
             active_document_id = Some(id);
         }
-        documents.push(SourceDocument {
+        documents.push(SourceDocument::new(
             id,
-            path: saved.path,
-            name: saved.name,
-            language: saved.language,
+            saved.path,
+            saved.name,
+            saved.language,
             contents,
             saved_contents,
-            revision: 0,
-            diagnostics: None,
-            runtime_diagnostics: Vec::new(),
-        });
+        ));
     }
     if active_document_id.is_none() {
         active_document_id = documents.first().map(|document| document.id);

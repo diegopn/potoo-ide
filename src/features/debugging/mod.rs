@@ -2,7 +2,7 @@ use crate::features::execution::{DiagnosticKind, ExecutionDiagnostic};
 use crate::languages::{model::Language, profile::DebuggerPrefixAdapter};
 
 pub(crate) fn is_available(language: Language) -> bool {
-    language.profile().debugger_prefix.is_some()
+    language.profile().supports_step_debugging
 }
 
 pub(crate) fn executable_prefix(
@@ -70,6 +70,13 @@ mod tests {
             executable_prefix(Language::Potigol, "@\nescreva 1", 1, 1),
             Some(String::new())
         );
+    }
+
+    #[test]
+    fn new_interpreters_expose_step_debugging() {
+        for language in [Language::PseInt, Language::Sl, Language::ApCsp] {
+            assert!(is_available(language), "{language:?}");
+        }
     }
 
     #[test]

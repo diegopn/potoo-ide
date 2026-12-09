@@ -56,7 +56,7 @@ window.potoo-window {
 
 .potoo-start-title {
   color: var(--potoo-text);
-  font-size: 24px;
+  font-size: 26px;
   font-weight: 720;
   letter-spacing: -0.35px;
 }
@@ -68,7 +68,7 @@ window.potoo-window {
 
 .potoo-start-section-title {
   color: var(--potoo-text);
-  font-size: 14px;
+  font-size: 16px;
   font-weight: 650;
 }
 
@@ -82,7 +82,7 @@ window.potoo-window {
 }
 
 .potoo-start-recent-row {
-  min-height: 48px;
+  min-height: 52px;
 }
 
 button.potoo-start-recent-more {
@@ -105,7 +105,7 @@ button.potoo-start-recent-more:hover {
 }
 
 button.potoo-start-recent-open {
-  min-height: 48px;
+  min-height: 50px;
   padding: 6px 14px;
   background-color: transparent;
   background-image: none;
@@ -169,11 +169,29 @@ button.potoo-start-recent-open-action:hover {
   font-size: 12px;
 }
 
-.potoo-start-create-options {
-  min-height: 0;
+.potoo-start-recent-empty {
+  min-height: 60px;
+  padding: 8px 12px;
+  background-color: var(--potoo-window-bg);
+  border: 1px solid var(--potoo-border);
 }
 
-button.potoo-start-language-option,
+.potoo-start-recent-empty-icon {
+  color: var(--potoo-accent-text);
+}
+
+.potoo-start-recent-empty-title {
+  color: var(--potoo-text);
+  font-size: 14px;
+  font-weight: 650;
+}
+
+.potoo-start-recent-empty-description {
+  color: var(--potoo-text-muted);
+  font-size: 12px;
+}
+
+button.potoo-start-new-project,
 button.potoo-start-open-folder,
 button.potoo-start-open-file {
   min-height: 48px;
@@ -186,7 +204,12 @@ button.potoo-start-open-file {
   box-shadow: none;
 }
 
-button.potoo-start-language-option:hover,
+button.potoo-start-new-project {
+  min-height: 60px;
+  border-left: 3px solid var(--potoo-accent);
+}
+
+button.potoo-start-new-project:hover,
 button.potoo-start-open-folder:hover,
 button.potoo-start-open-file:hover {
   background-color: var(--potoo-panel-hover-bg);
@@ -194,7 +217,9 @@ button.potoo-start-open-file:hover {
   color: var(--potoo-text);
 }
 
-button.potoo-start-language-option image.potoo-icon {
+button.potoo-start-new-project image.potoo-icon,
+button.potoo-start-open-folder image.potoo-icon,
+button.potoo-start-open-file image.potoo-icon {
   color: var(--potoo-accent-text);
 }
 
@@ -479,9 +504,10 @@ headerbar.potoo-linux-titlebar button.potoo-run-button,
   color: var(--potoo-text);
 }
 
-button.potoo-project-language-choice {
-  min-height: 44px;
-  padding: 11px 12px 5px 18px;
+button.potoo-project-language-choice,
+button.potoo-project-variant-choice {
+  min-height: 42px;
+  padding: 6px 14px;
   background-color: var(--potoo-control-bg);
   background-image: none;
   border: 0;
@@ -502,15 +528,147 @@ button.potoo-project-language-choice {
   font-weight: 600;
 }
 
-.potoo-project-language-choice.selected {
+.potoo-project-language-choice.selected,
+.potoo-project-variant-choice.selected {
   background-color: var(--potoo-accent-soft-bg);
   border-bottom: 2px solid var(--potoo-accent);
   color: var(--potoo-accent-text);
   font-weight: 600;
 }
 
-.potoo-project-language-choice:not(.selected):hover {
+.potoo-project-language-choice:not(.selected):hover,
+.potoo-project-variant-choice:not(.selected):hover {
   background-color: var(--potoo-control-hover-bg);
+}
+
+button.potoo-project-language-result {
+  min-height: 42px;
+  padding: 5px 14px;
+  background-color: var(--potoo-surface-bg);
+  border: 1px solid var(--potoo-border);
+}
+
+button.potoo-project-variant-choice {
+  min-height: 48px;
+  padding: 10px 14px 7px;
+}
+
+.potoo-project-wizard-steps {
+  margin-bottom: 2px;
+}
+
+.potoo-project-stepper-track {
+  min-height: 2px;
+  background-color: var(--potoo-border);
+}
+
+.potoo-project-stepper-progress {
+  min-height: 2px;
+  background-color: var(--potoo-accent);
+}
+
+.potoo-project-step-indicator {
+  min-width: 24px;
+  min-height: 24px;
+  padding: 0;
+  border: 1px solid var(--potoo-border);
+  border-radius: 50%;
+  background-color: var(--potoo-control-bg);
+  color: var(--potoo-text-muted);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.potoo-project-step-indicator.selected,
+.potoo-project-step-indicator.completed {
+  border-color: var(--potoo-accent);
+  background-color: var(--potoo-accent);
+  color: #ffffff;
+}
+
+.potoo-project-step-label {
+  color: var(--potoo-text-muted);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.potoo-project-step-label.selected,
+.potoo-project-step-label.completed {
+  color: var(--potoo-accent-text);
+  font-weight: 700;
+}
+
+.potoo-project-language-heading {
+  color: var(--potoo-text);
+  font-size: 18px;
+  font-weight: 700;
+}
+
+.potoo-project-filter-row {
+  min-height: 34px;
+}
+
+button.potoo-project-filter-chip {
+  min-height: 32px;
+  padding: 0 12px;
+  background-color: var(--potoo-control-bg);
+  background-image: none;
+  border: 1px solid var(--potoo-border);
+  border-radius: 0;
+  color: var(--potoo-text-secondary);
+  font-size: 12px;
+  font-weight: 600;
+  box-shadow: none;
+}
+
+button.potoo-project-filter-chip:hover {
+  background-color: var(--potoo-control-hover-bg);
+  color: var(--potoo-text);
+}
+
+button.potoo-project-filter-chip.selected {
+  background-color: var(--potoo-accent-soft-bg);
+  border-color: var(--potoo-accent);
+  color: var(--potoo-accent-text);
+}
+
+.potoo-project-language-scroll,
+.potoo-project-language-list {
+  background-color: transparent;
+}
+
+.potoo-project-empty-filter {
+  padding: 28px;
+  color: var(--potoo-text-muted);
+  font-size: 13px;
+}
+
+.potoo-project-selection-summary {
+  padding: 9px 12px;
+  background-color: var(--potoo-surface-bg);
+  border: 1px solid var(--potoo-border);
+}
+
+.potoo-new-file-path {
+  padding: 2px 0;
+  color: var(--potoo-text-muted);
+  font-size: 13px;
+}
+
+.potoo-project-selection-title {
+  color: var(--potoo-text);
+  font-size: 14px;
+  font-weight: 650;
+}
+
+.potoo-project-selection-detail {
+  color: var(--potoo-text-secondary);
+  font-size: 13px;
+}
+
+.potoo-project-destination-preview {
+  color: var(--potoo-text-muted);
+  font-size: 12px;
 }
 
 .potoo-project-field-label {
@@ -1009,7 +1167,6 @@ button.potoo-problem-row {
   border-radius: 0;
   box-shadow: none;
   color: var(--potoo-text);
-  text-align: start;
 }
 
 button.potoo-problem-row:hover,
@@ -1241,6 +1398,42 @@ textview.potoo-output-placeholder-text {
   min-width: 306px;
   background-color: var(--potoo-window-bg);
   color: var(--potoo-text-secondary);
+}
+
+.potoo-robot-simulator-panel {
+  min-width: 306px;
+  background-color: var(--potoo-window-bg);
+  color: var(--potoo-text-secondary);
+}
+
+.potoo-robot-simulator-section-title {
+  color: var(--potoo-text);
+  font-size: 13px;
+  font-weight: 650;
+}
+
+.potoo-robot-simulator-grid {
+  min-width: 190px;
+  min-height: 190px;
+  background-color: var(--potoo-surface-bg);
+  border: 1px solid var(--potoo-border);
+}
+
+.potoo-robot-simulator-legend-robot {
+  color: var(--potoo-accent-text);
+  font-size: 11px;
+  font-weight: 650;
+}
+
+.potoo-robot-simulator-legend-obstacle {
+  color: var(--potoo-text-muted);
+  font-size: 11px;
+}
+
+.potoo-robot-simulator-position {
+  color: var(--potoo-text);
+  font-size: 12px;
+  font-weight: 600;
 }
 
 .potoo-game-preview-area {
@@ -1779,16 +1972,29 @@ button.potoo-about-link:hover image.potoo-icon {
 .potoo-dialog-surface entry {
   min-height: 38px;
   padding: 0 11px;
-  background-color: var(--potoo-surface-bg);
+  background-color: var(--potoo-editor-bg);
   border: 1px solid var(--potoo-border);
   border-radius: 0;
   color: var(--potoo-text);
 }
 
-.potoo-dialog-surface entry.potoo-project-name-entry:focus {
-  border-color: var(--potoo-border);
+.potoo-dialog-surface entry:focus {
+  border-color: var(--potoo-accent);
   outline-style: none;
   box-shadow: inset 0 -2px var(--potoo-accent);
+}
+
+.potoo-dialog-surface entry.potoo-new-file-name-entry {
+  border-right: 0;
+}
+
+.potoo-new-file-language-suffix {
+  min-height: 38px;
+  padding: 0 11px;
+  background-color: var(--potoo-surface-bg);
+  border: 1px solid var(--potoo-border);
+  color: var(--potoo-text-secondary);
+  font-size: 13px;
 }
 
 window.potoo-window dropdown.potoo-settings-picker,
@@ -2110,9 +2316,14 @@ window.potoo-window.potoo-dark .potoo-dialog-surface {
 }
 
 window.potoo-window.potoo-dark .potoo-dialog-surface entry {
-  background-color: var(--potoo-surface-bg);
+  background-color: var(--potoo-editor-bg);
   border-color: var(--potoo-border);
   color: var(--potoo-text);
+}
+
+window.potoo-window.potoo-dark .potoo-dialog-surface entry:focus {
+  border-color: var(--potoo-accent);
+  box-shadow: inset 0 -2px var(--potoo-accent);
 }
 
 window.potoo-window.potoo-dark .potoo-settings-title,

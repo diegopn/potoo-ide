@@ -25,7 +25,7 @@ pub(super) fn build_window_content(
     initial_project_root: Option<PathBuf>,
     initial_start_page: bool,
     initial_recent_paths: &[PathBuf],
-    project_files_for_new_items: Rc<RefCell<Vec<ProjectFile>>>,
+    project_files_for_new_items: Rc<RefCell<Arc<[ProjectFile]>>>,
     sender: ComponentSender<MainWindow>,
     preferences: Preferences,
     initial_dark: bool,
@@ -168,55 +168,45 @@ pub(super) fn build_window_content(
             &window_for_new_project,
             language_for_new_project.get(),
             ProjectTemplate::default_for_language(default_new_language_for_project.get()),
-            true,
             dark_theme_for_project.get(),
             sender_for_new_project.clone(),
         );
     });
 
-    let sender_for_start_portugol = sender.clone();
-    let window_for_start_portugol = window.clone();
-    let dark_for_start_portugol = dark_theme.clone();
-    let language_for_start_portugol = ui_language_state.clone();
-    start_page.portugol_button.connect_clicked(move |_| {
-        show_new_project_dialog(
-            &window_for_start_portugol,
-            language_for_start_portugol.get(),
-            ProjectTemplate::GPortugol,
-            false,
-            dark_for_start_portugol.get(),
-            sender_for_start_portugol.clone(),
+    let sender_for_start_new_project = sender.clone();
+    let window_for_start_new_project = window.clone();
+    let default_language_for_start_project = default_new_language.clone();
+    let language_for_start_new_project = ui_language_state.clone();
+    let project_wizard_host = start_page.project_wizard_host.clone();
+    let start_pages_for_new_project = start_page.pages.clone();
+    let title_for_new_project = project_title.clone();
+    let scroll_for_new_project = start_page.scroll.clone();
+    start_page.new_project_button.connect_clicked(move |_| {
+        while let Some(child) = project_wizard_host.first_child() {
+            project_wizard_host.remove(&child);
+        }
+        let language = language_for_start_new_project.get();
+        let pages_for_cancel = start_pages_for_new_project.clone();
+        let title_for_cancel = title_for_new_project.clone();
+        let language_for_cancel = language_for_start_new_project.clone();
+        let scroll_for_cancel = scroll_for_new_project.clone();
+        let parent = window_for_start_new_project.clone().upcast::<gtk::Window>();
+        let wizard = build_new_project_wizard(
+            parent,
+            language,
+            ProjectTemplate::default_for_language(default_language_for_start_project.get()),
+            sender_for_start_new_project.clone(),
+            move || {
+                pages_for_cancel.set_visible_child_name("home");
+                title_for_cancel.set_text(tr(language_for_cancel.get(), "Início"));
+                scroll_for_cancel.vadjustment().set_value(0.0);
+            },
+            || {},
         );
-    });
-
-    let sender_for_start_potigol = sender.clone();
-    let window_for_start_potigol = window.clone();
-    let dark_for_start_potigol = dark_theme.clone();
-    let language_for_start_potigol = ui_language_state.clone();
-    start_page.potigol_button.connect_clicked(move |_| {
-        show_new_project_dialog(
-            &window_for_start_potigol,
-            language_for_start_potigol.get(),
-            ProjectTemplate::PotigolClassic,
-            false,
-            dark_for_start_potigol.get(),
-            sender_for_start_potigol.clone(),
-        );
-    });
-
-    let sender_for_start_calango = sender.clone();
-    let window_for_start_calango = window.clone();
-    let dark_for_start_calango = dark_theme.clone();
-    let language_for_start_calango = ui_language_state.clone();
-    start_page.calango_button.connect_clicked(move |_| {
-        show_new_project_dialog(
-            &window_for_start_calango,
-            language_for_start_calango.get(),
-            ProjectTemplate::Calango,
-            false,
-            dark_for_start_calango.get(),
-            sender_for_start_calango.clone(),
-        );
+        project_wizard_host.append(&wizard);
+        start_pages_for_new_project.set_visible_child_name("new-project");
+        scroll_for_new_project.vadjustment().set_value(0.0);
+        title_for_new_project.set_text(tr(language, "Criar projeto"));
     });
 
     let sender_for_start_open = sender.clone();
@@ -246,7 +236,6 @@ pub(super) fn build_window_content(
     let window_for_new_file = window.clone();
     let default_new_language_for_new_file = default_new_language.clone();
     let project_root_for_new_file = project_root_for_new_items.clone();
-    let project_files_for_new_file = project_files_for_new_items.clone();
     let dark_theme_for_new_file = dark_theme.clone();
     let language_for_new_file = ui_language_state.clone();
     let popover_for_new_file = new_item_popover.clone();
@@ -257,13 +246,9 @@ pub(super) fn build_window_content(
         };
         show_new_file_dialog(
             &window_for_new_file,
+            project_root,
             default_new_language_for_new_file.get(),
             language_for_new_file.get(),
-            project_directory_options(
-                &project_root,
-                language_for_new_file.get(),
-                &project_files_for_new_file.borrow(),
-            ),
             dark_theme_for_new_file.get(),
             sender_for_new_file.clone(),
         );
@@ -294,13 +279,14 @@ pub(super) fn build_window_content(
         let Some(project_root) = project_root_for_new_folder.borrow().clone() else {
             return;
         };
+        let project_files = project_files_for_new_folder.borrow();
         show_new_folder_dialog(
             &window_for_new_folder,
             language_for_new_folder.get(),
             project_directory_options(
                 &project_root,
                 language_for_new_folder.get(),
-                &project_files_for_new_folder.borrow(),
+                project_files.as_ref(),
             ),
             dark_theme_for_new_folder.get(),
             sender_for_new_folder.clone(),
@@ -367,7 +353,8 @@ pub(super) fn build_window_content(
         displayed_language: Some(Language::Portugol),
         displayed_active_document_id: Some(0),
         displayed_project_name: String::new(),
-        displayed_project_files: Vec::new(),
+        displayed_project_files: Arc::from(Vec::new()),
+        displayed_active_project_file: None,
         displayed_project_open: false,
         displayed_recent_paths: initial_recent_paths.to_vec(),
         displayed_start_page: initial_start_page,

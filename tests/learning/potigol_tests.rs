@@ -135,7 +135,10 @@ fn jerimum_game_project_remains_a_potigol_variant_with_a_valid_imported_sample()
         crate::languages::model::Language::Potigol
     );
     assert_eq!(template.group(), ProjectTemplateGroup::Potigol);
-    assert_eq!(template.order(), 1);
+    assert_eq!(
+        ProjectTemplate::for_group_order(template.group(), 1),
+        Some(template)
+    );
     assert_eq!(template.file_name(), "principal.poti");
     assert_eq!(template.new_file_sample(), template.sample());
 

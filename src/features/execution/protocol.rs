@@ -1,6 +1,7 @@
 use std::sync::mpsc::{Receiver, Sender};
 
 use crate::features::media::audio::{AudioCommand, AudioResponse};
+use crate::features::robot::RobotWorld;
 use potoo_portugol_interpreter as portugol;
 
 pub(crate) const MAX_FILE_BYTES: u64 = 1024 * 1024;
@@ -66,8 +67,10 @@ pub(crate) enum HostRequest {
 #[derive(Debug)]
 pub(crate) enum ExecutionEvent {
     Output(String),
+    ReplaceOutput(String),
     ClearOutput,
     InputRequested(InputPrompt),
+    InputPromptCancelled,
     FileSelectionRequested {
         extensions: Vec<String>,
         allow_all_files: bool,
@@ -80,7 +83,9 @@ pub(crate) enum ExecutionEvent {
         command: AudioCommand,
         response: Sender<Result<AudioResponse, String>>,
     },
+    SystemBeep,
     Debugger(DebuggerSnapshot),
+    RobotWorldChanged(RobotWorld),
     LineChanged(usize),
     Finished {
         result: Result<(), Vec<ExecutionDiagnostic>>,

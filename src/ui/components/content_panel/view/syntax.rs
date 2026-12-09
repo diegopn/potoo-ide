@@ -15,6 +15,10 @@ impl SyntaxRevisionKey {
             language,
         }
     }
+
+    pub(crate) fn same_document_language(self, other: Self) -> bool {
+        self.document_id == other.document_id && self.language == other.language
+    }
 }
 
 pub(crate) fn should_rehighlight(
@@ -28,6 +32,74 @@ pub(crate) fn should_rehighlight(
 pub(crate) struct CursorHighlights {
     current_line: Option<(usize, usize)>,
     matching_delimiters: Option<(usize, usize)>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct SyntaxEdit {
+    start: usize,
+    old_end: usize,
+    new_end: usize,
+    requires_full_rehighlight: bool,
+}
+
+impl SyntaxEdit {
+    pub(crate) fn insertion(iter: &gtk::TextIter, text: &str, tags: &SyntaxTags) -> Self {
+        let start = iter.offset().max(0) as usize;
+        let inserted_chars = text.chars().count();
+        let touches_lexical_boundary = text.chars().any(is_lexical_boundary)
+            || has_lexical_boundary_before(iter)
+            || has_lexical_boundary_after(iter)
+            || iter.has_tag(&tags.string)
+            || iter.has_tag(&tags.comment);
+
+        Self {
+            start,
+            old_end: start,
+            new_end: start.saturating_add(inserted_chars),
+            requires_full_rehighlight: touches_lexical_boundary,
+        }
+    }
+
+    pub(crate) fn deletion(
+        buffer: &gtk::TextBuffer,
+        start: &gtk::TextIter,
+        end: &gtk::TextIter,
+        tags: &SyntaxTags,
+    ) -> Self {
+        let first = start.offset().max(0) as usize;
+        let last = end.offset().max(0) as usize;
+        let deleted = buffer.text(start, end, false);
+        let touches_lexical_boundary = deleted.chars().any(is_lexical_boundary)
+            || has_lexical_boundary_before(start)
+            || has_lexical_boundary_after(end)
+            || start.has_tag(&tags.string)
+            || start.has_tag(&tags.comment)
+            || end.has_tag(&tags.string)
+            || end.has_tag(&tags.comment);
+
+        Self {
+            start: first,
+            old_end: last,
+            new_end: first,
+            requires_full_rehighlight: touches_lexical_boundary,
+        }
+    }
+}
+
+fn is_lexical_boundary(character: char) -> bool {
+    matches!(
+        character,
+        '/' | '*' | '"' | '\'' | '\\' | '#' | '{' | '}' | '(' | ')' | '[' | ']'
+    )
+}
+
+fn has_lexical_boundary_before(iter: &gtk::TextIter) -> bool {
+    let mut previous = iter.clone();
+    previous.backward_char() && is_lexical_boundary(previous.char())
+}
+
+fn has_lexical_boundary_after(iter: &gtk::TextIter) -> bool {
+    !iter.is_end() && is_lexical_boundary(iter.char())
 }
 
 pub(crate) fn make_syntax_tags(buffer: &gtk::TextBuffer) -> SyntaxTags {
@@ -144,11 +216,118 @@ pub(crate) fn highlight_buffer(
         buffer.remove_tag(tag, &start, &end);
     }
     let source = buffer.text(&start, &end, false);
+    apply_syntax_highlights(buffer, &source, 0, language, tags);
+    let chars: Vec<char> = source.chars().collect();
+
+    matching_delimiters(&chars, language)
+}
+
+pub(crate) fn highlight_buffer_incrementally(
+    buffer: &gtk::TextBuffer,
+    language: Language,
+    tags: &SyntaxTags,
+    delimiters: &mut [(usize, usize)],
+    edit: SyntaxEdit,
+) -> bool {
+    let char_count = buffer.char_count().max(0) as usize;
+    if edit.requires_full_rehighlight || edit.start > char_count || edit.new_end > char_count {
+        return false;
+    }
+
+    let mut range_start = buffer.iter_at_offset(edit.start as i32);
+    range_start.set_line_offset(0);
+    if range_start.has_tag(&tags.string) || range_start.has_tag(&tags.comment) {
+        return false;
+    }
+    let first = range_start.offset().max(0) as usize;
+    let mut range_end = buffer.iter_at_offset(edit.new_end as i32);
+    range_end.forward_to_line_end();
+    let last = range_end.offset().max(0) as usize;
+
+    for tag in [
+        &tags.keyword,
+        &tags.string,
+        &tags.number,
+        &tags.comment,
+        &tags.current_line,
+    ] {
+        remove_tag_range(buffer, tag, first, last);
+    }
+
+    let start_iter = buffer.iter_at_offset(first as i32);
+    let end_iter = buffer.iter_at_offset(last as i32);
+    let source = buffer.text(&start_iter, &end_iter, false);
+    apply_syntax_highlights(buffer, &source, first, language, tags);
+
+    let offset_delta = edit.new_end as isize - edit.old_end as isize;
+    for (offset, partner) in delimiters {
+        *offset = shift_edit_offset(*offset, edit.old_end, offset_delta);
+        *partner = shift_edit_offset(*partner, edit.old_end, offset_delta);
+    }
+    true
+}
+
+pub(crate) fn rebase_cursor_highlights(
+    displayed: CursorHighlights,
+    edit: SyntaxEdit,
+) -> CursorHighlights {
+    let offset_delta = edit.new_end as isize - edit.old_end as isize;
+    let line_touched = |(first, last): (usize, usize)| {
+        if edit.start == edit.old_end {
+            first <= edit.start && edit.start <= last
+        } else {
+            first < edit.old_end && edit.start <= last
+        }
+    };
+    let current_line = displayed.current_line.and_then(|range| {
+        (!line_touched(range)).then(|| {
+            (
+                shift_edit_offset(range.0, edit.old_end, offset_delta),
+                shift_edit_offset(range.1, edit.old_end, offset_delta),
+            )
+        })
+    });
+    let matching_delimiters = displayed.matching_delimiters.map(|(first, second)| {
+        (
+            shift_edit_offset(first, edit.old_end, offset_delta),
+            shift_edit_offset(second, edit.old_end, offset_delta),
+        )
+    });
+
+    CursorHighlights {
+        current_line,
+        matching_delimiters,
+    }
+}
+
+fn shift_edit_offset(offset: usize, old_end: usize, offset_delta: isize) -> usize {
+    if offset < old_end {
+        offset
+    } else {
+        offset.saturating_add_signed(offset_delta)
+    }
+}
+
+fn apply_syntax_highlights(
+    buffer: &gtk::TextBuffer,
+    source: &str,
+    base_offset: usize,
+    language: Language,
+    tags: &SyntaxTags,
+) {
     let chars: Vec<char> = source.chars().collect();
     let mut index = 0;
 
     while index < chars.len() {
-        if matches!(language, Language::GPortugol | Language::Calango) && chars[index] == '/' {
+        if matches!(
+            language,
+            Language::GPortugol
+                | Language::Calango
+                | Language::PseInt
+                | Language::Sl
+                | Language::ApCsp
+        ) && chars[index] == '/'
+        {
             let comment_end = match chars.get(index + 1) {
                 Some('/') => {
                     let mut end = index + 2;
@@ -171,7 +350,12 @@ pub(crate) fn highlight_buffer(
                 _ => None,
             };
             if let Some(end) = comment_end {
-                apply_tag_range(buffer, &tags.comment, index, end);
+                apply_tag_range(
+                    buffer,
+                    &tags.comment,
+                    base_offset + index,
+                    base_offset + end,
+                );
                 index = end;
                 continue;
             }
@@ -191,7 +375,12 @@ pub(crate) fn highlight_buffer(
                     break;
                 }
             }
-            apply_tag_range(buffer, &tags.string, first, index);
+            apply_tag_range(
+                buffer,
+                &tags.string,
+                base_offset + first,
+                base_offset + index,
+            );
             continue;
         }
 
@@ -209,7 +398,12 @@ pub(crate) fn highlight_buffer(
                     break;
                 }
             }
-            apply_tag_range(buffer, &tags.string, first, index);
+            apply_tag_range(
+                buffer,
+                &tags.string,
+                base_offset + first,
+                base_offset + index,
+            );
             continue;
         }
 
@@ -221,7 +415,12 @@ pub(crate) fn highlight_buffer(
             }
             let word: String = chars[first..index].iter().collect();
             if language.keywords().contains(&word.as_str()) {
-                apply_tag_range(buffer, &tags.keyword, first, index);
+                apply_tag_range(
+                    buffer,
+                    &tags.keyword,
+                    base_offset + first,
+                    base_offset + index,
+                );
             }
             continue;
         }
@@ -232,14 +431,17 @@ pub(crate) fn highlight_buffer(
             while index < chars.len() && chars[index].is_ascii_digit() {
                 index += 1;
             }
-            apply_tag_range(buffer, &tags.number, first, index);
+            apply_tag_range(
+                buffer,
+                &tags.number,
+                base_offset + first,
+                base_offset + index,
+            );
             continue;
         }
 
         index += 1;
     }
-
-    matching_delimiters(&chars, language)
 }
 
 pub(crate) fn update_cursor_highlights(
@@ -325,7 +527,7 @@ fn matching_delimiters(chars: &[char], language: Language) -> Vec<(usize, usize)
 
         if matches!(
             language,
-            Language::Portugol | Language::GPortugol | Language::Calango
+            Language::Portugol | Language::GPortugol | Language::Calango | Language::PseInt
         ) && current == '/'
             && next == Some('*')
         {
@@ -432,9 +634,83 @@ pub(super) fn apply_tag_range(
 #[cfg(test)]
 mod syntax_cache_tests {
     use super::{
-        SyntaxRevisionKey, matching_delimiter_at_cursor, matching_delimiters, should_rehighlight,
+        CursorHighlights, SyntaxEdit, SyntaxRevisionKey, highlight_buffer,
+        highlight_buffer_incrementally, make_syntax_tags, matching_delimiter_at_cursor,
+        matching_delimiters, rebase_cursor_highlights, should_rehighlight,
     };
     use crate::languages::model::Language;
+    use gtk::prelude::*;
+
+    fn assert_incremental_matches_full_highlighting(
+        buffer: &gtk::TextBuffer,
+        tags: &super::SyntaxTags,
+        language: Language,
+        delimiters: &[(usize, usize)],
+    ) {
+        let start = buffer.start_iter();
+        let end = buffer.end_iter();
+        let source = buffer.text(&start, &end, false);
+        let expected_buffer = gtk::TextBuffer::new(None);
+        expected_buffer.set_text(&source);
+        let expected_tags = make_syntax_tags(&expected_buffer);
+        let expected_delimiters = highlight_buffer(&expected_buffer, language, &expected_tags);
+
+        for (actual_tag, expected_tag) in [
+            (&tags.keyword, &expected_tags.keyword),
+            (&tags.string, &expected_tags.string),
+            (&tags.number, &expected_tags.number),
+            (&tags.comment, &expected_tags.comment),
+        ] {
+            let actual = (0..buffer.char_count().max(0))
+                .map(|offset| buffer.iter_at_offset(offset).has_tag(actual_tag))
+                .collect::<Vec<_>>();
+            let expected = (0..expected_buffer.char_count().max(0))
+                .map(|offset| expected_buffer.iter_at_offset(offset).has_tag(expected_tag))
+                .collect::<Vec<_>>();
+            assert_eq!(actual, expected, "source: {source:?}");
+        }
+
+        assert_eq!(delimiters, expected_delimiters);
+    }
+
+    fn assert_incremental_edit_matches_full_highlighting(
+        source: &str,
+        start_offset: i32,
+        end_offset: i32,
+        replacement: &str,
+    ) {
+        let buffer = gtk::TextBuffer::new(None);
+        buffer.set_text(source);
+        let tags = make_syntax_tags(&buffer);
+        let mut delimiters = highlight_buffer(&buffer, Language::GPortugol, &tags);
+        let mut start = buffer.iter_at_offset(start_offset);
+        let mut end = buffer.iter_at_offset(end_offset);
+        let edit = if start_offset == end_offset {
+            SyntaxEdit::insertion(&start, replacement, &tags)
+        } else {
+            SyntaxEdit::deletion(&buffer, &start, &end, &tags)
+        };
+
+        if start_offset == end_offset {
+            buffer.insert(&mut start, replacement);
+        } else {
+            buffer.delete(&mut start, &mut end);
+        }
+
+        assert!(highlight_buffer_incrementally(
+            &buffer,
+            Language::GPortugol,
+            &tags,
+            &mut delimiters,
+            edit,
+        ));
+        assert_incremental_matches_full_highlighting(
+            &buffer,
+            &tags,
+            Language::GPortugol,
+            &delimiters,
+        );
+    }
 
     #[test]
     fn delimiter_cache_ignores_strings_and_comments_and_uses_character_offsets() {
@@ -484,5 +760,36 @@ mod syntax_cache_tests {
             Some(initial),
             SyntaxRevisionKey::new(Some(10), Some(4), Language::Visualg),
         ));
+    }
+
+    #[test]
+    #[ignore = "requires a GTK display; run with xvfb-run"]
+    fn incremental_highlighting_matches_full_after_unicode_insertions_and_deletions() {
+        gtk::init().expect("GTK should initialize under Xvfb");
+        let source = "α\nvalor = 2\nimprima(valor)";
+        assert_incremental_edit_matches_full_highlighting(source, 4, 4, "ç");
+        assert_incremental_edit_matches_full_highlighting(source, 3, 4, "");
+    }
+
+    #[test]
+    fn cursor_highlights_rebase_after_edits_outside_the_highlighted_line() {
+        let displayed = CursorHighlights {
+            current_line: Some((12, 20)),
+            matching_delimiters: Some((15, 22)),
+        };
+        let edit = SyntaxEdit {
+            start: 5,
+            old_end: 5,
+            new_end: 7,
+            requires_full_rehighlight: false,
+        };
+
+        assert_eq!(
+            rebase_cursor_highlights(displayed, edit),
+            CursorHighlights {
+                current_line: Some((14, 22)),
+                matching_delimiters: Some((17, 24)),
+            }
+        );
     }
 }

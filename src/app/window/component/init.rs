@@ -74,7 +74,7 @@ pub(super) fn init(
     if !start_page_visible || recent_paths.len() >= 2 {
         root.maximize();
     }
-    let project_files = Vec::new();
+    let project_files: Arc<[ProjectFile]> = Vec::new().into();
     let project_name = restored_root
         .as_deref()
         .and_then(Path::file_name)
@@ -110,6 +110,8 @@ pub(super) fn init(
         project_files,
         project_generation: 0,
         project_scan_generation: 0,
+        source_buffer_revision: 0,
+        last_syntax_edit: Cell::new(None),
         pending_project: None,
         pending_project_scan: None,
         approved_project_switch: None,
@@ -156,6 +158,7 @@ pub(super) fn init(
         },
         problem_text: tr(preferences.ui_language, "Nenhum problema detectado").to_string(),
         game_preview_active: false,
+        robot_world: crate::features::robot::RobotWorld::default(),
         next_execution_id: 1,
         active_execution_id: None,
         debugging_active: false,
@@ -172,11 +175,12 @@ pub(super) fn init(
         debugger_snapshot: None,
         debugger_error: false,
         debugger_learning_hint: None,
-        execution_diagnostics: Vec::new(),
+        execution_diagnostics: Arc::from([]),
         execution_diagnostics_document_id: None,
         execution_source_fingerprint: None,
         diagnostics_generation: 0,
         diagnostics_worker,
+        diagnostics_debounce: super::super::analysis::DebounceTimer::default(),
         diagnostics_active_document_id: None,
         diagnostics_pending: None,
         navigation_serial: 0,
@@ -191,10 +195,12 @@ pub(super) fn init(
         right_panel_section: RightPanelSection::Learning,
         right_panel_collapsed: false,
         learning_worker,
+        learning_debounce: super::super::analysis::DebounceTimer::default(),
+        analysis_source_snapshot: None,
         recent_paths,
         start_page_visible,
     };
-    let project_files_for_new_items = Rc::new(RefCell::new(model.project_files.clone()));
+    let project_files_for_new_items = Rc::new(RefCell::new(Arc::clone(&model.project_files)));
     let mut widgets = build_window_content(
         root.clone(),
         model.project_root.clone(),
@@ -221,10 +227,6 @@ pub(super) fn init(
         sender.input(MainWindowMsg::CursorMoved(1));
     }
     let recent_preview = &model.recent_paths[..model.recent_paths.len().min(2)];
-    widgets
-        .start_page
-        .recent_section
-        .set_visible(!model.recent_paths.is_empty());
     start_page::rebuild_recent_items(
         &widgets.start_page.recent_list,
         recent_preview,

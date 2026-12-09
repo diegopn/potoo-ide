@@ -14,6 +14,7 @@ pub(super) struct ViewContext<'a> {
     learning_available: bool,
     debugger_available: bool,
     game_preview_available: bool,
+    robot_simulator_available: bool,
 }
 
 impl<'a> ViewContext<'a> {
@@ -25,6 +26,7 @@ impl<'a> ViewContext<'a> {
         let debugger_available =
             active_language.map_or(true, crate::features::debugging::is_available);
         let game_preview_available = active_language == Some(Language::Potigol);
+        let robot_simulator_available = active_language == Some(Language::ApCsp);
 
         Self {
             active_document,
@@ -32,6 +34,7 @@ impl<'a> ViewContext<'a> {
             learning_available,
             debugger_available,
             game_preview_available,
+            robot_simulator_available,
         }
     }
 }

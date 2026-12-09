@@ -1,8 +1,42 @@
+use std::ops::Range;
 use std::path::PathBuf;
+use std::sync::Arc;
 
 use crate::languages::model::Language;
 
 use crate::features::diagnostics::EditorDiagnostic;
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) enum SourceEdit {
+    Range {
+        start_char: usize,
+        old_end_char: usize,
+        inserted_text: String,
+    },
+    Snapshot(String),
+}
+
+impl SourceEdit {
+    pub(crate) fn insertion(offset: i32, text: &str) -> Self {
+        Self::Range {
+            start_char: offset.max(0) as usize,
+            old_end_char: offset.max(0) as usize,
+            inserted_text: text.to_owned(),
+        }
+    }
+
+    pub(crate) fn deletion(start: i32, end: i32) -> Self {
+        Self::Range {
+            start_char: start.max(0) as usize,
+            old_end_char: end.max(0) as usize,
+            inserted_text: String::new(),
+        }
+    }
+
+    pub(crate) fn snapshot(contents: String) -> Self {
+        Self::Snapshot(contents)
+    }
+}
 
 #[derive(Clone, Debug)]
 pub(crate) struct SourceDocument {
@@ -10,15 +44,281 @@ pub(crate) struct SourceDocument {
     pub(crate) path: Option<PathBuf>,
     pub(crate) name: String,
     pub(crate) language: Language,
-    pub(crate) contents: String,
-    pub(crate) saved_contents: String,
+    pub(crate) contents: Arc<String>,
+    pub(crate) saved_contents: Arc<String>,
+    dirty: bool,
     pub(crate) revision: u64,
-    pub(crate) diagnostics: Option<Vec<EditorDiagnostic>>,
-    pub(crate) runtime_diagnostics: Vec<EditorDiagnostic>,
+    pub(crate) diagnostics: Option<Arc<[EditorDiagnostic]>>,
+    pub(crate) runtime_diagnostics: Arc<[EditorDiagnostic]>,
 }
 
 impl SourceDocument {
+    pub(crate) fn new(
+        id: u64,
+        path: Option<PathBuf>,
+        name: String,
+        language: Language,
+        contents: String,
+        saved_contents: Option<String>,
+    ) -> Self {
+        let contents = Arc::new(contents);
+        let dirty = saved_contents
+            .as_deref()
+            .is_some_and(|saved| saved != contents.as_str());
+        let saved_contents = if dirty {
+            Arc::new(saved_contents.expect("dirty documents have saved contents"))
+        } else {
+            Arc::clone(&contents)
+        };
+
+        Self {
+            id,
+            path,
+            name,
+            language,
+            contents,
+            saved_contents,
+            dirty,
+            revision: 0,
+            diagnostics: None,
+            runtime_diagnostics: Arc::from([]),
+        }
+    }
+
     pub(crate) fn is_dirty(&self) -> bool {
-        self.contents != self.saved_contents
+        self.dirty
+    }
+
+    pub(crate) fn replace_contents(&mut self, contents: String) {
+        if contents == self.saved_contents.as_str() {
+            self.contents = Arc::clone(&self.saved_contents);
+            self.dirty = false;
+        } else {
+            self.contents = Arc::new(contents);
+            self.dirty = true;
+        }
+    }
+
+    pub(crate) fn apply_edit(&mut self, edit: SourceEdit) -> bool {
+        match edit {
+            SourceEdit::Snapshot(contents) => {
+                self.replace_contents(contents);
+                true
+            }
+            SourceEdit::Range {
+                start_char,
+                old_end_char,
+                inserted_text,
+            } => {
+                let Some(range) =
+                    character_range_to_byte_range(self.contents.as_str(), start_char, old_end_char)
+                else {
+                    return false;
+                };
+                let contents = Arc::make_mut(&mut self.contents);
+                contents.replace_range(range, &inserted_text);
+                if contents.as_str() == self.saved_contents.as_str() {
+                    self.contents = Arc::clone(&self.saved_contents);
+                    self.dirty = false;
+                } else {
+                    self.dirty = true;
+                }
+                true
+            }
+        }
+    }
+
+    pub(crate) fn mark_saved(&mut self) {
+        self.saved_contents = Arc::clone(&self.contents);
+        self.dirty = false;
+    }
+}
+
+fn character_range_to_byte_range(
+    text: &str,
+    start_char: usize,
+    end_char: usize,
+) -> Option<Range<usize>> {
+    if start_char > end_char {
+        return None;
+    }
+
+    let mut start_byte = None;
+    let mut end_byte = None;
+    let mut char_offset = 0;
+    for (byte_offset, _) in text.char_indices() {
+        if char_offset == start_char {
+            start_byte = Some(byte_offset);
+        }
+        if char_offset == end_char {
+            end_byte = Some(byte_offset);
+            break;
+        }
+        char_offset += 1;
+    }
+
+    if start_byte.is_none() && start_char == char_offset {
+        start_byte = Some(text.len());
+    }
+    if end_byte.is_none() && end_char == char_offset {
+        end_byte = Some(text.len());
+    }
+    Some(start_byte?..end_byte?)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use gtk::prelude::*;
+
+    #[test]
+    fn clean_document_reuses_the_saved_source_allocation() {
+        let document = SourceDocument::new(
+            1,
+            None,
+            "programa.por".to_owned(),
+            Language::Portugol,
+            "conteúdo de um documento limpo".to_owned(),
+            None,
+        );
+
+        assert!(Arc::ptr_eq(&document.contents, &document.saved_contents));
+        assert!(!document.is_dirty());
+    }
+
+    #[test]
+    fn recovered_document_keeps_a_separate_saved_snapshot_when_dirty() {
+        let document = SourceDocument::new(
+            1,
+            None,
+            "programa.por".to_owned(),
+            Language::Portugol,
+            "texto atual".to_owned(),
+            Some("texto salvo".to_owned()),
+        );
+
+        assert!(document.is_dirty());
+        assert!(!Arc::ptr_eq(&document.contents, &document.saved_contents));
+        assert_eq!(document.contents.as_str(), "texto atual");
+        assert_eq!(document.saved_contents.as_str(), "texto salvo");
+    }
+
+    #[test]
+    fn replacing_source_tracks_dirty_state_and_reuses_saved_text_when_reverted() {
+        let mut document = SourceDocument::new(
+            1,
+            None,
+            "programa.por".to_owned(),
+            Language::Portugol,
+            "texto salvo".to_owned(),
+            None,
+        );
+
+        assert!(document.apply_edit(SourceEdit::Range {
+            start_char: 6,
+            old_end_char: 11,
+            inserted_text: "editado".to_owned(),
+        }));
+        assert!(document.is_dirty());
+        assert_eq!(document.contents.as_str(), "texto editado");
+        assert_eq!(document.saved_contents.as_str(), "texto salvo");
+
+        assert!(document.apply_edit(SourceEdit::Range {
+            start_char: 6,
+            old_end_char: 13,
+            inserted_text: "salvo".to_owned(),
+        }));
+        assert!(!document.is_dirty());
+        assert!(Arc::ptr_eq(&document.contents, &document.saved_contents));
+    }
+
+    #[test]
+    fn source_edits_use_character_offsets_for_unicode_and_support_eof() {
+        let mut document = SourceDocument::new(
+            1,
+            None,
+            "programa.por".to_owned(),
+            Language::Portugol,
+            "ação\n".to_owned(),
+            None,
+        );
+        let in_flight_snapshot = Arc::clone(&document.contents);
+
+        assert!(document.apply_edit(SourceEdit::insertion(4, " nova")));
+        assert_eq!(document.contents.as_str(), "ação nova\n");
+        assert_eq!(in_flight_snapshot.as_str(), "ação\n");
+        assert!(document.apply_edit(SourceEdit::deletion(0, 4)));
+        assert_eq!(document.contents.as_str(), " nova\n");
+        assert!(document.apply_edit(SourceEdit::insertion(6, "fim")));
+        assert_eq!(document.contents.as_str(), " nova\nfim");
+        assert!(!document.apply_edit(SourceEdit::deletion(100, 101)));
+    }
+
+    #[test]
+    #[ignore = "Requires a GTK display"]
+    fn text_buffer_edit_signals_keep_the_document_model_in_sync() {
+        gtk::init().expect("GTK should initialize under Xvfb");
+        let buffer = gtk::TextBuffer::new(None);
+        buffer.set_text("ação inicial");
+        let document = std::rc::Rc::new(std::cell::RefCell::new(SourceDocument::new(
+            1,
+            None,
+            "programa.por".to_owned(),
+            Language::Portugol,
+            "ação inicial".to_owned(),
+            None,
+        )));
+        let pending = std::rc::Rc::new(std::cell::Cell::new(None::<SourceEdit>));
+
+        let pending_insert = pending.clone();
+        buffer.connect_insert_text(move |_, iter, text| {
+            pending_insert.set(Some(SourceEdit::insertion(iter.offset(), text)));
+        });
+        let pending_delete = pending.clone();
+        buffer.connect_delete_range(move |_, start, end| {
+            pending_delete.set(Some(SourceEdit::deletion(start.offset(), end.offset())));
+        });
+        let pending_change = pending;
+        let document_change = document.clone();
+        buffer.connect_changed(move |_| {
+            let Some(edit) = pending_change.take() else {
+                return;
+            };
+            assert!(document_change.borrow_mut().apply_edit(edit));
+        });
+
+        let mut cursor = buffer.iter_at_offset(4);
+        buffer.insert(&mut cursor, " nova");
+        let mut start = buffer.iter_at_offset(4);
+        let mut end = buffer.iter_at_offset(9);
+        buffer.delete(&mut start, &mut end);
+        let mut cursor = buffer.iter_at_offset(4);
+        buffer.insert(&mut cursor, " teste");
+
+        assert_eq!(
+            document.borrow().contents.as_str(),
+            buffer
+                .text(&buffer.start_iter(), &buffer.end_iter(), true)
+                .as_str()
+        );
+        assert_eq!(document.borrow().contents.as_str(), "ação teste inicial");
+    }
+
+    #[test]
+    fn marking_source_saved_shares_current_text_without_a_copy() {
+        let mut document = SourceDocument::new(
+            1,
+            None,
+            "programa.por".to_owned(),
+            Language::Portugol,
+            "texto inicial".to_owned(),
+            None,
+        );
+        document.replace_contents("texto atualizado".to_owned());
+
+        document.mark_saved();
+
+        assert!(!document.is_dirty());
+        assert!(Arc::ptr_eq(&document.contents, &document.saved_contents));
     }
 }

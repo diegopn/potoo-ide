@@ -131,22 +131,25 @@ impl MainWindow {
                     self.persist_session(true, true);
                 }
             }
-            MainWindowMsg::SourceChanged(contents) => {
+            MainWindowMsg::SourceChanged(source_edit, syntax_edit, buffer_revision) => {
+                self.last_syntax_edit.set(syntax_edit);
+                self.source_buffer_revision = buffer_revision;
+                self.analysis_source_snapshot = None;
                 let edited_document_id = self.active_document_id;
                 if let Some(document) = self
                     .documents
                     .iter_mut()
                     .find(|document| Some(document.id) == edited_document_id)
                 {
-                    document.contents = contents;
+                    let edit_applied = document.apply_edit(source_edit);
+                    debug_assert!(edit_applied, "editor changes must apply in order");
                     document.revision = document.revision.wrapping_add(1);
                     document.diagnostics = None;
-                    document.runtime_diagnostics.clear();
+                    document.runtime_diagnostics = Arc::from([]);
                 }
                 self.learning_revision = self.learning_revision.wrapping_add(1);
                 if self.execution_diagnostics_document_id == edited_document_id {
-                    self.execution_diagnostics.clear();
-                    self.execution_diagnostics_document_id = None;
+                    self.clear_execution_diagnostics();
                 }
                 self.schedule_learning_refresh(sender.clone(), Duration::from_millis(280));
                 self.schedule_diagnostics_refresh(sender.clone(), Duration::from_millis(280));

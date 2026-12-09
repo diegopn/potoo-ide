@@ -64,9 +64,8 @@ impl MainWindow {
             | MainWindowMsg::FileSelectionResolved(..)
             | MainWindowMsg::SubmitProgramInput(..)
             | MainWindowMsg::ProgramInputChanged(..)
-            | MainWindowMsg::OpenGamePreviewWindow) => {
-                self.handle_execution(message, sender.clone())
-            }
+            | MainWindowMsg::OpenGamePreviewWindow
+            | MainWindowMsg::ResetRobotWorld) => self.handle_execution(message, sender.clone()),
             message @ (MainWindowMsg::CursorMoved(..)
             | MainWindowMsg::LearningDebounceElapsed(..)
             | MainWindowMsg::LearningAnalysisReady { .. }

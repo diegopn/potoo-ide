@@ -92,6 +92,11 @@ impl MainWindow {
                     self.output_status = error;
                 }
             }
+            MainWindowMsg::ResetRobotWorld => {
+                if self.active_execution_id.is_none() {
+                    self.robot_world.reset();
+                }
+            }
             _ => unreachable!("update message routed to the wrong domain"),
         }
     }

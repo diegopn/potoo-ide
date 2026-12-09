@@ -11,8 +11,9 @@ use crate::features::media::audio::AudioCommand;
 use gtk::gio::prelude::CancellableExt;
 
 use super::{
-    ControlAction, DiagnosticKind as ExecutionDiagnosticKind, ExecutionEvent, HostRequest,
-    MAX_FILE_BYTES, RunningProgram, STOP_SENTINEL, WorkerIo, portugol, potigol, start, visualg,
+    ControlAction, DebugPauseReason, DiagnosticKind as ExecutionDiagnosticKind, ExecutionEvent,
+    HostRequest, MAX_FILE_BYTES, RunningProgram, STOP_SENTINEL, WorkerIo, portugol, potigol, start,
+    visualg,
 };
 use crate::features::execution::ExecutionDiagnostic;
 use crate::languages::model::Language;
@@ -690,6 +691,7 @@ fn collect(
             .expect("execution event should arrive");
         match &event {
             ExecutionEvent::Output(text) => output.push_str(text),
+            ExecutionEvent::ReplaceOutput(text) => output.clone_from(text),
             ExecutionEvent::ClearOutput => output.clear(),
             ExecutionEvent::InputRequested(_) => program
                 .input
@@ -708,6 +710,9 @@ fn collect(
                 .control
                 .send(*next_control.next().unwrap_or(&ControlAction::Continue))
                 .unwrap(),
+            ExecutionEvent::InputPromptCancelled
+            | ExecutionEvent::SystemBeep
+            | ExecutionEvent::RobotWorldChanged(_) => {}
             ExecutionEvent::LineChanged(_) => {}
             ExecutionEvent::Finished { result, .. } => {
                 result.as_ref().expect("program should finish");
@@ -732,6 +737,7 @@ fn collect_debug_error(
             .expect("debugging should produce an event")
         {
             ExecutionEvent::Output(text) => output.push_str(&text),
+            ExecutionEvent::ReplaceOutput(text) => output.clone_from(&text),
             ExecutionEvent::ClearOutput => output.clear(),
             ExecutionEvent::Debugger(snapshot) => {
                 debugger_lines.push(snapshot.line);
@@ -750,6 +756,9 @@ fn collect_debug_error(
                 let _ = response.send(Err("host de teste sem suporte".to_owned()));
             }
             ExecutionEvent::LineChanged(_) => {}
+            ExecutionEvent::InputPromptCancelled
+            | ExecutionEvent::SystemBeep
+            | ExecutionEvent::RobotWorldChanged(_) => {}
             ExecutionEvent::Finished { result, stopped } => {
                 let diagnostics =
                     result.expect_err("the malformed source should retain its diagnostic");
@@ -792,6 +801,7 @@ fn collect_static_debug_pause_for(
             .expect("the Portugol debug session should produce an event")
         {
             ExecutionEvent::Output(text) => output.push_str(&text),
+            ExecutionEvent::ReplaceOutput(text) => output.clone_from(&text),
             ExecutionEvent::ClearOutput => output.clear(),
             ExecutionEvent::Debugger(snapshot) => {
                 if snapshot.pause_reason.is_some() {
@@ -809,6 +819,9 @@ fn collect_static_debug_pause_for(
                 let _ = response.send(Err("host de teste sem suporte".to_owned()));
             }
             ExecutionEvent::LineChanged(_) => {}
+            ExecutionEvent::InputPromptCancelled
+            | ExecutionEvent::SystemBeep
+            | ExecutionEvent::RobotWorldChanged(_) => {}
             ExecutionEvent::Finished { result, stopped } => {
                 return (output, pauses, result, stopped);
             }
@@ -1477,6 +1490,285 @@ fn potigol_jerimum_starter_sample_parses_and_typechecks() {
 
     potoo_potigol_interpreter::check(&program)
         .expect("the Jerimum starter sample should pass static checks");
+}
+
+#[test]
+fn potigol_jerimum_starter_runs_one_game_frame_through_ide_hosts() {
+    let source = crate::languages::potigol::jerimum::examples::SAMPLE;
+    for debugging in [false, true] {
+        let program = start(source.to_owned(), Language::Potigol, None, None, debugging);
+        let mut preview_started = false;
+        let mut window_open_checks = 0;
+        let mut key_checks = 0;
+        let mut graphics_calls = 0;
+        let mut debugger_steps = 0;
+
+        loop {
+            match program
+                .events
+                .recv_timeout(Duration::from_secs(2))
+                .expect("the game sample should produce host and completion events")
+            {
+                ExecutionEvent::HostRequest { request, response } => {
+                    let value = match request {
+                        HostRequest::JerimumPreviewStart => {
+                            preview_started = true;
+                            portugol::HostValue::Null
+                        }
+                        HostRequest::GraphicsWindowIsOpen => {
+                            window_open_checks += 1;
+                            portugol::HostValue::Logical(window_open_checks == 1)
+                        }
+                        HostRequest::KeyboardKeyPressed(_) => {
+                            key_checks += 1;
+                            portugol::HostValue::Logical(false)
+                        }
+                        HostRequest::Graphics { .. } => {
+                            graphics_calls += 1;
+                            portugol::HostValue::Null
+                        }
+                        request => panic!("unexpected Jerimum host request: {request:?}"),
+                    };
+                    response.send(Ok(value)).unwrap();
+                }
+                ExecutionEvent::Debugger(_) => {
+                    debugger_steps += 1;
+                    program.control.send(ControlAction::Step).unwrap();
+                }
+                ExecutionEvent::Finished { result, stopped } => {
+                    result.expect("the sample should finish after the host closes the preview");
+                    assert!(!stopped);
+                    break;
+                }
+                ExecutionEvent::Output(_)
+                | ExecutionEvent::ReplaceOutput(_)
+                | ExecutionEvent::ClearOutput
+                | ExecutionEvent::InputPromptCancelled
+                | ExecutionEvent::SystemBeep
+                | ExecutionEvent::RobotWorldChanged(_)
+                | ExecutionEvent::InputRequested(_)
+                | ExecutionEvent::FileSelectionRequested { .. }
+                | ExecutionEvent::LineChanged(_)
+                | ExecutionEvent::AudioRequest { .. } => {}
+            }
+        }
+
+        assert!(preview_started, "the game should request the preview host");
+        if debugging {
+            assert!(
+                debugger_steps > 0,
+                "the game should advance in the debugger"
+            );
+        } else {
+            assert_eq!(
+                window_open_checks, 2,
+                "the host should close after one frame"
+            );
+        }
+        assert!(
+            key_checks > 0,
+            "the update callback should read keyboard state"
+        );
+        assert!(
+            graphics_calls > 0,
+            "the draw callback should issue graphics calls"
+        );
+    }
+}
+
+#[test]
+fn starter_samples_run_through_ide_adapters_for_each_executable_profile() {
+    let cases: [(&str, Language, &str, &[&str], &[&str]); 20] = [
+        (
+            "Portugol Studio 2.0 even branch",
+            Language::Portugol,
+            crate::languages::portugol::studio_20::examples::SAMPLE,
+            &["2"],
+            &["O número é par"],
+        ),
+        (
+            "Portugol Studio 2.0 odd branch",
+            Language::Portugol,
+            crate::languages::portugol::studio_20::examples::SAMPLE,
+            &["3"],
+            &["O número é ímpar"],
+        ),
+        (
+            "VisuAlg approved branch",
+            Language::Visualg,
+            crate::languages::portugol::visualg::examples::SAMPLE,
+            &["8", "9", "7"],
+            &["Aprovado com média"],
+        ),
+        (
+            "VisuAlg study branch",
+            Language::Visualg,
+            crate::languages::portugol::visualg::examples::SAMPLE,
+            &["6", "6", "6"],
+            &["Estude mais: média"],
+        ),
+        (
+            "Potigol Classic function and approved branch",
+            Language::Potigol,
+            crate::languages::potigol::classic::examples::SAMPLE,
+            &["8", "9", "7"],
+            &["Aprovada:"],
+        ),
+        (
+            "Potigol Classic function and recovery branch",
+            Language::Potigol,
+            crate::languages::potigol::classic::examples::SAMPLE,
+            &["4", "5", "6"],
+            &["Em recuperação:"],
+        ),
+        (
+            "G-Portugol loop and both parity branches",
+            Language::GPortugol,
+            crate::languages::portugol::g_portugol::examples::SAMPLE,
+            &["5"],
+            &["2 é par.", "5 é ímpar."],
+        ),
+        (
+            "Calango array loop and approved branch",
+            Language::Calango,
+            crate::languages::calango::examples::SAMPLE,
+            &["8", "7", "6"],
+            &["Aprovado"],
+        ),
+        (
+            "Calango array loop and study branch",
+            Language::Calango,
+            crate::languages::calango::examples::SAMPLE,
+            &["4", "5", "6"],
+            &["Continue estudando"],
+        ),
+        (
+            "Mapler approved branch",
+            Language::Mapler,
+            crate::languages::portugol::mapler::examples::SAMPLE,
+            &["8", "6"],
+            &["Resultado suficiente"],
+        ),
+        (
+            "Mapler study branch",
+            Language::Mapler,
+            crate::languages::portugol::mapler::examples::SAMPLE,
+            &["4", "6"],
+            &["Revise o conteúdo"],
+        ),
+        (
+            "PSeInt nested condition, loop, and approved branch",
+            Language::PseInt,
+            crate::languages::pseint::examples::SAMPLE,
+            &["8", "11", "6", "-1"],
+            &["Notas válidas: 2", "El curso tiene promedio suficiente."],
+        ),
+        (
+            "PSeInt recovery branch",
+            Language::PseInt,
+            crate::languages::pseint::examples::SAMPLE,
+            &["4", "6", "-1"],
+            &["El promedio necesita refuerzo."],
+        ),
+        (
+            "PSeInt empty-class branch",
+            Language::PseInt,
+            crate::languages::pseint::examples::SAMPLE,
+            &["11", "-1"],
+            &["No se ingresaron notas válidas."],
+        ),
+        (
+            "SL nested condition, loop, and approved branch",
+            Language::Sl,
+            crate::languages::sl::examples::SAMPLE,
+            &["8", "11", "6", "-1"],
+            &["Notas válidas: 2", "Resultado: aprobado"],
+        ),
+        (
+            "SL recovery branch",
+            Language::Sl,
+            crate::languages::sl::examples::SAMPLE,
+            &["4", "6", "-1"],
+            &["Resultado: sigue practicando"],
+        ),
+        (
+            "SL empty-class branch",
+            Language::Sl,
+            crate::languages::sl::examples::SAMPLE,
+            &["11", "-1"],
+            &["No se ingresaron notas válidas."],
+        ),
+        (
+            "AP CSP list, loops, and approved branch",
+            Language::ApCsp,
+            crate::languages::ap_csp::examples::SAMPLE,
+            &["8", "11", "6", "-1"],
+            &["Notas válidas:", "Turma aprovada"],
+        ),
+        (
+            "AP CSP list and recovery branch",
+            Language::ApCsp,
+            crate::languages::ap_csp::examples::SAMPLE,
+            &["4", "6", "-1"],
+            &["Turma precisa de reforço"],
+        ),
+        (
+            "AP CSP empty-list branch",
+            Language::ApCsp,
+            crate::languages::ap_csp::examples::SAMPLE,
+            &["-1"],
+            &["Nenhuma nota válida foi informada"],
+        ),
+    ];
+
+    for (case, language, source, input, expected_output) in cases {
+        let (output, events) = collect(
+            start(source.to_owned(), language, None, None, false),
+            input,
+            &[],
+        );
+
+        for expected in expected_output {
+            assert!(
+                output.contains(expected),
+                "{case}: expected {expected:?} in output {output:?}"
+            );
+        }
+        assert!(
+            events.iter().any(|event| matches!(
+                event,
+                ExecutionEvent::Finished {
+                    stopped: false,
+                    result: Ok(())
+                }
+            )),
+            "{case}: execution did not finish successfully"
+        );
+
+        let debug_steps = [ControlAction::Step; 2048];
+        let (debug_output, debug_events) = collect(
+            start(source.to_owned(), language, None, None, true),
+            input,
+            &debug_steps,
+        );
+        let snapshots = debug_events
+            .iter()
+            .filter_map(|event| match event {
+                ExecutionEvent::Debugger(snapshot) => Some(snapshot),
+                _ => None,
+            })
+            .collect::<Vec<_>>();
+        assert!(
+            snapshots.len() > 1,
+            "{case}: the debugger did not advance through multiple source snapshots"
+        );
+        for expected in expected_output {
+            assert!(
+                debug_output.contains(expected),
+                "{case}: debug execution expected {expected:?} in output {debug_output:?}"
+            );
+        }
+    }
 }
 
 #[test]
@@ -2327,6 +2619,84 @@ fn gportugol_debugger_recognizes_subtraction_after_the_if_keyword() {
     assert!(debugger_lines.contains(&expected.span.start.line));
     assert_eq!(diagnostics.len(), 1);
     assert_eq!(diagnostics[0].message, expected.message);
+}
+
+#[test]
+fn new_interpreters_step_through_source_and_report_live_variables() {
+    let cases = [
+        (
+            Language::PseInt,
+            "Algoritmo Debug\nDefinir score Como Entero\nscore <- 7\nEscribir score\nFinAlgoritmo\n",
+            4,
+        ),
+        (
+            Language::Sl,
+            "programa debug\nvar\nscore: numerico\ninicio\nscore = 7\nimprimir(score)\nfin\n",
+            6,
+        ),
+        (Language::ApCsp, "score ← 7\nDISPLAY(score)\n", 2),
+    ];
+
+    for (language, source, target_line) in cases {
+        let program = start(source.to_owned(), language, None, None, true);
+        let mut snapshots = Vec::new();
+        loop {
+            match program
+                .events
+                .recv_timeout(Duration::from_secs(2))
+                .expect("debugger should emit a source snapshot")
+            {
+                ExecutionEvent::Debugger(snapshot) => {
+                    snapshots.push(snapshot);
+                    program.control.send(ControlAction::Step).unwrap();
+                }
+                ExecutionEvent::InputRequested(_) => {
+                    panic!("debugger fixture unexpectedly requested input for {language:?}");
+                }
+                ExecutionEvent::HostRequest { response, .. } => {
+                    let _ = response.send(Err("test host does not provide this operation".into()));
+                }
+                ExecutionEvent::AudioRequest { response, .. } => {
+                    let _ = response.send(Err("test host does not provide audio".into()));
+                }
+                ExecutionEvent::Finished { result, stopped } => {
+                    result
+                        .as_ref()
+                        .expect("debugged program should finish successfully");
+                    assert!(!stopped, "{language:?} should not be stopped");
+                    break;
+                }
+                ExecutionEvent::Output(_)
+                | ExecutionEvent::ReplaceOutput(_)
+                | ExecutionEvent::ClearOutput
+                | ExecutionEvent::InputPromptCancelled
+                | ExecutionEvent::SystemBeep
+                | ExecutionEvent::RobotWorldChanged(_)
+                | ExecutionEvent::FileSelectionRequested { .. }
+                | ExecutionEvent::LineChanged(_) => {}
+            }
+        }
+
+        let snapshot = snapshots
+            .iter()
+            .find(|snapshot| snapshot.line == target_line)
+            .unwrap_or_else(|| {
+                panic!("{language:?} did not pause on line {target_line}: {snapshots:?}")
+            });
+        assert_eq!(
+            snapshot.pause_reason,
+            Some(DebugPauseReason::Step),
+            "{language:?}"
+        );
+        assert!(
+            snapshot
+                .variables
+                .iter()
+                .any(|(name, value)| name.eq_ignore_ascii_case("score") && value == "7"),
+            "{language:?} snapshot omitted score=7: {:?}",
+            snapshot.variables
+        );
+    }
 }
 
 #[test]

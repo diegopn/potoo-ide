@@ -27,11 +27,7 @@ pub(super) fn new_source_path(
     let requested_path = Path::new(name);
     let language = match requested_path.extension() {
         Some(_) => Language::from_path(requested_path).ok_or_else(|| {
-            tr(
-                ui_language,
-                "Use a extensão .por, .alg, .poti, .gpt, .clg ou .mapler.",
-            )
-            .to_string()
+            tr(ui_language, "Use a extensão de uma linguagem suportada.").to_string()
         })?,
         None => default_language,
     };
@@ -115,11 +111,9 @@ pub(super) fn normalized_project_item_name(
         return match requested_path.extension() {
             None => Ok(format!("{name}.{}", language.extension())),
             Some(_) if Language::from_path(requested_path).is_some() => Ok(name.to_string()),
-            Some(_) => Err(tr(
-                ui_language,
-                "Use a extensão .por, .alg, .poti, .gpt, .clg ou .mapler.",
-            )
-            .to_string()),
+            Some(_) => {
+                Err(tr(ui_language, "Use a extensão de uma linguagem suportada.").to_string())
+            }
         };
     }
 
@@ -145,7 +139,7 @@ pub(super) fn supported_save_path(
             .ok_or_else(|| {
                 tr(
                     ui_language,
-                    "Salve o código com a extensão .por, .alg, .poti, .gpt, .clg ou .mapler.",
+                    "Salve o código com a extensão de uma linguagem suportada.",
                 )
                 .to_string()
             }),
@@ -167,28 +161,43 @@ pub(super) fn scan_source_directory(
     directory: &Path,
     project_entries: &mut Vec<ProjectFile>,
 ) -> std::io::Result<()> {
-    let mut children = fs::read_dir(directory)?.collect::<Result<Vec<_>, _>>()?;
-    children.sort_by(|left, right| {
-        let left_is_directory = left.file_type().map(|kind| kind.is_dir()).unwrap_or(false);
-        let right_is_directory = right.file_type().map(|kind| kind.is_dir()).unwrap_or(false);
-        right_is_directory.cmp(&left_is_directory).then_with(|| {
-            left.file_name()
-                .to_string_lossy()
-                .to_lowercase()
-                .cmp(&right.file_name().to_string_lossy().to_lowercase())
+    struct ScannedChild {
+        entry: fs::DirEntry,
+        file_type: fs::FileType,
+        visible_name: String,
+        sort_name: String,
+    }
+
+    let children = fs::read_dir(directory)?.collect::<Result<Vec<_>, _>>()?;
+    let mut children = children
+        .into_iter()
+        .map(|entry| {
+            let file_type = entry.file_type()?;
+            let visible_name = entry.file_name().to_string_lossy().into_owned();
+            let sort_name = visible_name.to_lowercase();
+            Ok(ScannedChild {
+                entry,
+                file_type,
+                visible_name,
+                sort_name,
+            })
         })
+        .collect::<Result<Vec<_>, std::io::Error>>()?;
+    children.sort_by(|left, right| {
+        right
+            .file_type
+            .is_dir()
+            .cmp(&left.file_type.is_dir())
+            .then_with(|| left.sort_name.cmp(&right.sort_name))
     });
-    for entry in children {
-        let name = entry.file_name();
-        let visible_name = name.to_string_lossy();
-        if visible_name.starts_with('.')
-            || matches!(visible_name.as_ref(), "target" | "node_modules")
+    for child in children {
+        if child.visible_name.starts_with('.')
+            || matches!(child.visible_name.as_str(), "target" | "node_modules")
         {
             continue;
         }
-        let path = entry.path();
-        let file_type = entry.file_type()?;
-        if file_type.is_dir() {
+        let path = child.entry.path();
+        if child.file_type.is_dir() {
             project_entries.push(ProjectFile {
                 relative_path: path
                     .strip_prefix(root)
@@ -199,7 +208,7 @@ pub(super) fn scan_source_directory(
                 is_directory: true,
             });
             scan_source_directory(root, &path, project_entries)?;
-        } else if file_type.is_file() {
+        } else if child.file_type.is_file() {
             project_entries.push(ProjectFile {
                 relative_path: path
                     .strip_prefix(root)

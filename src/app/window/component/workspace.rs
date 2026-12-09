@@ -9,6 +9,9 @@ pub(in crate::app::window) struct WorkspaceUi {
     pub(super) completion_provider: content_panel::CompletionProvider,
     pub(super) syntax_tags: SyntaxTags,
     pub(super) syntax_revision: content_panel::SyntaxRevisionKey,
+    pub(super) syntax_buffer_revision: u64,
+    pub(super) buffer_revision: Rc<Cell<u64>>,
+    pub(super) suppress_source_changes: Rc<Cell<bool>>,
     pub(super) syntax_delimiters: Vec<(usize, usize)>,
     pub(super) cursor_highlights: content_panel::CursorHighlights,
     pub(super) output_buffer: gtk::TextBuffer,
@@ -33,6 +36,11 @@ pub(in crate::app::window) struct WorkspaceUi {
     pub(super) game_preview_stack: gtk::Stack,
     pub(super) game_preview_area: gtk::DrawingArea,
     pub(super) game_preview_open_button: gtk::Button,
+    pub(super) robot_simulator_button: gtk::Button,
+    pub(super) robot_drawing_area: gtk::DrawingArea,
+    pub(super) robot_world: Rc<Cell<crate::features::robot::RobotWorld>>,
+    pub(super) robot_position_label: gtk::Label,
+    pub(super) robot_reset_button: gtk::Button,
     pub(super) learning_spinner: gtk::Spinner,
     pub(super) learning_analysis_stack: gtk::Stack,
     pub(super) learning_line_title: gtk::Label,
@@ -55,6 +63,23 @@ pub(super) fn should_initialize_workspace(
 
 fn initial_editor_source(contents: Option<&str>) -> &str {
     contents.unwrap_or_else(|| Language::Portugol.sample())
+}
+
+fn build_program_input(ui_language: UiLanguage) -> gtk::Entry {
+    let input_entry = gtk::Entry::new();
+    input_entry.set_hexpand(true);
+    input_entry.add_css_class("potoo-program-input");
+    input_entry.set_placeholder_text(Some(tr(ui_language, "Digite um valor e pressione Enter")));
+    input_entry.set_tooltip_text(Some(tr(
+        ui_language,
+        "Pressione Esc para cancelar a execução.",
+    )));
+    input_entry.set_margin_start(12);
+    input_entry.set_margin_end(12);
+    input_entry.set_margin_top(6);
+    input_entry.set_margin_bottom(6);
+    input_entry.set_visible(false);
+    input_entry
 }
 
 fn apply_editor_preferences(
@@ -105,6 +130,8 @@ pub(super) fn build_workspace_ui(
         active_document.map(|document| document.revision),
         initial_language,
     );
+    let buffer_revision = Rc::new(Cell::new(0_u64));
+    let suppress_source_changes = Rc::new(Cell::new(false));
 
     let code_view = sourceview5::View::with_buffer(&source_buffer);
     apply_editor_preferences(
@@ -197,18 +224,7 @@ pub(super) fn build_workspace_ui(
     let debugger_position = output_ui.debugger_position;
     let debugger_variables = output_ui.debugger_variables;
     let debugger_learning = output_ui.debugger_learning;
-    let input_entry = gtk::Entry::new();
-    input_entry.add_css_class("potoo-program-input");
-    input_entry.set_placeholder_text(Some(tr(ui_language, "Digite um valor e pressione Enter")));
-    input_entry.set_tooltip_text(Some(tr(
-        ui_language,
-        "Pressione Esc para cancelar a execução.",
-    )));
-    input_entry.set_margin_start(12);
-    input_entry.set_margin_end(12);
-    input_entry.set_margin_top(6);
-    input_entry.set_margin_bottom(6);
-    input_entry.set_visible(false);
+    let input_entry = build_program_input(ui_language);
     let output_status = gtk::Label::new(Some(tr(ui_language, "Pronto para executar")));
     output_status.set_xalign(0.0);
     output_status.add_css_class("potoo-muted");
@@ -336,10 +352,64 @@ pub(super) fn build_workspace_ui(
         },
     ));
 
+    let pending_syntax_edit = Rc::new(Cell::new(None));
+    let pending_edit_for_insert = pending_syntax_edit.clone();
+    let pending_source_edit = Rc::new(Cell::new(None));
+    let pending_source_for_insert = pending_source_edit.clone();
+    let insert_tags = syntax_tags.clone();
+    code_buffer.connect_insert_text(move |_, iter, text| {
+        pending_source_for_insert.set(Some(content_panel::SourceEdit::insertion(
+            iter.offset(),
+            text,
+        )));
+        pending_edit_for_insert.set(Some(content_panel::SyntaxEdit::insertion(
+            iter,
+            text,
+            &insert_tags,
+        )));
+    });
+
+    let pending_edit_for_delete = pending_syntax_edit.clone();
+    let pending_source_for_delete = pending_source_edit.clone();
+    let delete_tags = syntax_tags.clone();
+    code_buffer.connect_delete_range(move |buffer, start, end| {
+        pending_source_for_delete.set(Some(content_panel::SourceEdit::deletion(
+            start.offset(),
+            end.offset(),
+        )));
+        pending_edit_for_delete.set(Some(content_panel::SyntaxEdit::deletion(
+            buffer,
+            start,
+            end,
+            &delete_tags,
+        )));
+    });
+
     let sender_for_source = sender.clone();
+    let pending_edit_for_source = pending_syntax_edit;
+    let pending_source_for_change = pending_source_edit;
+    let buffer_revision_for_source = buffer_revision.clone();
+    let suppress_source_for_change = suppress_source_changes.clone();
     code_buffer.connect_changed(move |buffer| {
-        let contents = buffer.text(&buffer.start_iter(), &buffer.end_iter(), true);
-        sender_for_source.input(MainWindowMsg::SourceChanged(contents.to_string()));
+        if suppress_source_for_change.get() {
+            pending_source_for_change.take();
+            pending_edit_for_source.take();
+            return;
+        }
+        let source_edit = pending_source_for_change.take().unwrap_or_else(|| {
+            content_panel::SourceEdit::snapshot(
+                buffer
+                    .text(&buffer.start_iter(), &buffer.end_iter(), true)
+                    .to_string(),
+            )
+        });
+        let revision = buffer_revision_for_source.get().wrapping_add(1);
+        buffer_revision_for_source.set(revision);
+        sender_for_source.input(MainWindowMsg::SourceChanged(
+            source_edit,
+            pending_edit_for_source.take(),
+            revision,
+        ));
     });
 
     let sender_for_cursor = sender;
@@ -356,6 +426,9 @@ pub(super) fn build_workspace_ui(
         completion_provider,
         syntax_tags,
         syntax_revision,
+        syntax_buffer_revision: buffer_revision.get(),
+        buffer_revision,
+        suppress_source_changes,
         syntax_delimiters,
         cursor_highlights,
         output_buffer,
@@ -380,6 +453,11 @@ pub(super) fn build_workspace_ui(
         game_preview_stack: tools_ui.game_preview_stack,
         game_preview_area: tools_ui.game_preview_area,
         game_preview_open_button: tools_ui.game_preview_open_button,
+        robot_simulator_button: tools_ui.robot_simulator_button,
+        robot_drawing_area: tools_ui.robot_drawing_area,
+        robot_world: tools_ui.robot_world,
+        robot_position_label: tools_ui.robot_position_label,
+        robot_reset_button: tools_ui.robot_reset_button,
         learning_spinner: learning_ui.spinner,
         learning_analysis_stack: learning_ui.analysis_stack,
         learning_line_title: learning_ui.line_title,
@@ -414,8 +492,13 @@ pub(super) fn initialize_workspace_if_needed(
 
 #[cfg(test)]
 mod tests {
-    use super::{apply_editor_preferences, initial_editor_source, should_initialize_workspace};
+    use super::{
+        apply_editor_preferences, build_program_input, initial_editor_source,
+        should_initialize_workspace,
+    };
+    use crate::app::window::localization::UiLanguage;
     use crate::languages::model::Language;
+    use gtk::prelude::*;
 
     #[test]
     fn workspace_creation_policy_defers_fresh_start() {
@@ -439,6 +522,35 @@ mod tests {
         let source = "algoritmo\n  escreva(\"Olá\")\nfimalgoritmo";
 
         assert_eq!(initial_editor_source(Some(source)), source);
+    }
+
+    #[test]
+    #[ignore = "requires a GTK display; run with xvfb-run"]
+    fn program_input_expands_to_the_output_panel_width() {
+        gtk::init().expect("GTK should initialize under a display");
+        let window = gtk::Window::new();
+        window.set_default_size(640, 320);
+
+        let container = gtk::Box::new(gtk::Orientation::Vertical, 0);
+        let input = build_program_input(UiLanguage::Portuguese);
+        input.set_visible(true);
+        container.append(&input);
+        window.set_child(Some(&container));
+        window.present();
+
+        let main_context = gtk::glib::MainContext::default();
+        for _ in 0..20 {
+            while main_context.pending() {
+                main_context.iteration(false);
+            }
+        }
+
+        assert!(
+            input.width() >= 500,
+            "the program input should expand across a 640px output panel; got {}px",
+            input.width()
+        );
+        window.close();
     }
 
     #[test]

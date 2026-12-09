@@ -35,13 +35,14 @@ pub(crate) struct LanguageProfile {
     pub(crate) case_sensitive_identifiers: bool,
     pub(crate) declared_array_bounds: Option<ArrayBoundsAdapter>,
     pub(crate) debugger_prefix: Option<DebuggerPrefixAdapter>,
+    pub(crate) supports_step_debugging: bool,
     pub(crate) completion: Option<&'static CompletionAdapter>,
     pub(crate) execution: ExecutionAdapter,
     pub(crate) learning: Option<LearningAdapter>,
     pub(crate) default_template: ProjectTemplate,
 }
 
-static PROFILES: [LanguageProfile; 6] = [
+static PROFILES: [LanguageProfile; 9] = [
     LanguageProfile {
         language: Language::Portugol,
         key: "portugol",
@@ -66,6 +67,7 @@ static PROFILES: [LanguageProfile; 6] = [
         debugger_prefix: Some(
             crate::languages::portugol::studio_20::syntax_analysis::views::debugger_prefix,
         ),
+        supports_step_debugging: true,
         completion: Some(&crate::languages::portugol::studio_20::completion::ADAPTER),
         execution: crate::languages::portugol::studio_20::runtime::execute,
         learning: Some(crate::languages::portugol::studio_20::learning::profile_adapter),
@@ -95,6 +97,7 @@ static PROFILES: [LanguageProfile; 6] = [
         debugger_prefix: Some(
             crate::languages::portugol::visualg::syntax_analysis::views::debugger_prefix,
         ),
+        supports_step_debugging: true,
         completion: Some(&crate::languages::portugol::visualg::completion::ADAPTER),
         execution: crate::languages::portugol::visualg::runtime::execute,
         learning: Some(crate::languages::portugol::visualg::learning::profile_adapter),
@@ -119,6 +122,7 @@ static PROFILES: [LanguageProfile; 6] = [
         case_sensitive_identifiers: true,
         declared_array_bounds: None,
         debugger_prefix: Some(crate::languages::potigol::syntax_analysis::views::debugger_prefix),
+        supports_step_debugging: true,
         completion: Some(&crate::languages::potigol::completion::ADAPTER),
         execution: crate::languages::potigol::runtime::execute,
         learning: Some(crate::languages::potigol::learning::profile_adapter),
@@ -148,6 +152,7 @@ static PROFILES: [LanguageProfile; 6] = [
         debugger_prefix: Some(
             crate::languages::portugol::g_portugol::syntax_analysis::views::debugger_prefix,
         ),
+        supports_step_debugging: true,
         completion: Some(&crate::languages::portugol::g_portugol::completion::ADAPTER),
         execution: crate::languages::portugol::g_portugol::runtime::execute,
         learning: Some(crate::languages::portugol::g_portugol::learning::profile_adapter),
@@ -172,6 +177,7 @@ static PROFILES: [LanguageProfile; 6] = [
         case_sensitive_identifiers: true,
         declared_array_bounds: Some(crate::languages::calango::learning::profile_declared_array_bounds),
         debugger_prefix: Some(crate::languages::calango::syntax_analysis::views::debugger_prefix),
+        supports_step_debugging: true,
         completion: Some(&crate::languages::calango::completion::ADAPTER),
         execution: crate::languages::calango::runtime::execute,
         learning: Some(crate::languages::calango::learning::profile_adapter),
@@ -201,10 +207,77 @@ static PROFILES: [LanguageProfile; 6] = [
         debugger_prefix: Some(
             crate::languages::portugol::mapler::syntax_analysis::views::debugger_prefix,
         ),
+        supports_step_debugging: true,
         completion: Some(&crate::languages::portugol::mapler::completion::ADAPTER),
         execution: crate::languages::portugol::mapler::runtime::execute,
         learning: Some(crate::languages::portugol::mapler::learning::profile_adapter),
         default_template: ProjectTemplate::Mapler,
+    },
+    LanguageProfile {
+        language: Language::PseInt,
+        key: "pseint",
+        display_name: "PSeInt",
+        file_name: "principal.psc",
+        extension: "psc",
+        sample: crate::languages::pseint::examples::SAMPLE,
+        keywords: crate::languages::pseint::LANGUAGE_KEYWORDS,
+        diagnostics: crate::languages::pseint::diagnostics::analyze,
+        source_line_code: crate::languages::support::source_line_code,
+        source_statement_range: crate::languages::support::source_statement_range,
+        is_blank_or_line_comment: crate::languages::support::is_blank_or_line_comment,
+        without_literals_and_comments: crate::languages::support::without_literals_and_comments,
+        case_sensitive_identifiers: false,
+        declared_array_bounds: None,
+        debugger_prefix: None,
+        supports_step_debugging: true,
+        completion: None,
+        execution: crate::languages::pseint::runtime::execute,
+        learning: Some(crate::languages::pseint::learning::profile_adapter),
+        default_template: ProjectTemplate::PseInt,
+    },
+    LanguageProfile {
+        language: Language::Sl,
+        key: "sl",
+        display_name: "SL (SLE)",
+        file_name: "principal.sl",
+        extension: "sl",
+        sample: crate::languages::sl::examples::SAMPLE,
+        keywords: crate::languages::sl::LANGUAGE_KEYWORDS,
+        diagnostics: crate::languages::sl::diagnostics::analyze,
+        source_line_code: crate::languages::support::source_line_code,
+        source_statement_range: crate::languages::support::source_statement_range,
+        is_blank_or_line_comment: crate::languages::support::is_blank_or_line_comment,
+        without_literals_and_comments: crate::languages::support::without_literals_and_comments,
+        case_sensitive_identifiers: false,
+        declared_array_bounds: None,
+        debugger_prefix: None,
+        supports_step_debugging: true,
+        completion: None,
+        execution: crate::languages::sl::runtime::execute,
+        learning: Some(crate::languages::sl::learning::profile_adapter),
+        default_template: ProjectTemplate::Sl,
+    },
+    LanguageProfile {
+        language: Language::ApCsp,
+        key: "ap-csp",
+        display_name: "Pseudocódigo AP CSP",
+        file_name: "principal.apcsp",
+        extension: "apcsp",
+        sample: crate::languages::ap_csp::examples::SAMPLE,
+        keywords: crate::languages::ap_csp::LANGUAGE_KEYWORDS,
+        diagnostics: crate::languages::ap_csp::diagnostics::analyze,
+        source_line_code: crate::languages::support::source_line_code,
+        source_statement_range: crate::languages::support::source_statement_range,
+        is_blank_or_line_comment: crate::languages::support::is_blank_or_line_comment,
+        without_literals_and_comments: crate::languages::support::without_literals_and_comments,
+        case_sensitive_identifiers: false,
+        declared_array_bounds: None,
+        debugger_prefix: None,
+        supports_step_debugging: true,
+        completion: None,
+        execution: crate::languages::ap_csp::runtime::execute,
+        learning: Some(crate::languages::ap_csp::learning::profile_adapter),
+        default_template: ProjectTemplate::ApCsp,
     },
 ];
 
@@ -216,6 +289,9 @@ pub(crate) fn for_language(language: Language) -> &'static LanguageProfile {
         Language::GPortugol => &PROFILES[3],
         Language::Calango => &PROFILES[4],
         Language::Mapler => &PROFILES[5],
+        Language::PseInt => &PROFILES[6],
+        Language::Sl => &PROFILES[7],
+        Language::ApCsp => &PROFILES[8],
     };
     debug_assert_eq!(profile.language, language);
     profile
@@ -246,7 +322,7 @@ mod tests {
         Option<ArrayBounds>,
         Option<DebuggerPrefix>,
         Execution,
-        &'static CompletionAdapter,
+        Option<&'static CompletionAdapter>,
         Option<Learning>,
     );
 
@@ -271,7 +347,7 @@ mod tests {
                         as DebuggerPrefix,
                 ),
                 crate::languages::portugol::studio_20::runtime::execute as Execution,
-                &crate::languages::portugol::studio_20::completion::ADAPTER,
+                Some(&crate::languages::portugol::studio_20::completion::ADAPTER),
                 Some(crate::languages::portugol::studio_20::learning::profile_adapter as Learning),
             ),
             (
@@ -285,7 +361,7 @@ mod tests {
                     crate::languages::portugol::visualg::syntax_analysis::views::debugger_prefix,
                 ),
                 crate::languages::portugol::visualg::runtime::execute,
-                &crate::languages::portugol::visualg::completion::ADAPTER,
+                Some(&crate::languages::portugol::visualg::completion::ADAPTER),
                 Some(crate::languages::portugol::visualg::learning::profile_adapter),
             ),
             (
@@ -297,7 +373,7 @@ mod tests {
                 None,
                 Some(crate::languages::potigol::syntax_analysis::views::debugger_prefix),
                 crate::languages::potigol::runtime::execute,
-                &crate::languages::potigol::completion::ADAPTER,
+                Some(&crate::languages::potigol::completion::ADAPTER),
                 Some(crate::languages::potigol::learning::profile_adapter),
             ),
             (
@@ -314,7 +390,7 @@ mod tests {
                     crate::languages::portugol::g_portugol::syntax_analysis::views::debugger_prefix,
                 ),
                 crate::languages::portugol::g_portugol::runtime::execute,
-                &crate::languages::portugol::g_portugol::completion::ADAPTER,
+                Some(&crate::languages::portugol::g_portugol::completion::ADAPTER),
                 Some(crate::languages::portugol::g_portugol::learning::profile_adapter),
             ),
             (
@@ -326,7 +402,7 @@ mod tests {
                 Some(crate::languages::calango::learning::profile_declared_array_bounds),
                 Some(crate::languages::calango::syntax_analysis::views::debugger_prefix),
                 crate::languages::calango::runtime::execute,
-                &crate::languages::calango::completion::ADAPTER,
+                Some(&crate::languages::calango::completion::ADAPTER),
                 Some(crate::languages::calango::learning::profile_adapter),
             ),
             (
@@ -341,12 +417,15 @@ mod tests {
                 ),
                 Some(crate::languages::portugol::mapler::syntax_analysis::views::debugger_prefix),
                 crate::languages::portugol::mapler::runtime::execute,
-                &crate::languages::portugol::mapler::completion::ADAPTER,
+                Some(&crate::languages::portugol::mapler::completion::ADAPTER),
                 Some(crate::languages::portugol::mapler::learning::profile_adapter),
             ),
         ];
 
-        assert_eq!(expected.map(|entry| entry.0), Language::ALL);
+        assert_eq!(
+            expected.map(|entry| entry.0).as_slice(),
+            &Language::ALL[..6]
+        );
         for (
             language,
             diagnostics,
@@ -387,28 +466,29 @@ mod tests {
                 (None, None) => {}
                 _ => panic!("array-bound adapter mismatch for {language:?}"),
             }
-            let Some(actual) = profile.debugger_prefix else {
-                panic!("debugger adapter missing for {language:?}");
-            };
-            let Some(expected) = expected_debugger_prefix else {
-                panic!("expected debugger adapter missing for {language:?}");
-            };
-            assert!(std::ptr::fn_addr_eq(actual, expected), "{language:?}");
+            match (profile.debugger_prefix, expected_debugger_prefix) {
+                (Some(actual), Some(expected)) => {
+                    assert!(std::ptr::fn_addr_eq(actual, expected), "{language:?}");
+                }
+                (None, None) => {}
+                _ => panic!("debugger adapter mismatch for {language:?}"),
+            }
             assert!(
                 std::ptr::fn_addr_eq(profile.execution, execution),
                 "{language:?}"
             );
-            assert!(std::ptr::eq(
-                profile.completion.expect("completion adapter"),
-                completion
-            ));
-            let Some(actual) = profile.learning else {
-                panic!("learning adapter missing for {language:?}");
-            };
-            let Some(expected) = expected_learning else {
-                panic!("expected learning adapter missing for {language:?}");
-            };
-            assert!(std::ptr::fn_addr_eq(actual, expected), "{language:?}");
+            match (profile.completion, completion) {
+                (Some(actual), Some(expected)) => assert!(std::ptr::eq(actual, expected)),
+                (None, None) => {}
+                _ => panic!("completion adapter mismatch for {language:?}"),
+            }
+            match (profile.learning, expected_learning) {
+                (Some(actual), Some(expected)) => {
+                    assert!(std::ptr::fn_addr_eq(actual, expected), "{language:?}");
+                }
+                (None, None) => {}
+                _ => panic!("learning adapter mismatch for {language:?}"),
+            }
         }
 
         for (language, has_library_support) in [
@@ -462,6 +542,7 @@ mod tests {
                 Language::Potigol => {
                     crate::languages::potigol::syntax_analysis::structure::statement_range
                 }
+                Language::PseInt | Language::Sl | Language::ApCsp => unreachable!(),
             };
             assert!(
                 std::ptr::fn_addr_eq(profile.source_statement_range, expected_statement_range),
@@ -490,6 +571,7 @@ mod tests {
                 Language::Potigol => {
                     crate::languages::potigol::syntax_analysis::views::debugger_prefix
                 }
+                Language::PseInt | Language::Sl | Language::ApCsp => unreachable!(),
             };
             assert!(
                 std::ptr::fn_addr_eq(actual_debugger, expected_debugger),
@@ -510,6 +592,7 @@ mod tests {
                 Language::Mapler => crate::languages::portugol::mapler::learning::profile_adapter,
                 Language::Visualg => crate::languages::portugol::visualg::learning::profile_adapter,
                 Language::Potigol => crate::languages::potigol::learning::profile_adapter,
+                Language::PseInt | Language::Sl | Language::ApCsp => unreachable!(),
             };
             assert!(
                 std::ptr::fn_addr_eq(actual_learning, expected_learning),
@@ -529,16 +612,22 @@ mod tests {
     fn every_registered_profile_stores_direct_shared_adapter_functions() {
         for language in Language::ALL {
             let profile = language.profile();
-            require_direct_debugger_adapter(
-                profile
-                    .debugger_prefix
-                    .expect("every current profile supports safe debugging"),
-            );
-            require_direct_learning_adapter(
-                profile
-                    .learning
-                    .expect("every current profile supports recovering learning"),
-            );
+            if let Some(adapter) = profile.debugger_prefix {
+                require_direct_debugger_adapter(adapter);
+            } else {
+                assert!(matches!(
+                    language,
+                    Language::PseInt | Language::Sl | Language::ApCsp
+                ));
+            }
+            if let Some(adapter) = profile.learning {
+                require_direct_learning_adapter(adapter);
+            } else {
+                assert!(matches!(
+                    language,
+                    Language::PseInt | Language::Sl | Language::ApCsp
+                ));
+            }
         }
     }
 
