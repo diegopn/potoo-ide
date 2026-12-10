@@ -95,9 +95,9 @@ These extension choices record the current naming plan for possible integrations
 | --- | --- |
 | Linux x86_64 | GPG-signed Flatpak bundle with a signed checksum manifest. If needed, [set up Flatpak](https://flatpak.org/setup) first. |
 | Linux ARM64 | GPG-signed Flatpak bundle with a signed checksum manifest. If needed, [set up Flatpak](https://flatpak.org/setup) first. |
-| Windows x64 | Authenticode-signed setup installer with the GTK, GtkSourceView, and GStreamer runtime files. SmartScreen may still warn about new downloads. |
-| Windows ARM64 | Authenticode-signed setup installer with the GTK, GtkSourceView, and GStreamer runtime files. SmartScreen may still warn about new downloads. |
-| macOS Apple Silicon (ARM64) | Developer ID-signed and notarized DMG installer. |
+| Windows x64 | Setup installer (not code-signed in v0.4.0) with the GTK, GtkSourceView, and GStreamer runtime files. SmartScreen may still warn about new downloads. |
+| Windows ARM64 | Setup installer (not code-signed in v0.4.0) with the GTK, GtkSourceView, and GStreamer runtime files. SmartScreen may still warn about new downloads. |
+| macOS Apple Silicon (ARM64) | DMG installer (not signed or notarized in v0.4.0). |
 | macOS Intel | Installer is not available yet. |
 
 Release v0.3.0 predates this signing setup. Starting with v0.3.1, the release workflow requires every available installer to pass its platform signature checks before publishing.
