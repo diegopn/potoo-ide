@@ -97,6 +97,32 @@
     <p xml:lang="pt">A interface está disponível em português, inglês e espanhol. O Potoo IDE é um projeto de código aberto distribuído sob a licença GNU GPL versão 3 ou posterior.</p>
     <p xml:lang="es">La interfaz está disponible en portugués, inglés y español. Potoo IDE es un proyecto de código abierto distribuido bajo la licencia GNU GPL versión 3 o posterior.</p>
   </description>
+  <screenshots>
+    <screenshot type="default">
+      <image type="source" width="1920" height="1005">https://raw.githubusercontent.com/diegopn/potoo-ide/main/data/screenshots/learning.png</image>
+      <caption>Explore code with contextual learning guidance</caption>
+      <caption xml:lang="pt">Explore o código com orientações de aprendizagem contextualizadas</caption>
+      <caption xml:lang="es">Explora el código con orientaciones de aprendizaje contextualizadas</caption>
+    </screenshot>
+    <screenshot>
+      <image type="source" width="1920" height="1005">https://raw.githubusercontent.com/diegopn/potoo-ide/main/data/screenshots/robot.png</image>
+      <caption>Follow a robot program in the simulator</caption>
+      <caption xml:lang="pt">Acompanhe um programa de robô no simulador</caption>
+      <caption xml:lang="es">Sigue un programa de robot en el simulador</caption>
+    </screenshot>
+    <screenshot>
+      <image type="source" width="1920" height="1005">https://raw.githubusercontent.com/diegopn/potoo-ide/main/data/screenshots/game-preview.png</image>
+      <caption>Run a Potigol program with the game preview</caption>
+      <caption xml:lang="pt">Execute um programa Potigol com a prévia de jogo</caption>
+      <caption xml:lang="es">Ejecuta un programa Potigol con la vista previa del juego</caption>
+    </screenshot>
+    <screenshot>
+      <image type="source" width="1920" height="1005">https://raw.githubusercontent.com/diegopn/potoo-ide/main/data/screenshots/project-wizard.png</image>
+      <caption>Choose a language when creating a project</caption>
+      <caption xml:lang="pt">Escolha uma linguagem ao criar um projeto</caption>
+      <caption xml:lang="es">Elige un lenguaje al crear un proyecto</caption>
+    </screenshot>
+  </screenshots>
   <releases>
     <release version="0.4.0" date="2026-12-02" type="stable">
       <description>
