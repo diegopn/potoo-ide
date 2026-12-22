@@ -99,6 +99,12 @@
   </description>
   <screenshots>
     <screenshot type="default">
+      <image type="source" width="1920" height="1005">https://raw.githubusercontent.com/diegopn/potoo-ide/main/data/screenshots/welcome.png</image>
+      <caption>Start a project or return to recent work</caption>
+      <caption xml:lang="pt">Inicie um projeto ou retome um trabalho recente</caption>
+      <caption xml:lang="es">Inicia un proyecto o retoma un trabajo reciente</caption>
+    </screenshot>
+    <screenshot>
       <image type="source" width="1920" height="1005">https://raw.githubusercontent.com/diegopn/potoo-ide/main/data/screenshots/learning.png</image>
       <caption>Explore code with contextual learning guidance</caption>
       <caption xml:lang="pt">Explore o código com orientações de aprendizagem contextualizadas</caption>
