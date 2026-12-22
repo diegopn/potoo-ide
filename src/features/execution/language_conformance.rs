@@ -1106,6 +1106,43 @@ DISPLAY(CAN_MOVE("forward"))"#;
 }
 
 #[test]
+fn ap_csp_robot_example_reaches_the_goal() {
+    let source = crate::languages::ap_csp::examples::SAMPLE;
+    let program = start(source.to_owned(), Language::ApCsp, None, None, false);
+    let mut world = RobotWorld::default();
+    let mut output = String::new();
+    let mut choices = [
+        "9", "2", "1", "3", "3", "1", "1", "1", "1", "2", "1", "1", "1", "1",
+    ]
+    .into_iter();
+    loop {
+        match program
+            .events
+            .recv_timeout(Duration::from_secs(5))
+            .expect("robot example should finish")
+        {
+            ExecutionEvent::RobotWorldChanged(updated) => world = updated,
+            ExecutionEvent::Output(text) => output.push_str(&text),
+            ExecutionEvent::ReplaceOutput(text) => output = text,
+            ExecutionEvent::Finished { result, .. } => {
+                result.expect("robot example should run");
+                break;
+            }
+            ExecutionEvent::InputRequested(_) => program
+                .input
+                .send(choices.next().expect("unexpected input request").to_owned())
+                .unwrap(),
+            _ => {}
+        }
+    }
+    assert_eq!((world.row(), world.column()), (0, 4));
+    assert!(output.contains("Caminho bloqueado!"), "{output}");
+    assert!(output.contains("Opção inválida."), "{output}");
+    assert!(output.contains("Você venceu!"), "{output}");
+    assert!(choices.next().is_none());
+}
+
+#[test]
 fn ap_csp_robot_world_tracks_each_debug_step() {
     let source = "MOVE_FORWARD()\nROTATE_RIGHT()\nMOVE_FORWARD()";
     let program = start(source.to_owned(), Language::ApCsp, None, None, true);
