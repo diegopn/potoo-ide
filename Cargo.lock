@@ -590,6 +590,11 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "f6b464fbc74e149a392436b17d523f769e057cb6877f6a5c4618bc6f11800548"
 
 [[package]]
+name = "potoo-algobox-interpreter"
+version = "0.3.0"
+source = "git+https://github.com/diegopn/potoo-algobox-interpreter.git?branch=main#a221922bbb7a662523395f58c29d0e19645c5005"
+
+[[package]]
 name = "potoo-ap-csp-pseudocode-interpreter"
 version = "0.4.0"
 source = "git+https://github.com/diegopn/potoo-ap-csp-pseudocode-interpreter.git?branch=main#0c43cd98b60f0a9a7f5224a66699cdabb310cb7a"
@@ -598,6 +603,16 @@ source = "git+https://github.com/diegopn/potoo-ap-csp-pseudocode-interpreter.git
 name = "potoo-calango-interpreter"
 version = "0.3.0"
 source = "git+https://github.com/diegopn/potoo-calango-interpreter.git?branch=main#798780e7243fb249d71b8db7bf26abd0f3fc83f2"
+
+[[package]]
+name = "potoo-cambridge-pseudocode-interpreter"
+version = "0.3.0"
+source = "git+https://github.com/diegopn/potoo-cambridge-pseudocode-interpreter.git?branch=main#aa27e4e4f2e8bb9fb22793f8c6c32d36dfc070e6"
+
+[[package]]
+name = "potoo-glossa-interpreter"
+version = "0.2.0"
+source = "git+https://github.com/diegopn/potoo-glossa-interpreter.git?branch=main#11dfe5eb05921eb6aa2942ec53dc3eb7dfd3c91f"
 
 [[package]]
 name = "potoo-gportugol-interpreter"
@@ -609,9 +624,13 @@ name = "potoo-ide"
 version = "0.5.0"
 dependencies = [
  "gtk4",
+ "potoo-algobox-interpreter",
  "potoo-ap-csp-pseudocode-interpreter",
  "potoo-calango-interpreter",
+ "potoo-cambridge-pseudocode-interpreter",
+ "potoo-glossa-interpreter",
  "potoo-gportugol-interpreter",
+ "potoo-lse-interpreter",
  "potoo-mapler-interpreter",
  "potoo-portugol-interpreter",
  "potoo-potigol-interpreter",
@@ -621,6 +640,11 @@ dependencies = [
  "relm4",
  "sourceview5",
 ]
+
+[[package]]
+name = "potoo-lse-interpreter"
+version = "0.3.0"
+source = "git+https://github.com/diegopn/potoo-lse-interpreter.git?branch=main#7739ef22cc65d11a231e129b9ad646cf456ceaa1"
 
 [[package]]
 name = "potoo-mapler-interpreter"

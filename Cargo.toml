@@ -27,6 +27,10 @@ potoo-mapler-interpreter = { git = "https://github.com/diegopn/potoo-portugol-ma
 potoo-pseint-interpreter = { git = "https://github.com/diegopn/potoo-pseint-interpreter.git", branch = "main" }
 potoo-sl-interpreter = { git = "https://github.com/diegopn/potoo-sl-interpreter.git", branch = "main" }
 potoo-ap-csp-pseudocode-interpreter = { git = "https://github.com/diegopn/potoo-ap-csp-pseudocode-interpreter.git", branch = "main" }
+potoo-glossa-interpreter = { git = "https://github.com/diegopn/potoo-glossa-interpreter.git", branch = "main" }
+potoo-cambridge-pseudocode-interpreter = { git = "https://github.com/diegopn/potoo-cambridge-pseudocode-interpreter.git", branch = "main" }
+potoo-algobox-interpreter = { git = "https://github.com/diegopn/potoo-algobox-interpreter.git", branch = "main" }
+potoo-lse-interpreter = { git = "https://github.com/diegopn/potoo-lse-interpreter.git", branch = "main" }
 
 [profile.release]
 lto = "thin"
