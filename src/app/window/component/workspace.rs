@@ -19,6 +19,8 @@ pub(in crate::app::window) struct WorkspaceUi {
     pub(super) problems_tab: gtk::Button,
     pub(super) problems_list: gtk::Box,
     pub(super) input_entry: gtk::Entry,
+    pub(super) input_row: gtk::Box,
+    pub(super) input_submit: gtk::Button,
     pub(super) output_status: gtk::Label,
     pub(super) debugger_start: gtk::Button,
     pub(super) debugger_controls: gtk::Stack,
@@ -74,11 +76,6 @@ fn build_program_input(ui_language: UiLanguage) -> gtk::Entry {
         ui_language,
         "Pressione Esc para cancelar a execução.",
     )));
-    input_entry.set_margin_start(12);
-    input_entry.set_margin_end(12);
-    input_entry.set_margin_top(6);
-    input_entry.set_margin_bottom(6);
-    input_entry.set_visible(false);
     input_entry
 }
 
@@ -225,6 +222,16 @@ pub(super) fn build_workspace_ui(
     let debugger_variables = output_ui.debugger_variables;
     let debugger_learning = output_ui.debugger_learning;
     let input_entry = build_program_input(ui_language);
+    let input_submit = gtk::Button::with_label(tr(ui_language, "Enviar"));
+    input_submit.add_css_class("potoo-program-input-submit");
+    let input_row = gtk::Box::new(gtk::Orientation::Horizontal, 8);
+    input_row.set_margin_start(12);
+    input_row.set_margin_end(12);
+    input_row.set_margin_top(6);
+    input_row.set_margin_bottom(6);
+    input_row.append(&input_entry);
+    input_row.append(&input_submit);
+    input_row.set_visible(false);
     let output_status = gtk::Label::new(Some(tr(ui_language, "Pronto para executar")));
     output_status.set_xalign(0.0);
     output_status.add_css_class("potoo-muted");
@@ -239,7 +246,7 @@ pub(super) fn build_workspace_ui(
     let output_area = gtk::Box::new(gtk::Orientation::Vertical, 0);
     output_area.add_css_class("potoo-output-area");
     output_area.append(&output_panel);
-    output_area.append(&input_entry);
+    output_area.append(&input_row);
     output_area.append(&output_status_row);
 
     let editor_output = gtk::Paned::new(gtk::Orientation::Vertical);
@@ -337,6 +344,8 @@ pub(super) fn build_workspace_ui(
         sender_for_program_input.input(MainWindowMsg::SubmitProgramInput(entry.text().to_string()));
         entry.set_text("");
     });
+    let entry_for_submit = input_entry.clone();
+    input_submit.connect_clicked(move |_| entry_for_submit.emit_activate());
 
     let sender_for_character_input = sender.clone();
     input_entry.connect_changed(move |entry| {
@@ -436,6 +445,8 @@ pub(super) fn build_workspace_ui(
         problems_tab,
         problems_list,
         input_entry,
+        input_row,
+        input_submit,
         output_status,
         debugger_start,
         debugger_controls,

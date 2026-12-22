@@ -52,7 +52,7 @@ impl MainWindow {
         let debugger_available = view.debugger_available;
         if ui.displayed_input_requested != self.input_requested {
             ui.workspace_ui()
-                .input_entry
+                .input_row
                 .set_visible(self.input_requested);
             if self.input_requested {
                 if let Some(prompt) = &self.input_prompt {
@@ -325,6 +325,9 @@ impl MainWindow {
         if ui.displayed_run_active != execution_active
             || ui.displayed_run_language != self.ui_language
         {
+            ui.workspace_ui()
+                .input_submit
+                .set_label(self.text("Enviar"));
             if execution_active && !ui.displayed_run_active {
                 ui.workspace_ui().code_view.completion().hide();
             }

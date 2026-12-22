@@ -414,6 +414,7 @@ pub(in crate::app::window) const UI_TRANSLATION_KEYS: &[&str] = &[
     "Parar depuração",
     "O programa terminou com um erro.",
     "Digite um valor e pressione Enter",
+    "Enviar",
     "O interpretador foi encerrado antes de concluir o programa.",
     "Não foi possível concluir a execução.",
     "Não foi possível enviar a entrada ao programa.",

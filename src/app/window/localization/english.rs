@@ -797,6 +797,7 @@ pub(super) fn translate(portuguese: &'static str) -> &'static str {
             "error found; earlier code was not executed"
         }
         "depuração" => "debugging",
+        "Enviar" => "Send",
         "Digite um valor e pressione Enter" => "Enter a value and press Enter",
         "O interpretador foi encerrado antes de concluir o programa." => {
             "The interpreter exited before the program finished."
