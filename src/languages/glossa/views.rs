@@ -63,6 +63,23 @@ pub(crate) fn without_literals_and_comments(source: &str) -> String {
     result
 }
 
+// Keep the first physical line number so callers can still locate the statement.
+pub(super) fn logical_lines(masked: &str) -> Vec<(usize, String)> {
+    let mut statements: Vec<(usize, String)> = Vec::new();
+    for (index, raw) in masked.lines().enumerate() {
+        let raw = raw.trim();
+        if let Some(rest) = raw.strip_prefix('&')
+            && let Some((_, statement)) = statements.last_mut()
+        {
+            statement.push(' ');
+            statement.push_str(rest.trim());
+        } else {
+            statements.push((index, raw.to_owned()));
+        }
+    }
+    statements
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -295,7 +295,7 @@ static PROFILES: [LanguageProfile; 13] = [
         case_sensitive_identifiers: false,
         declared_array_bounds: None,
         debugger_prefix: None,
-        supports_step_debugging: false,
+        supports_step_debugging: true,
         completion: Some(&crate::languages::pseudolanguage_completion::GLOSSA),
         execution: crate::languages::glossa::runtime::execute,
         learning: Some(crate::languages::glossa::learning::profile_adapter),

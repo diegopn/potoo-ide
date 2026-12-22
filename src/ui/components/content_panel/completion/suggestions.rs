@@ -46,6 +46,7 @@ pub(crate) fn suggestions(
             replace_range,
             context.needs_quote,
             true,
+            language,
         );
     }
 
@@ -66,7 +67,14 @@ pub(crate) fn suggestions(
                     None,
                 );
             }
-            return filtered_result(candidates, member_prefix, replace_range, false, true);
+            return filtered_result(
+                candidates,
+                member_prefix,
+                replace_range,
+                false,
+                true,
+                language,
+            );
         }
     }
 
@@ -147,7 +155,7 @@ pub(crate) fn suggestions(
         );
     }
 
-    filtered_result(candidates, prefix, replace_range, false, manual)
+    filtered_result(candidates, prefix, replace_range, false, manual, language)
 }
 
 fn filtered_result(
@@ -156,11 +164,19 @@ fn filtered_result(
     replace_range: Range<usize>,
     append_closing_quote: bool,
     contextual: bool,
+    language: Language,
 ) -> Option<CompletionResult> {
-    let folded_prefix = prefix.to_lowercase();
+    let fold = |text: &str| {
+        if language == Language::Glossa {
+            text.to_uppercase()
+        } else {
+            text.to_lowercase()
+        }
+    };
+    let folded_prefix = fold(&prefix);
     let items: Vec<_> = candidates
         .into_iter()
-        .filter(|item| item.label.to_lowercase().starts_with(&folded_prefix))
+        .filter(|item| fold(&item.label).starts_with(&folded_prefix))
         .collect();
     if items.is_empty() || (!contextual && folded_prefix.chars().count() < 2) {
         return None;

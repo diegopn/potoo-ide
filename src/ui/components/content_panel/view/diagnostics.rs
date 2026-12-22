@@ -44,7 +44,12 @@ pub(crate) fn show_diagnostics(
         button.set_hexpand(true);
         button.add_css_class("potoo-problem-row");
         button.add_css_class(severity.2);
-        button.set_tooltip_text(Some(&diagnostic.message));
+        let glossa = diagnostic.language == Language::Glossa;
+        let localized = glossa
+            .then(|| super::learning::localize_glossa_diagnostic(&diagnostic.message, language))
+            .flatten();
+        let display_message = localized.as_deref().unwrap_or(&diagnostic.message);
+        button.set_tooltip_text(Some(display_message));
 
         let content = gtk::Box::new(gtk::Orientation::Vertical, 5);
         content.set_margin_start(8);
@@ -72,12 +77,21 @@ pub(crate) fn show_diagnostics(
         heading.append(&location);
         content.append(&heading);
 
-        let message = gtk::Label::new(Some(&diagnostic.message));
+        let message = gtk::Label::new(Some(display_message));
         message.set_xalign(0.0);
         message.set_wrap(true);
         message.set_selectable(true);
         message.add_css_class("potoo-problem-message");
         content.append(&message);
+        if glossa
+            && let Some(suggestion) =
+                crate::languages::glossa::diagnostics::suggestion(&diagnostic.message)
+        {
+            let hint = gtk::Label::new(Some(tr(language, suggestion)));
+            hint.set_xalign(0.0);
+            hint.set_wrap(true);
+            content.append(&hint);
+        }
         button.set_child(Some(&content));
 
         let sender = sender.clone();

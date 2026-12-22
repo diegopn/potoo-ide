@@ -94,6 +94,10 @@ pub(crate) fn build_output_panel(
         language,
         "Avançar um passo",
     ))]);
+    let debugger_continue = gtk::Button::with_label(tr(language, "Continuar"));
+    debugger_continue.set_tooltip_text(Some(tr(language, "Continuar")));
+    debugger_continue.add_css_class("potoo-debugger-action");
+    debugger_continue.set_hexpand(true);
     let debugger_stop = gtk::Button::new();
     let stop_content = gtk::Box::new(gtk::Orientation::Horizontal, 8);
     stop_content.set_halign(gtk::Align::Center);
@@ -112,12 +116,16 @@ pub(crate) fn build_output_panel(
     debugger_step.add_css_class("potoo-debugger-step");
     debugger_step.set_hexpand(true);
     controls.append(&debugger_step);
+    controls.append(&debugger_continue);
     let sender_for_start = sender.clone();
     connect_debugger_start(&debugger_start, &debugger_controls, move || {
         sender_for_start.input(MainWindowMsg::StartDebug);
     });
     let sender_for_step = sender.clone();
     debugger_step.connect_clicked(move |_| sender_for_step.input(MainWindowMsg::StepDebug));
+    let sender_for_continue = sender.clone();
+    debugger_continue
+        .connect_clicked(move |_| sender_for_continue.input(MainWindowMsg::ContinueDebug));
     debugger_stop.connect_clicked(move |_| sender.input(MainWindowMsg::StopDebug));
     debugger_controls.add_named(&debugger_start, Some("start"));
     debugger_controls.add_named(&controls, Some("controls"));
@@ -189,6 +197,7 @@ pub(crate) fn build_output_panel(
         debugger_controls,
         debugger_start,
         debugger_step,
+        debugger_continue,
         debugger_stop,
         debugger_position,
         debugger_variables,

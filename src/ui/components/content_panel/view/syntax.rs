@@ -386,7 +386,7 @@ fn apply_syntax_highlights(
             }
         }
 
-        if chars[index] == '"' {
+        if chars[index] == '"' && language != Language::Glossa {
             let first = index;
             index += 1;
             while index < chars.len() {
@@ -417,6 +417,9 @@ fn apply_syntax_highlights(
             let first = index;
             index += 1;
             while index < chars.len() {
+                if language == Language::Glossa && chars[index] == '\n' {
+                    break;
+                }
                 if language != Language::Glossa && chars[index] == '\\' {
                     index = (index + 2).min(chars.len());
                     continue;
@@ -565,10 +568,19 @@ fn matching_delimiters(chars: &[char], language: Language) -> Vec<(usize, usize)
             continue;
         }
 
-        if current == '"' || current == '\'' {
+        if (current == '"' && language != Language::Glossa)
+            || (current == '\''
+                && matches!(
+                    language,
+                    Language::Glossa | Language::Calango | Language::Cambridge | Language::Lse
+                ))
+        {
             let quote = current;
             index += 1;
             while index < chars.len() {
+                if language == Language::Glossa && chars[index] == '\n' {
+                    break;
+                }
                 if language != Language::Glossa && chars[index] == '\\' {
                     index = (index + 2).min(chars.len());
                     continue;
@@ -590,7 +602,7 @@ fn matching_delimiters(chars: &[char], language: Language) -> Vec<(usize, usize)
             continue;
         }
 
-        if current == '/' && next == Some('/') {
+        if language != Language::Glossa && current == '/' && next == Some('/') {
             index += 2;
             while index < chars.len() && chars[index] != '\n' {
                 index += 1;
@@ -821,6 +833,25 @@ mod syntax_cache_tests {
             let chars: Vec<char> = source.chars().collect();
             assert_eq!(matching_delimiters(&chars, language), expected);
         }
+    }
+
+    #[test]
+    fn glossa_delimiters_ignore_escaped_quotes_and_comments_until_line_end() {
+        let source = "α('!'' ]') ! (\nβ[1]";
+        let chars: Vec<_> = source.chars().collect();
+        let pairs = matching_delimiters(&chars, Language::Glossa);
+        let opening = chars.iter().position(|c| *c == '(').unwrap();
+        let closing = chars.iter().position(|c| *c == ')').unwrap();
+        let bracket = chars.iter().rposition(|c| *c == '[').unwrap();
+        assert_eq!(
+            pairs,
+            vec![
+                (opening, closing),
+                (closing, opening),
+                (bracket, bracket + 2),
+                (bracket + 2, bracket),
+            ]
+        );
     }
 
     #[test]

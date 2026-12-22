@@ -38,6 +38,13 @@ mod tests {
     use crate::languages::model::Language;
 
     #[test]
+    fn glossa_completion_matches_final_sigma_in_either_case() {
+        let source = "ΠΡΟΓΡΑΜΜΑ P\nΜΕΤΑΒΛΗΤΕΣ\nΑΚΕΡΑΙΕΣ: κόσμος\nΑΡΧΗ\nΚΌΣ";
+        let result = suggestions(Language::Glossa, source, source.chars().count(), false).unwrap();
+        assert!(result.items.iter().any(|item| item.label == "κόσμος"));
+    }
+
+    #[test]
     fn offers_completion_for_pseint_sl_and_ap_csp() {
         for (language, source, expected) in [
             (Language::PseInt, "Definir nota Como Real\nno", "nota"),

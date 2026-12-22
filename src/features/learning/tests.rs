@@ -1255,3 +1255,26 @@ fn pseudolanguage_routines_preserve_parameter_modes() {
     assert_eq!(function.return_type.as_deref(), Some("INTEGER"));
     assert!(!function.parameters[0].by_reference);
 }
+
+#[test]
+fn glossa_learning_extracts_conditions_and_output_from_continuations() {
+    let source = "ΠΡΟΓΡΑΜΜΑ P\nΜΕΤΑΒΛΗΤΕΣ\nΑΚΕΡΑΙΕΣ:α\nΑΡΧΗ\nΑΝ(α > 0)\n& ΤΟΤΕ\nΓΡΑΨΕ α,\n& 2\nΤΕΛΟΣ_ΑΝ\nΤΕΛΟΣ_ΠΡΟΓΡΑΜΜΑΤΟΣ";
+    for line in [5, 6] {
+        let hint = learning_hint(source, line, Language::Glossa);
+        assert_eq!(hint.topic, LearningTopic::Decision);
+        assert_eq!(hint.expression.as_deref(), Some("α > 0"));
+    }
+    for line in [7, 8] {
+        let hint = learning_hint(source, line, Language::Glossa);
+        assert_eq!(hint.topic, LearningTopic::Output);
+        assert!(hint.expression.as_deref().unwrap().contains("2"));
+    }
+}
+
+#[test]
+fn glossa_learning_preserves_separate_parenthesized_conditions() {
+    let source =
+        "ΠΡΟΓΡΑΜΜΑ P\nΑΡΧΗ\nΑΝ (ΑΛΗΘΗΣ) ΚΑΙ (ΨΕΥΔΗΣ) ΤΟΤΕ\nΓΡΑΨΕ 1\nΤΕΛΟΣ_ΑΝ\nΤΕΛΟΣ_ΠΡΟΓΡΑΜΜΑΤΟΣ";
+    let hint = learning_hint(source, 3, Language::Glossa);
+    assert_eq!(hint.expression.as_deref(), Some("(ΑΛΗΘΗΣ) ΚΑΙ (ΨΕΥΔΗΣ)"));
+}

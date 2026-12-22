@@ -59,6 +59,7 @@ pub(crate) struct OutputPanelUi {
     pub(crate) debugger_controls: gtk::Stack,
     pub(crate) debugger_start: gtk::Button,
     pub(crate) debugger_step: gtk::Button,
+    pub(crate) debugger_continue: gtk::Button,
     pub(crate) debugger_stop: gtk::Button,
     pub(crate) debugger_position: gtk::Label,
     pub(crate) debugger_variables: gtk::TextBuffer,

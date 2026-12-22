@@ -1,113 +1,772 @@
-//! The pinned API exposes only input and output callbacks. It has no statement
-//! events, resumable execution or access to live frames. Step debugging cannot
-//! be provided without those facilities. Cancellation is observed at host calls
-//! and while waiting for input; computation without host calls runs until the
-//! interpreter finishes or reaches its execution limit.
-use std::io;
+//! Run the interpreter in a child process so cancellation also interrupts
+//! computation that never calls the host.
+use std::io::{self, Read, Write};
+use std::process::{Child, Command, Stdio};
+use std::sync::mpsc::{self, RecvTimeoutError};
+use std::time::Duration;
 
 use crate::features::execution::{
-    DiagnosticKind, ExecutionDiagnostic, InputPrompt, STOP_SENTINEL, WorkerIo,
+    ControlAction, DebugPauseReason, DiagnosticKind, ExecutionDiagnostic, InputPrompt,
+    STOP_SENTINEL, WorkerIo,
 };
 use potoo_glossa_interpreter::{Host, RunError, Value};
 
-struct GlossaHost<'a> {
-    io: &'a mut WorkerIo,
-}
+const MAGIC: &[u8] = b"PGW1";
+const MAX_FRAME: usize = 64 * 1024 * 1024;
 
-impl GlossaHost<'_> {
-    fn check_stop(&mut self) -> io::Result<()> {
-        if self.io.poll_stop() {
-            self.io.stopped = true;
-            return Err(io::Error::other(STOP_SENTINEL));
-        }
-        Ok(())
+fn send_frame(stream: &mut impl Write, tag: u8, data: &str) -> io::Result<()> {
+    let length = u32::try_from(data.len()).map_err(io::Error::other)?;
+    if data.len() > MAX_FRAME {
+        return Err(io::Error::other("mensagem de execução muito grande"));
     }
+    stream.write_all(MAGIC)?;
+    stream.write_all(&[tag])?;
+    stream.write_all(&length.to_le_bytes())?;
+    stream.write_all(data.as_bytes())?;
+    stream.flush()
 }
 
-impl Host for GlossaHost<'_> {
+fn receive_frame(stream: &mut impl Read) -> io::Result<(u8, String)> {
+    let mut matched = 0;
+    while matched < MAGIC.len() {
+        let mut byte = [0];
+        stream.read_exact(&mut byte)?;
+        if byte[0] == MAGIC[matched] {
+            matched += 1;
+        } else {
+            matched = usize::from(byte[0] == MAGIC[0]);
+        }
+    }
+    let mut header = [0; 5];
+    stream.read_exact(&mut header)?;
+    let length = u32::from_le_bytes(header[1..].try_into().unwrap()) as usize;
+    if length > MAX_FRAME {
+        return Err(io::Error::other("mensagem de execução muito grande"));
+    }
+    let mut data = vec![0; length];
+    stream.read_exact(&mut data)?;
+    let data = String::from_utf8(data).map_err(io::Error::other)?;
+    Ok((header[0], data))
+}
+
+struct ChildHost<R, W> {
+    input: R,
+    output: W,
+    debug_enabled: bool,
+}
+
+impl<R: Read, W: Write> Host for ChildHost<R, W> {
     fn read_values(&mut self, count: usize) -> io::Result<Vec<String>> {
-        let mut values = Vec::with_capacity(count);
+        let mut values = Vec::new();
         for _ in 0..count {
-            self.check_stop()?;
-            let input = self
-                .io
-                .send_input_prompt(InputPrompt {
-                    variable_name: None,
-                    data_type: None,
-                    immediate_character: false,
-                })
-                .map_err(io::Error::other)?;
-            values.push(input.trim_end_matches(['\r', '\n']).to_owned());
+            send_frame(&mut self.output, b'I', "")?;
+            let (tag, value) = receive_frame(&mut self.input)?;
+            if tag != b'V' {
+                return Err(io::Error::other("resposta de entrada inválida"));
+            }
+            values.push(value.trim_end_matches(['\r', '\n']).to_owned());
         }
         Ok(values)
     }
 
     fn write_values(&mut self, values: &[Value]) -> io::Result<()> {
-        self.check_stop()?;
         let line = values
             .iter()
             .map(ToString::to_string)
             .collect::<Vec<_>>()
             .join(" ");
-        self.io.write_limited(&format!("{line}\n"));
-        Ok(())
+        send_frame(&mut self.output, b'O', &format!("{line}\n"))
     }
 }
 
-pub(crate) fn execute(source: &str, io: &mut WorkerIo) -> Result<(), Vec<ExecutionDiagnostic>> {
-    let program = potoo_glossa_interpreter::parse(source).map_err(|diagnostics| {
-        diagnostics
-            .into_iter()
-            .map(|diagnostic| ExecutionDiagnostic {
-                kind: if diagnostic.message.starts_with("unexpected character")
-                    || diagnostic.message == "unterminated character literal"
-                {
-                    DiagnosticKind::Lexical
-                } else {
-                    DiagnosticKind::Syntax
-                },
-                message: diagnostic.message,
-                line: diagnostic.span.line,
-                column: diagnostic.span.column,
-            })
+fn encode_snapshot(span: super::debug_vm::Span, variables: Vec<(String, String)>) -> String {
+    let mut data = format!("{}:{}:", span.line, span.column);
+    for (name, value) in variables {
+        data.push_str(&format!("{}:{name}{}:{value}", name.len(), value.len()));
+    }
+    data
+}
+
+fn decode_snapshot(mut data: &str) -> Option<(usize, usize, Vec<(String, String)>)> {
+    fn number(data: &mut &str) -> Option<usize> {
+        let (n, rest) = data.split_once(':')?;
+        *data = rest;
+        n.parse().ok()
+    }
+    fn field(data: &mut &str) -> Option<String> {
+        let size = number(data)?;
+        let value = data.get(..size)?.to_owned();
+        *data = data.get(size..)?;
+        Some(value)
+    }
+    let line = number(&mut data)?;
+    let column = number(&mut data)?;
+    let mut variables = Vec::new();
+    while !data.is_empty() {
+        variables.push((field(&mut data)?, field(&mut data)?));
+    }
+    Some((line, column, variables))
+}
+
+impl<R: Read, W: Write> super::debug_vm::Host for ChildHost<R, W> {
+    fn wants_debug_step(&self) -> bool {
+        self.debug_enabled
+    }
+
+    fn debug_step(
+        &mut self,
+        span: super::debug_vm::Span,
+        variables: Vec<(String, String)>,
+    ) -> io::Result<()> {
+        send_frame(&mut self.output, b'B', &encode_snapshot(span, variables))?;
+        let (tag, action) = receive_frame(&mut self.input)?;
+        if tag != b'V' {
+            return Err(io::Error::other("controle de depuração inválido"));
+        }
+        match action.as_str() {
+            "S" => Ok(()),
+            "C" => {
+                self.debug_enabled = false;
+                Ok(())
+            }
+            _ => Err(io::Error::other("controle de depuração inválido")),
+        }
+    }
+
+    fn read_values(&mut self, count: usize) -> io::Result<Vec<String>> {
+        Host::read_values(self, count)
+    }
+
+    fn write_values(&mut self, values: &[super::debug_vm::Value]) -> io::Result<()> {
+        let line = values
+            .iter()
+            .map(ToString::to_string)
             .collect::<Vec<_>>()
-    })?;
-    let mut host = GlossaHost { io };
-    host.check_stop().map_err(|error| {
-        vec![ExecutionDiagnostic {
-            kind: DiagnosticKind::Runtime,
-            message: error.to_string(),
-            line: 1,
-            column: 1,
-        }]
-    })?;
-    potoo_glossa_interpreter::execute(&program, &mut host).map_err(|error| match error {
-        RunError::Parse(diagnostics) => diagnostics
-            .into_iter()
-            .map(|diagnostic| ExecutionDiagnostic {
-                kind: if diagnostic.message.starts_with("unexpected character")
-                    || diagnostic.message == "unterminated character literal"
-                {
-                    DiagnosticKind::Lexical
-                } else {
-                    DiagnosticKind::Syntax
-                },
-                message: diagnostic.message,
-                line: diagnostic.span.line,
-                column: diagnostic.span.column,
-            })
-            .collect(),
+            .join(" ");
+        send_frame(&mut self.output, b'O', &format!("{line}\n"))
+    }
+}
+
+fn run_debug(
+    source: &str,
+    host: &mut impl super::debug_vm::Host,
+) -> Result<(), Vec<ExecutionDiagnostic>> {
+    use super::debug_vm::{Diagnostic, RunError};
+    fn diagnostic(d: Diagnostic) -> ExecutionDiagnostic {
+        ExecutionDiagnostic {
+            kind: if d.message.starts_with("unexpected character")
+                || d.message == "unterminated character literal"
+            {
+                DiagnosticKind::Lexical
+            } else {
+                DiagnosticKind::Syntax
+            },
+            message: d.message,
+            line: d.span.line,
+            column: d.span.column,
+        }
+    }
+    super::debug_vm::run(source, host).map_err(|error| match error {
+        RunError::Parse(errors) => errors.into_iter().map(diagnostic).collect(),
         RunError::Runtime(error) => vec![ExecutionDiagnostic {
             kind: DiagnosticKind::Runtime,
             message: error.message,
             line: error.span.line,
             column: error.span.column,
         }],
-        RunError::Host(error) => vec![ExecutionDiagnostic {
-            kind: DiagnosticKind::Runtime,
-            message: error.to_string(),
-            line: 1,
-            column: 1,
-        }],
+        RunError::Host(error) => vec![runtime_error(error.to_string())],
     })
+}
+
+fn parse_diagnostic(diagnostic: potoo_glossa_interpreter::Diagnostic) -> ExecutionDiagnostic {
+    ExecutionDiagnostic {
+        kind: if diagnostic.message.starts_with("unexpected character")
+            || diagnostic.message == "unterminated character literal"
+        {
+            DiagnosticKind::Lexical
+        } else {
+            DiagnosticKind::Syntax
+        },
+        message: diagnostic.message,
+        line: diagnostic.span.line,
+        column: diagnostic.span.column,
+    }
+}
+
+fn run(source: &str, host: &mut impl Host) -> Result<(), Vec<ExecutionDiagnostic>> {
+    let program = potoo_glossa_interpreter::parse(source).map_err(|diagnostics| {
+        diagnostics
+            .into_iter()
+            .map(parse_diagnostic)
+            .collect::<Vec<_>>()
+    })?;
+    potoo_glossa_interpreter::execute(&program, host).map_err(|error| match error {
+        RunError::Parse(diagnostics) => diagnostics.into_iter().map(parse_diagnostic).collect(),
+        RunError::Runtime(error) => vec![ExecutionDiagnostic {
+            kind: DiagnosticKind::Runtime,
+            message: error.message,
+            line: error.span.line,
+            column: error.span.column,
+        }],
+        RunError::Host(error) => vec![runtime_error(error.to_string())],
+    })
+}
+
+fn runtime_error(message: String) -> ExecutionDiagnostic {
+    ExecutionDiagnostic {
+        kind: DiagnosticKind::Runtime,
+        message,
+        line: 1,
+        column: 1,
+    }
+}
+
+fn worker_protocol(input: impl Read, output: impl Write) -> io::Result<()> {
+    let mut host = ChildHost {
+        input,
+        output,
+        debug_enabled: false,
+    };
+    let (tag, source) = receive_frame(&mut host.input)?;
+    if tag != b'S' && tag != b'G' {
+        return Err(io::Error::other("código fonte inválido"));
+    }
+    host.debug_enabled = tag == b'G';
+    let result = if host.debug_enabled {
+        run_debug(&source, &mut host)
+    } else {
+        run(&source, &mut host)
+    };
+    match result {
+        Ok(()) => send_frame(&mut host.output, b'F', ""),
+        Err(diagnostics) => {
+            for diagnostic in diagnostics {
+                let kind = match diagnostic.kind {
+                    DiagnosticKind::Lexical => 0,
+                    DiagnosticKind::Syntax => 1,
+                    DiagnosticKind::Type => 2,
+                    DiagnosticKind::Runtime => 3,
+                };
+                let data = format!(
+                    "{kind}\t{}\t{}\t{}",
+                    diagnostic.line, diagnostic.column, diagnostic.message
+                );
+                send_frame(&mut host.output, b'D', &data)?;
+            }
+            send_frame(&mut host.output, b'F', "")
+        }
+    }
+}
+
+pub(crate) fn worker_main() {
+    let _ = worker_protocol(io::stdin().lock(), io::stdout().lock());
+}
+
+struct ChildGuard(Child);
+
+impl Drop for ChildGuard {
+    fn drop(&mut self) {
+        let _ = self.0.kill();
+        let _ = self.0.wait();
+    }
+}
+
+fn decode_diagnostic(data: &str) -> Option<ExecutionDiagnostic> {
+    let mut fields = data.splitn(4, '\t');
+    let kind = match fields.next()? {
+        "0" => DiagnosticKind::Lexical,
+        "1" => DiagnosticKind::Syntax,
+        "2" => DiagnosticKind::Type,
+        "3" => DiagnosticKind::Runtime,
+        _ => return None,
+    };
+    Some(ExecutionDiagnostic {
+        kind,
+        line: fields.next()?.parse().ok()?,
+        column: fields.next()?.parse().ok()?,
+        message: fields.next()?.to_owned(),
+    })
+}
+
+fn execute_with_command(
+    source: &str,
+    io: &mut WorkerIo,
+    mut command: Command,
+) -> Result<(), Vec<ExecutionDiagnostic>> {
+    let failure = |message: String| vec![runtime_error(message)];
+    if io.poll_stop() {
+        io.stopped = true;
+        return Err(failure(STOP_SENTINEL.to_owned()));
+    }
+    let child = command
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()
+        .map_err(|error| failure(error.to_string()))?;
+    let mut child = ChildGuard(child);
+    let mut input = child.0.stdin.take().unwrap();
+    let mut output = child.0.stdout.take().unwrap();
+    // Pipe writes may block for large source files or input values. Keep them
+    // off the cancellation thread too. Killing the child closes the pipe.
+    let (write_sender, write_receiver) = mpsc::channel::<(u8, String)>();
+    std::thread::spawn(move || {
+        for (tag, data) in write_receiver {
+            if send_frame(&mut input, tag, &data).is_err() {
+                break;
+            }
+        }
+    });
+    write_sender
+        .send((if io.debugging { b'G' } else { b'S' }, source.to_owned()))
+        .map_err(|error| failure(error.to_string()))?;
+
+    // Keep blocking pipe reads off the cancellation thread. A bounded channel
+    // applies backpressure when the program produces output rapidly.
+    let (sender, receiver) = mpsc::sync_channel(16);
+    std::thread::spawn(move || {
+        loop {
+            let frame = receive_frame(&mut output);
+            let failed = frame.is_err();
+            if sender.send(frame).is_err() || failed {
+                break;
+            }
+        }
+    });
+    let mut diagnostics = Vec::new();
+    let mut stepped = false;
+    loop {
+        if io.poll_stop() {
+            io.stopped = true;
+            return Err(failure(STOP_SENTINEL.to_owned()));
+        }
+        let (tag, data) = match receiver.recv_timeout(Duration::from_millis(20)) {
+            Ok(Ok(frame)) => frame,
+            Ok(Err(error)) => return Err(failure(error.to_string())),
+            Err(RecvTimeoutError::Timeout) => continue,
+            Err(RecvTimeoutError::Disconnected) => {
+                return Err(failure("execução interrompida".to_owned()));
+            }
+        };
+        match tag {
+            b'O' => {
+                io.write_limited(&data);
+            }
+            b'I' => {
+                let value = io
+                    .send_input_prompt(InputPrompt {
+                        variable_name: None,
+                        data_type: None,
+                        immediate_character: false,
+                    })
+                    .map_err(failure)?;
+                write_sender
+                    .send((b'V', value))
+                    .map_err(|error| failure(error.to_string()))?;
+            }
+            b'B' => {
+                let (line, column, variables) = decode_snapshot(&data)
+                    .ok_or_else(|| failure("estado de depuração inválido".to_owned()))?;
+                let reason = if stepped {
+                    DebugPauseReason::Step
+                } else {
+                    DebugPauseReason::Debug
+                };
+                let snapshot = WorkerIo::execution_snapshot(line, column, variables, Some(reason));
+                let action = io.await_action(snapshot).map_err(failure)?;
+                match action {
+                    ControlAction::Stop => {
+                        io.stopped = true;
+                        return Err(failure(STOP_SENTINEL.to_owned()));
+                    }
+                    ControlAction::Continue => {
+                        io.debugging = false;
+                        write_sender
+                            .send((b'V', "C".to_owned()))
+                            .map_err(|error| failure(error.to_string()))?;
+                    }
+                    ControlAction::Step => {
+                        stepped = true;
+                        write_sender
+                            .send((b'V', "S".to_owned()))
+                            .map_err(|error| failure(error.to_string()))?;
+                    }
+                }
+            }
+            b'D' => diagnostics.push(
+                decode_diagnostic(&data)
+                    .ok_or_else(|| failure("diagnóstico inválido".to_owned()))?,
+            ),
+            b'F' => {
+                return if diagnostics.is_empty() {
+                    Ok(())
+                } else {
+                    Err(diagnostics)
+                };
+            }
+            _ => return Err(failure("mensagem de execução inválida".to_owned())),
+        }
+    }
+}
+
+pub(crate) fn execute(source: &str, io: &mut WorkerIo) -> Result<(), Vec<ExecutionDiagnostic>> {
+    let executable =
+        std::env::current_exe().map_err(|error| vec![runtime_error(error.to_string())])?;
+    let mut command = Command::new(executable);
+    #[cfg(not(test))]
+    command.arg("--glossa-worker");
+    #[cfg(test)]
+    command
+        .args([
+            "--exact",
+            "languages::glossa::runtime::tests::child_entry",
+            "--nocapture",
+            "--test-threads=1",
+        ])
+        .env("POTO0_GLOSSA_TEST_CHILD", "1");
+    execute_with_command(source, io, command)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::features::execution::{ControlAction, ExecutionEvent, start};
+    use crate::languages::model::Language;
+
+    #[test]
+    fn child_entry() {
+        if std::env::var_os("POTO0_GLOSSA_TEST_CHILD").is_some() {
+            worker_main();
+        }
+    }
+
+    #[test]
+    fn continuous_computation_can_be_stopped() {
+        let source = format!(
+            "ΠΡΟΓΡΑΜΜΑ P\nΜΕΤΑΒΛΗΤΕΣ\nΑΚΕΡΑΙΕΣ: x\nΑΡΧΗ\nx <- 0\nΓΡΑΨΕ '{}'\nΟΣΟ 1 = 1 ΕΠΑΝΑΛΑΒΕ\nx <- x + 1\nΤΕΛΟΣ_ΕΠΑΝΑΛΗΨΗΣ\nΤΕΛΟΣ_ΠΡΟΓΡΑΜΜΑΤΟΣ",
+            "a".repeat(4096)
+        );
+        let program = start(source, Language::Glossa, None, None, false);
+        assert!(matches!(
+            program.events.recv_timeout(Duration::from_secs(5)).unwrap(),
+            ExecutionEvent::Output(_)
+        ));
+        std::thread::sleep(Duration::from_millis(30));
+        program.control.send(ControlAction::Stop).unwrap();
+        loop {
+            match program.events.recv_timeout(Duration::from_secs(5)).unwrap() {
+                ExecutionEvent::Finished { stopped, .. } => {
+                    assert!(stopped);
+                    break;
+                }
+                _ => {}
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod debug_tests {
+    use super::super::debug_vm;
+    use super::*;
+    use crate::languages::model::Language;
+    use std::collections::VecDeque;
+
+    #[derive(Default)]
+    struct Capture {
+        input: VecDeque<String>,
+        output: Vec<String>,
+        steps: Vec<(usize, Vec<(String, String)>)>,
+    }
+
+    impl Host for Capture {
+        fn read_values(&mut self, count: usize) -> io::Result<Vec<String>> {
+            (0..count)
+                .map(|_| {
+                    self.input
+                        .pop_front()
+                        .ok_or_else(|| io::Error::other("missing input"))
+                })
+                .collect()
+        }
+
+        fn write_values(&mut self, values: &[Value]) -> io::Result<()> {
+            self.output.push(
+                values
+                    .iter()
+                    .map(ToString::to_string)
+                    .collect::<Vec<_>>()
+                    .join(" "),
+            );
+            Ok(())
+        }
+    }
+
+    impl debug_vm::Host for Capture {
+        fn wants_debug_step(&self) -> bool {
+            true
+        }
+
+        fn debug_step(
+            &mut self,
+            span: debug_vm::Span,
+            variables: Vec<(String, String)>,
+        ) -> io::Result<()> {
+            self.steps.push((span.line, variables));
+            Ok(())
+        }
+
+        fn read_values(&mut self, count: usize) -> io::Result<Vec<String>> {
+            Host::read_values(self, count)
+        }
+
+        fn write_values(&mut self, values: &[debug_vm::Value]) -> io::Result<()> {
+            self.output.push(
+                values
+                    .iter()
+                    .map(ToString::to_string)
+                    .collect::<Vec<_>>()
+                    .join(" "),
+            );
+            Ok(())
+        }
+    }
+
+    const PROGRAM: &str = r#"ΠΡΟΓΡΑΜΜΑ Test
+ΜΕΤΑΒΛΗΤΕΣ
+ΑΚΕΡΑΙΕΣ: a[3], i, total
+ΑΡΧΗ
+ΔΙΑΒΑΣΕ total
+ΓΙΑ i ΑΠΟ 1 ΜΕΧΡΙ 3 ΕΠΑΝΑΛΑΒΕ
+  a[i] <- fact(i)
+ΤΕΛΟΣ_ΕΠΑΝΑΛΗΨΗΣ
+ΚΑΛΕΣΕ add(a, total)
+ΑΡΧΗ_ΕΠΑΝΑΛΗΨΗΣ
+  total <- total + 1
+ΜΕΧΡΙΣ_ΟΤΟΥ total >= 12
+ΟΣΟ total < 14 ΕΠΑΝΑΛΑΒΕ
+  total <- total + 1
+ΤΕΛΟΣ_ΕΠΑΝΑΛΗΨΗΣ
+ΕΠΙΛΕΞΕ total
+ΠΕΡΙΠΤΩΣΗ ΑΠΟ 13 ΜΕΧΡΙ 15
+  ΓΡΑΨΕ total, a[3]
+ΠΕΡΙΠΤΩΣΗ ΑΛΛΙΩΣ
+  ΓΡΑΨΕ 0
+ΤΕΛΟΣ_ΕΠΙΛΟΓΩΝ
+ΤΕΛΟΣ_ΠΡΟΓΡΑΜΜΑΤΟΣ
+ΣΥΝΑΡΤΗΣΗ fact(n): ΑΚΕΡΑΙΑ
+ΜΕΤΑΒΛΗΤΕΣ
+ΑΚΕΡΑΙΕΣ: n
+ΑΡΧΗ
+ΑΝ n <= 1 ΤΟΤΕ
+  fact <- 1
+ΑΛΛΙΩΣ
+  fact <- n * fact(n - 1)
+ΤΕΛΟΣ_ΑΝ
+ΤΕΛΟΣ_ΣΥΝΑΡΤΗΣΗΣ
+ΔΙΑΔΙΚΑΣΙΑ add(v, s)
+ΜΕΤΑΒΛΗΤΕΣ
+ΑΚΕΡΑΙΕΣ: v[3], s, j
+ΑΡΧΗ
+ΓΙΑ j ΑΠΟ 1 ΜΕΧΡΙ 3 ΕΠΑΝΑΛΑΒΕ
+  s <- s + v[j]
+ΤΕΛΟΣ_ΕΠΑΝΑΛΗΨΗΣ
+ΤΕΛΟΣ_ΔΙΑΔΙΚΑΣΙΑΣ"#;
+
+    #[test]
+    fn debug_execution_matches_regular_execution_and_retains_frames() {
+        for source in [PROGRAM, super::super::examples::SAMPLE] {
+            let input = if source == PROGRAM {
+                vec!["0".to_owned()]
+            } else {
+                vec!["2", "8", "12"]
+                    .into_iter()
+                    .map(str::to_owned)
+                    .collect()
+            };
+            let mut regular = Capture {
+                input: input.clone().into(),
+                ..Default::default()
+            };
+            let mut debug = Capture {
+                input: input.into(),
+                ..Default::default()
+            };
+            let normal = potoo_glossa_interpreter::run(source, &mut regular);
+            let stepped = debug_vm::run(source, &mut debug);
+            assert_eq!(
+                normal.map_err(|e| e.to_string()),
+                stepped.map_err(|e| e.to_string())
+            );
+            assert_eq!(regular.output, debug.output);
+            assert!(!debug.steps.is_empty());
+            if source == PROGRAM {
+                assert!(
+                    debug.steps.iter().any(|(_, vars)| vars
+                        .iter()
+                        .any(|(name, _)| name.starts_with("FACT [1] / ")))
+                );
+                assert!(debug.steps.iter().filter(|(line, _)| *line == 6).count() >= 3);
+                assert_eq!(debug.output, ["14 6"]);
+            }
+        }
+    }
+
+    #[test]
+    fn debug_errors_match_regular_execution() {
+        for statement in ["ΓΡΑΨΕ missing", "ΓΡΑΨΕ x", "x <- 1 DIV 0", "ΓΡΑΨΕ x[1]"] {
+            let source = format!(
+                "ΠΡΟΓΡΑΜΜΑ P\nΜΕΤΑΒΛΗΤΕΣ\nΑΚΕΡΑΙΕΣ: x\nΑΡΧΗ\n{statement}\nΤΕΛΟΣ_ΠΡΟΓΡΑΜΜΑΤΟΣ"
+            );
+            let mut regular = Capture::default();
+            let mut debug = Capture::default();
+            assert_eq!(
+                potoo_glossa_interpreter::run(&source, &mut regular).map_err(|e| e.to_string()),
+                debug_vm::run(&source, &mut debug).map_err(|e| e.to_string())
+            );
+            assert_eq!(regular.output, debug.output);
+        }
+    }
+
+    #[test]
+    fn debugger_controls_step_continue_and_stop() {
+        use crate::features::execution::{ExecutionEvent, start};
+        for action in [ControlAction::Continue, ControlAction::Stop] {
+            let program = start(PROGRAM.to_owned(), Language::Glossa, None, None, true);
+            let mut pauses = 0;
+            let mut output = String::new();
+            loop {
+                match program
+                    .events
+                    .recv_timeout(Duration::from_secs(10))
+                    .unwrap()
+                {
+                    ExecutionEvent::Debugger(snapshot) => {
+                        pauses += 1;
+                        assert_eq!(snapshot.line, 5);
+                        program.control.send(action).unwrap();
+                    }
+                    ExecutionEvent::InputRequested(_) => {
+                        program.input.send("0".to_owned()).unwrap()
+                    }
+                    ExecutionEvent::Output(text) => output.push_str(&text),
+                    ExecutionEvent::Finished { result, stopped } => {
+                        assert!(result.is_ok());
+                        assert_eq!(stopped, action == ControlAction::Stop);
+                        break;
+                    }
+                    _ => {}
+                }
+            }
+            assert_eq!(pauses, 1);
+            if action == ControlAction::Continue {
+                assert_eq!(output.trim(), "14 6");
+            }
+        }
+    }
+
+    #[test]
+    fn debugger_steps_with_live_values() {
+        use crate::features::execution::{ExecutionEvent, start};
+        let source = "ΠΡΟΓΡΑΜΜΑ P\nΜΕΤΑΒΛΗΤΕΣ\nΑΚΕΡΑΙΕΣ: x\nΑΡΧΗ\nx <- 1\nx <- x + 1\nΓΡΑΨΕ x\nΤΕΛΟΣ_ΠΡΟΓΡΑΜΜΑΤΟΣ";
+        let program = start(source.to_owned(), Language::Glossa, None, None, true);
+        let mut snapshots = Vec::new();
+        let mut output = String::new();
+        loop {
+            match program
+                .events
+                .recv_timeout(Duration::from_secs(10))
+                .unwrap()
+            {
+                ExecutionEvent::Debugger(snapshot) => {
+                    snapshots.push(snapshot);
+                    program.control.send(ControlAction::Step).unwrap();
+                }
+                ExecutionEvent::Output(text) => output.push_str(&text),
+                ExecutionEvent::Finished { result, stopped } => {
+                    assert!(result.is_ok());
+                    assert!(!stopped);
+                    break;
+                }
+                _ => {}
+            }
+        }
+        assert_eq!(
+            snapshots.iter().map(|s| s.line).collect::<Vec<_>>(),
+            [5, 6, 7]
+        );
+        assert!(
+            snapshots[1]
+                .variables
+                .contains(&("X".to_owned(), "1".to_owned()))
+        );
+        assert!(
+            snapshots[2]
+                .variables
+                .contains(&("X".to_owned(), "2".to_owned()))
+        );
+        assert_eq!(output.trim(), "2");
+    }
+
+    #[test]
+    fn cancelling_a_paused_debugger_releases_the_worker() {
+        use crate::features::execution::{ExecutionEvent, start};
+        use gtk::gio::prelude::CancellableExt;
+
+        let source = "ΠΡΟΓΡΑΜΜΑ P\nΑΡΧΗ\nΓΡΑΨΕ 1\nΤΕΛΟΣ_ΠΡΟΓΡΑΜΜΑΤΟΣ";
+        let program = start(source.to_owned(), Language::Glossa, None, None, true);
+        assert!(matches!(
+            program.events.recv_timeout(Duration::from_secs(5)).unwrap(),
+            ExecutionEvent::Debugger(_)
+        ));
+        program.cancellable.cancel();
+        loop {
+            if let ExecutionEvent::Finished { stopped, result } =
+                program.events.recv_timeout(Duration::from_secs(5)).unwrap()
+            {
+                assert!(stopped);
+                assert!(result.is_ok());
+                break;
+            }
+        }
+    }
+    #[test]
+    fn debugger_steps_into_recursive_calls_and_stops_in_the_live_frame() {
+        use crate::features::execution::{ExecutionEvent, start};
+        let program = start(PROGRAM.to_owned(), Language::Glossa, None, None, true);
+        let mut recursive = false;
+        loop {
+            match program
+                .events
+                .recv_timeout(Duration::from_secs(10))
+                .unwrap()
+            {
+                ExecutionEvent::Debugger(snapshot) => {
+                    if snapshot
+                        .variables
+                        .iter()
+                        .any(|(name, _)| name.starts_with("FACT [2] / "))
+                    {
+                        assert!(
+                            snapshot
+                                .variables
+                                .iter()
+                                .any(|(name, _)| name.starts_with("FACT [1] / "))
+                        );
+                        recursive = true;
+                        program.control.send(ControlAction::Stop).unwrap();
+                    } else {
+                        program.control.send(ControlAction::Step).unwrap();
+                    }
+                }
+                ExecutionEvent::InputRequested(_) => program.input.send("0".to_owned()).unwrap(),
+                ExecutionEvent::Finished { stopped, .. } => {
+                    assert!(recursive);
+                    assert!(stopped);
+                    break;
+                }
+                _ => {}
+            }
+        }
+    }
 }

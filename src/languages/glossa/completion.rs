@@ -98,6 +98,14 @@ pub(crate) fn current_word(chars: &[char], cursor: usize) -> (usize, String) {
     (start, chars[start..cursor].iter().collect())
 }
 
+pub(crate) fn word_end(chars: &[char], cursor: usize) -> usize {
+    let mut end = cursor.min(chars.len());
+    while end < chars.len() && identifier_char(chars[end]) {
+        end += 1;
+    }
+    end
+}
+
 // Split declarations without treating commas in dimensions as separators.
 pub(super) fn declarations(text: &str) -> Vec<&str> {
     let mut depth = 0usize;
@@ -120,6 +128,7 @@ pub(super) fn declarations(text: &str) -> Vec<&str> {
 
 pub(crate) fn identifiers_at(source: &str, cursor: usize) -> Vec<String> {
     let masked = super::views::without_literals_and_comments(source);
+    let statements = super::views::logical_lines(&masked);
     let line = source.chars().take(cursor).filter(|c| *c == '\n').count();
     let mut global_constants = Vec::new();
     let mut main = Vec::new();
@@ -128,7 +137,7 @@ pub(crate) fn identifiers_at(source: &str, cursor: usize) -> Vec<String> {
     let mut routine = None;
     let mut section = String::new();
     let mut main_finished = false;
-    for (n, raw) in masked.lines().enumerate() {
+    for (_, raw) in &statements {
         let raw = raw.trim();
         let upper = raw.to_uppercase();
         let word = upper.split_whitespace().next().unwrap_or_default();
@@ -148,9 +157,7 @@ pub(crate) fn identifiers_at(source: &str, cursor: usize) -> Vec<String> {
                 section.clear();
             }
             "ΤΕΛΟΣ_ΣΥΝΑΡΤΗΣΗΣ" | "ΤΕΛΟΣ_ΔΙΑΔΙΚΑΣΙΑΣ" => {
-                if n < line {
-                    routine = None;
-                }
+                routine = None;
                 section.clear();
             }
             "ΤΕΛΟΣ_ΠΡΟΓΡΑΜΜΑΤΟΣ" => {
@@ -191,14 +198,13 @@ pub(crate) fn identifiers_at(source: &str, cursor: usize) -> Vec<String> {
                 );
             }
         }
-        // Determine the active routine separately from the scan used to collect declarations.
     }
     let mut active = None;
     let mut index = 0;
-    for (n, raw) in masked.lines().enumerate() {
+    for (n, raw) in &statements {
         let upper = raw.trim().to_uppercase();
         let word = upper.split_whitespace().next().unwrap_or_default();
-        if n > line {
+        if *n > line {
             break;
         }
         match word {
@@ -239,6 +245,26 @@ pub(crate) fn identifiers_at(source: &str, cursor: usize) -> Vec<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn continued_declarations_and_headers_respect_scope() {
+        let source = "ΠΡΟΓΡΑΜΜΑ P\nΜΕΤΑΒΛΗΤΕΣ\nΑΚΕΡΑΙΕΣ: α,\n& β[2, 3] ! κρυφό\nΑΡΧΗ\nΓΡΑΨΕ 'γ'\nΤΕΛΟΣ_ΠΡΟΓΡΑΜΜΑΤΟΣ\nΣΥΝΑΡΤΗΣΗ F(x,\n& y): ΑΚΕΡΑΙΑ\nΜΕΤΑΒΛΗΤΕΣ\nΑΚΕΡΑΙΕΣ: x,\n& y[2], τοπική\nΑΡΧΗ\nF <- x\nΤΕΛΟΣ_ΣΥΝΑΡΤΗΣΗΣ";
+        assert!(potoo_glossa_interpreter::parse(source).is_ok());
+        let at = |line: usize| {
+            source
+                .lines()
+                .take(line - 1)
+                .map(|s| s.chars().count() + 1)
+                .sum()
+        };
+        let main = identifiers_at(source, at(6));
+        assert!(main.iter().any(|s| s == "β"));
+        assert!(!main.iter().any(|s| s == "y" || s == "τοπική" || s == "γ"));
+        let local = identifiers_at(source, at(14));
+        assert!(local.iter().any(|s| s == "y"));
+        assert!(local.iter().any(|s| s == "τοπική"));
+        assert!(!local.iter().any(|s| s == "β"));
+    }
 
     #[test]
     fn scopes_include_global_constants_and_routines_but_hide_other_locals() {

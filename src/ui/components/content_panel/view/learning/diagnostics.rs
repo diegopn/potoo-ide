@@ -111,7 +111,7 @@ pub(crate) fn localize_learning_problem(
     }
 }
 
-fn localize_glossa_diagnostic(message: &str, language: UiLanguage) -> Option<String> {
+pub(crate) fn localize_glossa_diagnostic(message: &str, language: UiLanguage) -> Option<String> {
     let localized = |values: [&str; 3]| {
         values[match language {
             UiLanguage::Portuguese => 0,
@@ -121,6 +121,71 @@ fn localize_glossa_diagnostic(message: &str, language: UiLanguage) -> Option<Str
         .to_owned()
     };
     let exact = match message {
+        "expected an expression" => [
+            "Era esperada uma expressão.",
+            "Expected an expression.",
+            "Se esperaba una expresión.",
+        ],
+        "expected an identifier" => [
+            "Era esperado um identificador.",
+            "Expected an identifier.",
+            "Se esperaba un identificador.",
+        ],
+        "expected the end of the line" => [
+            "Era esperado o fim da linha.",
+            "Expected the end of the line.",
+            "Se esperaba el final de la línea.",
+        ],
+        "expected a declared data type or ΑΡΧΗ" => [
+            "Era esperado um tipo de dado ou ΑΡΧΗ.",
+            "Expected a declared data type or ΑΡΧΗ.",
+            "Se esperaba un tipo de dato o ΑΡΧΗ.",
+        ],
+        "expected a function result type" => [
+            "Era esperado o tipo de retorno da função.",
+            "Expected a function result type.",
+            "Se esperaba el tipo de retorno de la función.",
+        ],
+        "expected a Glossa statement" => [
+            "Era esperada uma instrução Glossa.",
+            "Expected a Glossa statement.",
+            "Se esperaba una instrucción Glossa.",
+        ],
+        "expected a subprogram definition" => [
+            "Era esperada uma definição de subprograma.",
+            "Expected a subprogram definition.",
+            "Se esperaba una definición de subprograma.",
+        ],
+        "array extents must be positive integer literals or constants" => [
+            "As dimensões devem ser inteiros positivos literais ou constantes.",
+            "Array extents must be positive integer literals or constants.",
+            "Las dimensiones deben ser enteros positivos literales o constantes.",
+        ],
+        "array extents must be positive" => [
+            "As dimensões devem ser positivas.",
+            "Array extents must be positive.",
+            "Las dimensiones deben ser positivas.",
+        ],
+        "a symbolic constant must have a literal value" => [
+            "Uma constante simbólica deve ter um valor literal.",
+            "A symbolic constant must have a literal value.",
+            "Una constante simbólica debe tener un valor literal.",
+        ],
+        "unexpected end of source inside a block" => [
+            "O código terminou antes do fechamento do bloco.",
+            "Unexpected end of source inside a block.",
+            "El código terminó antes del cierre del bloque.",
+        ],
+        "expression nesting exceeds the 256-level parser limit" => [
+            "A expressão excede o limite de 256 níveis do analisador.",
+            "Expression nesting exceeds the 256-level parser limit.",
+            "La expresión supera el límite de 256 niveles del analizador.",
+        ],
+        "block nesting exceeds the 256-level parser limit" => [
+            "O bloco excede o limite de 256 níveis do analisador.",
+            "Block nesting exceeds the 256-level parser limit.",
+            "El bloque supera el límite de 256 niveles del analizador.",
+        ],
         "invalid integer division" => [
             "Divisão inteira inválida.",
             "Invalid integer division.",
@@ -228,7 +293,136 @@ fn localize_glossa_diagnostic(message: &str, language: UiLanguage) -> Option<Str
             ])
         ));
     }
+    if let Some(rest) = message.strip_prefix("built-in function ")
+        && let Some(name) = rest.strip_suffix(" expects one argument")
+    {
+        return Some(format!(
+            "{name}: {}",
+            localized([
+                "A função interna exige um argumento",
+                "The built-in function expects one argument",
+                "La función integrada requiere un argumento"
+            ])
+        ));
+    }
+    if let Some(name) = message.strip_prefix("argument shape does not match parameter ") {
+        return Some(format!(
+            "{}: {name}",
+            localized([
+                "As dimensões do argumento são incompatíveis",
+                "Argument shape does not match the parameter",
+                "Las dimensiones del argumento son incompatibles"
+            ])
+        ));
+    }
+    if let Some(rest) = message.strip_prefix("value of type ")
+        && let Some((actual, expected)) = rest.split_once(" cannot be assigned to ")
+    {
+        return Some(format!(
+            "{}: {actual} → {expected}",
+            localized([
+                "Tipos incompatíveis na atribuição",
+                "Incompatible assignment types",
+                "Tipos incompatibles en la asignación"
+            ])
+        ));
+    }
+    if let Some(rest) = message.strip_prefix("argument for ")
+        && let Some((name, detail)) = rest.split_once(" has type ")
+    {
+        return Some(format!(
+            "{} {name}: {detail}",
+            localized([
+                "Tipo incompatível no argumento",
+                "Incompatible argument type",
+                "Tipo incompatible en el argumento"
+            ])
+        ));
+    }
+    if let Some(rest) = message.strip_prefix("expected ")
+        && let Some((expected, actual)) = rest.split_once(" array index(es), received ")
+    {
+        return Some(format!(
+            "{}: {expected}; {}: {actual}",
+            localized(["Índices esperados", "Expected indexes", "Índices esperados"]),
+            localized(["recebidos", "received", "recibidos"])
+        ));
+    }
+    if let Some(rest) = message.strip_suffix(" cannot be assigned")
+        && let Some(name) = rest.strip_prefix("constant ")
+    {
+        return Some(format!(
+            "{}: {name}",
+            localized([
+                "Não é possível atribuir valor à constante",
+                "Cannot assign to constant",
+                "No se puede asignar a la constante"
+            ])
+        ));
+    }
+    if let Some(rest) = message.strip_suffix(" is not a procedure") {
+        return Some(format!(
+            "{}: {rest}",
+            localized([
+                "Não é um procedimento",
+                "Not a procedure",
+                "No es un procedimiento"
+            ])
+        ));
+    }
+    if let Some(rest) = message.strip_suffix(" is not a function") {
+        return Some(format!(
+            "{}: {rest}",
+            localized(["Não é uma função", "Not a function", "No es una función"])
+        ));
+    }
+    if let Some((name, detail)) = message.split_once(" expects ")
+        && let Some((expected, actual)) = detail.split_once(" argument(s), received ")
+    {
+        return Some(format!(
+            "{name}: {} {expected}, {} {actual}",
+            localized([
+                "argumentos esperados",
+                "arguments expected",
+                "argumentos esperados"
+            ]),
+            localized(["recebidos", "received", "recibidos"])
+        ));
+    }
     None
+}
+
+#[cfg(test)]
+mod glossa_localization_tests {
+    use super::*;
+
+    #[test]
+    fn parser_messages_are_localized_without_losing_the_original_meaning() {
+        for (source, expected) in [
+            (
+                "ΠΡΟΓΡΑΜΜΑ P\nΑΡΧΗ\nΓΡΑΨΕ (\nΤΕΛΟΣ_ΠΡΟΓΡΑΜΜΑΤΟΣ",
+                "Se esperaba una expresión.",
+            ),
+            (
+                "ΠΡΟΓΡΑΜΜΑ P\nΜΕΤΑΒΛΗΤΕΣ\nΛΑΘΟΣ: x\nΑΡΧΗ\nΤΕΛΟΣ_ΠΡΟΓΡΑΜΜΑΤΟΣ",
+                "Se esperaba un tipo de dato o ΑΡΧΗ.",
+            ),
+            (
+                "ΠΡΟΓΡΑΜΜΑ P\nΜΕΤΑΒΛΗΤΕΣ\nΑΚΕΡΑΙΕΣ: a[0]\nΑΡΧΗ\nΤΕΛΟΣ_ΠΡΟΓΡΑΜΜΑΤΟΣ",
+                "Las dimensiones deben ser positivas.",
+            ),
+        ] {
+            let diagnostics = crate::languages::glossa::diagnostics::analyze(source);
+            let message = &diagnostics[0].message;
+            assert_eq!(
+                localize_glossa_diagnostic(message, UiLanguage::Spanish).as_deref(),
+                Some(expected),
+                "{message}"
+            );
+            assert!(localize_glossa_diagnostic(message, UiLanguage::Portuguese).is_some());
+            assert!(localize_glossa_diagnostic(message, UiLanguage::English).is_some());
+        }
+    }
 }
 
 fn translate_interpreter_diagnostic(message: &str, language: UiLanguage) -> Option<String> {
@@ -433,53 +627,10 @@ fn translate_interpreter_diagnostic(message: &str, language: UiLanguage) -> Opti
 }
 
 fn translate_interpreter_suggestion(suggestion: &str, language: UiLanguage) -> Option<String> {
+    if let Some(key) = crate::languages::glossa::diagnostics::suggestion_key(suggestion) {
+        return Some(tr(language, key).to_owned());
+    }
     match suggestion {
-        "Declare a variável no escopo em que é usada e confira a grafia."
-        | "Atribua um valor antes de ler a variável ou o resultado da função."
-        | "Confira as dimensões e use índices entre 1 e o limite declarado."
-        | "Confira o divisor e evite zero na divisão ou no resto."
-        | "Confira a quantidade, os tipos e as dimensões dos argumentos declarados."
-        | "Confira se os tipos dos valores são compatíveis com a operação."
-        | "Feche o texto com uma aspa simples."
-        | "Confira a estrutura da instrução e o elemento esperado nesta posição."
-        | "Use um passo diferente de zero no laço."
-        | "Confira o nome e a declaração do subprograma." => Some(
-            tr(
-                language,
-                match suggestion {
-                    "Declare a variável no escopo em que é usada e confira a grafia." => {
-                        "Declare a variável no escopo em que é usada e confira a grafia."
-                    }
-                    "Atribua um valor antes de ler a variável ou o resultado da função." => {
-                        "Atribua um valor antes de ler a variável ou o resultado da função."
-                    }
-                    "Confira as dimensões e use índices entre 1 e o limite declarado." => {
-                        "Confira as dimensões e use índices entre 1 e o limite declarado."
-                    }
-                    "Confira o divisor e evite zero na divisão ou no resto." => {
-                        "Confira o divisor e evite zero na divisão ou no resto."
-                    }
-                    "Confira a quantidade, os tipos e as dimensões dos argumentos declarados." => {
-                        "Confira a quantidade, os tipos e as dimensões dos argumentos declarados."
-                    }
-                    "Confira se os tipos dos valores são compatíveis com a operação." => {
-                        "Confira se os tipos dos valores são compatíveis com a operação."
-                    }
-                    "Feche o texto com uma aspa simples." => "Feche o texto com uma aspa simples.",
-                    "Confira a estrutura da instrução e o elemento esperado nesta posição." => {
-                        "Confira a estrutura da instrução e o elemento esperado nesta posição."
-                    }
-                    "Use um passo diferente de zero no laço." => {
-                        "Use um passo diferente de zero no laço."
-                    }
-                    "Confira o nome e a declaração do subprograma." => {
-                        "Confira o nome e a declaração do subprograma."
-                    }
-                    _ => unreachable!(),
-                },
-            )
-            .to_owned(),
-        ),
         "Confira se o divisor pode ser zero antes de fazer a divisão." => Some(
             tr(
                 language,

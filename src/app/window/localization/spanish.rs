@@ -1,5 +1,30 @@
 pub(super) fn translate(portuguese: &'static str) -> &'static str {
     match portuguese {
+        "Confira se o identificador começa com uma letra e não é uma palavra reservada." => {
+            "Comprueba que el identificador empiece con una letra y no sea una palabra reservada."
+        }
+        "Use um valor literal para declarar a constante." => {
+            "Usa un valor literal para declarar la constante."
+        }
+        "Declare o tipo e as dimensões antes de usar o vetor ou a matriz." => {
+            "Declara el tipo y las dimensiones antes de usar el vector o la matriz."
+        }
+        "Use dimensões inteiras positivas ou constantes inteiras positivas." => {
+            "Usa dimensiones enteras positivas o constantes enteras positivas."
+        }
+        "Declare um dos tipos ΑΚΕΡΑΙΕΣ, ΠΡΑΓΜΑΤΙΚΕΣ, ΧΑΡΑΚΤΗΡΕΣ ou ΛΟΓΙΚΕΣ." => {
+            "Declara uno de los tipos ΑΚΕΡΑΙΕΣ, ΠΡΑΓΜΑΤΙΚΕΣ, ΧΑΡΑΚΤΗΡΕΣ o ΛΟΓΙΚΕΣ."
+        }
+        "Informe o tipo de retorno após os dois-pontos na assinatura da função." => {
+            "Indica el tipo de retorno después de los dos puntos en la firma de la función."
+        }
+        "Declare cada parâmetro na seção ΜΕΤΑΒΛΗΤΕΣ do subprograma." => {
+            "Declara cada parámetro en la sección ΜΕΤΑΒΛΗΤΕΣ del subprograma."
+        }
+        "Use nomes distintos para constantes, variáveis e parâmetros no mesmo escopo." => {
+            "Usa nombres distintos para constantes, variables y parámetros en el mismo ámbito."
+        }
+
         "Declare a variável no escopo em que é usada e confira a grafia." => {
             "Declara la variable en el ámbito donde se usa y comprueba su escritura."
         }

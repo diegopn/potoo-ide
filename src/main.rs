@@ -479,6 +479,10 @@ pub(crate) fn restart_application() -> Result<(), String> {
 }
 
 fn main() {
+    if std::env::args_os().nth(1).as_deref() == Some(std::ffi::OsStr::new("--glossa-worker")) {
+        languages::glossa::runtime::worker_main();
+        return;
+    }
     configure_bundled_runtime();
     register_app_fonts();
 

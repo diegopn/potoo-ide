@@ -59,6 +59,7 @@ pub(crate) enum MainWindowMsg {
     Run,
     StartDebug,
     StepDebug,
+    ContinueDebug,
     StopDebug,
     OpenGamePreviewWindow,
     ResetRobotWorld,

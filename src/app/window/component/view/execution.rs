@@ -95,6 +95,11 @@ impl MainWindow {
                 && self.active_execution_id.is_some()
                 && self.debugger_snapshot.is_some(),
         );
+        ui.workspace_ui().debugger_continue.set_sensitive(
+            self.debugging_active
+                && self.active_execution_id.is_some()
+                && self.debugger_snapshot.is_some(),
+        );
         ui.workspace_ui()
             .debugger_stop
             .set_visible(self.debugging_active);

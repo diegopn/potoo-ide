@@ -1,8 +1,11 @@
 pub(crate) mod completion;
+#[allow(dead_code)]
+mod debug_vm;
 pub(crate) mod diagnostics;
 pub(crate) mod examples;
 pub(crate) mod learning;
 pub(crate) mod runtime;
+mod semantic;
 pub(crate) mod views;
 
 pub(crate) const LANGUAGE_KEYWORDS: &[&str] = &[

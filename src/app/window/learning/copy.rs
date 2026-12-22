@@ -723,35 +723,59 @@ pub(super) fn format_learning_symbol(
     parameter: bool,
 ) -> String {
     let text = |portuguese| tr(ui_language, portuguese).to_owned();
-    let dimensions = match symbol.dimensions.len() {
-        0 => String::new(),
-        1 => {
-            let dimension = symbol.dimensions[0];
-            match (dialect, dimension.lower_bound, dimension.upper_bound) {
-                (Language::Visualg, Some(lower), Some(upper)) => format!(
-                    "; {} {lower} {} {upper}",
-                    text("vetor com índices de"),
-                    text("até")
-                ),
-                (
-                    Language::Portugol | Language::PseInt | Language::GPortugol,
-                    Some(lower),
-                    Some(upper),
-                ) => format!(
-                    "; {} {} {} {}",
-                    text("vetor com"),
-                    upper.saturating_sub(lower).saturating_add(1),
-                    text("posições, índices de"),
-                    format!("{lower} {} {upper}", text("até"))
-                ),
-                _ => format!("; {}", text("vetor")),
-            }
+    let dimensions = if dialect == Language::Glossa && !symbol.dimensions.is_empty() {
+        let bounds = symbol
+            .dimensions
+            .iter()
+            .map(
+                |dimension| match (dimension.lower_bound, dimension.upper_bound) {
+                    (Some(lower), Some(upper)) => format!("{lower} {} {upper}", text("até")),
+                    _ => "?".to_owned(),
+                },
+            )
+            .collect::<Vec<_>>()
+            .join(", ");
+        let label = if symbol.dimensions.len() == 1 {
+            text("vetor com índices de")
+        } else {
+            text("matriz com")
+        };
+        if symbol.dimensions.len() == 1 {
+            format!(", {label} {bounds}")
+        } else {
+            format!(", {label} [{bounds}]")
         }
-        dimensions => format!(
-            "; {} {dimensions} {}",
-            text("matriz com"),
-            text("dimensões")
-        ),
+    } else {
+        match symbol.dimensions.len() {
+            0 => String::new(),
+            1 => {
+                let dimension = symbol.dimensions[0];
+                match (dialect, dimension.lower_bound, dimension.upper_bound) {
+                    (Language::Visualg, Some(lower), Some(upper)) => format!(
+                        "; {} {lower} {} {upper}",
+                        text("vetor com índices de"),
+                        text("até")
+                    ),
+                    (
+                        Language::Portugol | Language::PseInt | Language::GPortugol,
+                        Some(lower),
+                        Some(upper),
+                    ) => format!(
+                        "; {} {} {} {}",
+                        text("vetor com"),
+                        upper.saturating_sub(lower).saturating_add(1),
+                        text("posições, índices de"),
+                        format!("{lower} {} {upper}", text("até"))
+                    ),
+                    _ => format!("; {}", text("vetor")),
+                }
+            }
+            dimensions => format!(
+                "; {} {dimensions} {}",
+                text("matriz com"),
+                text("dimensões")
+            ),
+        }
     };
     let normalized_type_name = symbol.type_name.to_lowercase();
     let type_explanation = match normalized_type_name.as_str() {

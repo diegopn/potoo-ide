@@ -24,6 +24,10 @@ impl MainWindow {
                     self.start_execution(sender.clone(), true);
                 }
             }
+            MainWindowMsg::ContinueDebug => {
+                self.send_execution_control(ControlAction::Continue);
+                self.debugger_snapshot = None;
+            }
             MainWindowMsg::StepDebug => {
                 self.send_execution_control(ControlAction::Step);
                 self.debugger_snapshot = None;

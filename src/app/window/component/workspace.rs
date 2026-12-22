@@ -25,6 +25,7 @@ pub(in crate::app::window) struct WorkspaceUi {
     pub(super) debugger_start: gtk::Button,
     pub(super) debugger_controls: gtk::Stack,
     pub(super) debugger_step: gtk::Button,
+    pub(super) debugger_continue: gtk::Button,
     pub(super) debugger_stop: gtk::Button,
     pub(super) debugger_position: gtk::Label,
     pub(super) debugger_variables: gtk::TextBuffer,
@@ -217,6 +218,7 @@ pub(super) fn build_workspace_ui(
     let debugger_controls = output_ui.debugger_controls;
     let debugger_start = output_ui.debugger_start;
     let debugger_step = output_ui.debugger_step;
+    let debugger_continue = output_ui.debugger_continue;
     let debugger_stop = output_ui.debugger_stop;
     let debugger_position = output_ui.debugger_position;
     let debugger_variables = output_ui.debugger_variables;
@@ -451,6 +453,7 @@ pub(super) fn build_workspace_ui(
         debugger_start,
         debugger_controls,
         debugger_step,
+        debugger_continue,
         debugger_stop,
         debugger_position,
         debugger_variables,

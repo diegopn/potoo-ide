@@ -194,7 +194,67 @@ fn profile_clause(line: &str, endings: &[&str]) -> String {
         .to_owned()
 }
 
+// Match Greek keywords as tokens, including when punctuation follows them.
+fn glossa_clause(line: &str, endings: &[&str]) -> String {
+    let line = line.trim();
+    let first = crate::languages::glossa::completion::identifier_at_start(line);
+    let rest = line[first.len()..].trim();
+    let masked = crate::languages::glossa::views::without_literals_and_comments(rest);
+    let chars: Vec<char> = masked.chars().collect();
+    let mut index = 0;
+    while index < chars.len() {
+        if chars[index].is_alphanumeric() || chars[index] == '_' {
+            let start = index;
+            while index < chars.len()
+                && (chars[index].is_alphanumeric()
+                    || chars[index] == '_'
+                    || matches!(chars[index] as u32, 0x0300..=0x036f))
+            {
+                index += 1;
+            }
+            let word: String = chars[start..index].iter().collect();
+            if endings.contains(&word.to_uppercase().as_str()) {
+                let value = rest.chars().take(start).collect::<String>();
+                let value = value.trim();
+                let masked = crate::languages::glossa::views::without_literals_and_comments(value);
+                let mut depth = 0usize;
+                let mut outer_end = None;
+                if masked.starts_with('(') {
+                    for (i, c) in masked.chars().enumerate() {
+                        match c {
+                            '(' => depth += 1,
+                            ')' => {
+                                depth = depth.saturating_sub(1);
+                                if depth == 0 {
+                                    outer_end = Some(i);
+                                    break;
+                                }
+                            }
+                            _ => {}
+                        }
+                    }
+                }
+                if outer_end.is_some_and(|i| i + 1 == masked.chars().count()) {
+                    return value
+                        .strip_prefix('(')
+                        .and_then(|v| v.strip_suffix(')'))
+                        .unwrap_or(value)
+                        .trim()
+                        .to_owned();
+                }
+                return value.to_owned();
+            }
+        } else {
+            index += 1;
+        }
+    }
+    rest.to_owned()
+}
+
 pub(super) fn profile_condition(line: &str, language: Language) -> String {
+    if language == Language::Glossa {
+        return glossa_clause(line, &["ΤΟΤΕ"]);
+    }
     let endings: &[&str] = match language {
         Language::Glossa => &["ΤΟΤΕ"],
         Language::Cambridge => &["THEN", "OF"],
@@ -213,6 +273,16 @@ pub(super) fn profile_condition(line: &str, language: Language) -> String {
 }
 
 pub(super) fn profile_loop_condition(line: &str, language: Language) -> Option<String> {
+    if language == Language::Glossa {
+        let keyword =
+            crate::languages::glossa::completion::identifier_at_start(line).to_uppercase();
+        return match keyword.as_str() {
+            "ΟΣΟ" => nonempty(&glossa_clause(line, &["ΕΠΑΝΑΛΑΒΕ"])),
+            "ΜΕΧΡΙΣ_ΟΤΟΥ" => nonempty(&glossa_clause(line, &[])),
+            "ΓΙΑ" => nonempty(&glossa_clause(line, &["ΕΠΑΝΑΛΑΒΕ"])),
+            _ => None,
+        };
+    }
     let keyword = line.split_whitespace().next()?.to_uppercase();
     match (language, keyword.as_str()) {
         (Language::Glossa, "ΟΣΟ") => nonempty(&profile_clause(line, &["ΕΠΑΝΑΛΑΒΕ"])),

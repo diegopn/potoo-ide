@@ -1,6 +1,7 @@
 use super::*;
 
 mod diagnostics;
+pub(super) use self::diagnostics::localize_glossa_diagnostic;
 pub(crate) use self::diagnostics::localize_learning_problem;
 
 pub(crate) fn build_learning_panel(language: UiLanguage) -> LearningPanelUi {

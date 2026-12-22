@@ -2,6 +2,44 @@ use crate::languages::model::{
     SourceConstruct, SourceDimension, SourceLineAnalysis, SourceLineAnalysisOutcome, SourceSymbol,
 };
 
+// A leading ampersand continues the preceding physical line.
+pub(crate) fn logical_statement(source: &str, line: usize) -> Option<String> {
+    let physical: Vec<_> = source
+        .lines()
+        .map(|line| super::views::source_line_code(line, 1))
+        .collect();
+    if line == 0 || line > physical.len() {
+        return None;
+    }
+    let mut start = line - 1;
+    while start > 0 && physical[start].trim_start().starts_with('&') {
+        start -= 1;
+    }
+    let mut statement = physical[start].trim().to_owned();
+    for line in physical.iter().skip(start + 1) {
+        let Some(continuation) = line.trim_start().strip_prefix('&') else {
+            break;
+        };
+        statement.push(' ');
+        statement.push_str(continuation.trim());
+    }
+    // The parser accepts punctuation immediately after a keyword.
+    let first = super::completion::identifier_at_start(&statement);
+    let end = first.len();
+    if end > 0
+        && super::LANGUAGE_KEYWORDS
+            .iter()
+            .any(|keyword| keyword.to_uppercase() == first.to_uppercase())
+        && statement[end..]
+            .chars()
+            .next()
+            .is_some_and(|c| !c.is_whitespace())
+    {
+        statement.insert(end, ' ');
+    }
+    Some(statement)
+}
+
 fn symbol(name: &str, kind: &str) -> Option<SourceSymbol> {
     let name = name.trim();
     let base = super::completion::identifier_at_start(name);
@@ -69,8 +107,7 @@ fn constant_bounds(source: &str, line: usize) -> std::collections::HashMap<Strin
             _ => {}
         }
     }
-    global.extend(local);
-    global
+    if in_routine { local } else { global }
 }
 
 fn resolve_bounds(
@@ -131,7 +168,8 @@ pub(crate) fn profile_adapter(
         return SourceLineAnalysisOutcome::Cancelled;
     }
     let raw = super::views::source_line_code(source, line);
-    let code = raw.trim();
+    let logical = logical_statement(source, line).unwrap_or_default();
+    let code = logical.trim();
     let word = code
         .split_whitespace()
         .next()
@@ -168,11 +206,21 @@ pub(crate) fn profile_adapter(
                         params.split(',').filter_map(|p| symbol(p, "?")).collect();
                     analysis.return_type =
                         suffix.trim().strip_prefix(':').map(|s| s.trim().to_owned());
-                    let bounds = constant_bounds(source, line);
-                    for declaration in source.lines().skip(line).take_while(|s| {
-                        super::views::source_line_code(s, 1).trim().to_uppercase() != "ΑΡΧΗ"
-                    }) {
-                        let declaration = declaration.split('!').next().unwrap_or_default();
+                    let declaration_end = source
+                        .lines()
+                        .enumerate()
+                        .skip(line)
+                        .find(|(_, s)| {
+                            super::views::source_line_code(s, 1).trim().to_uppercase() == "ΑΡΧΗ"
+                        })
+                        .map_or(line, |(index, _)| index + 1);
+                    let bounds = constant_bounds(source, declaration_end);
+                    let masked = super::views::without_literals_and_comments(source);
+                    for (_, declaration) in super::views::logical_lines(&masked)
+                        .into_iter()
+                        .filter(|(index, _)| *index >= line)
+                        .take_while(|(_, text)| text.to_uppercase() != "ΑΡΧΗ")
+                    {
                         if let Some((kind, names)) = declaration.split_once(':')
                             && matches!(
                                 kind.trim().to_uppercase().as_str(),
@@ -270,6 +318,44 @@ mod tests {
         };
         a
     }
+    #[test]
+    fn recognizes_punctuation_and_continuations_on_each_physical_line() {
+        let source = "ΠΡΟΓΡΑΜΜΑ P\nΜΕΤΑΒΛΗΤΕΣ\nΑΚΕΡΑΙΕΣ:α,\n& β[2]\nΑΡΧΗ\nΑΝ(ΑΛΗΘΗΣ) ΤΟΤΕ\nΓΡΑΨΕ α,\n& β[1]\nΤΕΛΟΣ_ΑΝ\nΤΕΛΟΣ_ΠΡΟΓΡΑΜΜΑΤΟΣ";
+        assert!(super::super::diagnostics::analyze(source).is_empty());
+        for line in [3, 4] {
+            let analysis = analyze(source, line);
+            assert_eq!(analysis.construct, SourceConstruct::VariableDeclaration);
+            assert_eq!(analysis.variables.len(), 2);
+            assert_eq!(analysis.variables[1].dimensions[0].upper_bound, Some(2));
+        }
+        assert_eq!(analyze(source, 6).construct, SourceConstruct::Decision);
+        for line in [7, 8] {
+            assert_eq!(analyze(source, line).construct, SourceConstruct::Output);
+            assert!(logical_statement(source, line).unwrap().contains("β[1]"));
+        }
+    }
+
+    #[test]
+    fn routine_dimensions_only_resolve_constants_declared_in_that_routine() {
+        let source = "ΠΡΟΓΡΑΜΜΑ P\nΣΤΑΘΕΡΕΣ\nN = 3\nΑΡΧΗ\nΤΕΛΟΣ_ΠΡΟΓΡΑΜΜΑΤΟΣ\nΔΙΑΔΙΚΑΣΙΑ G(a)\nΣΤΑΘΕΡΕΣ\nM = 2\nΜΕΤΑΒΛΗΤΕΣ\nΑΚΕΡΑΙΕΣ: a[M], b[N]\nΑΡΧΗ\nΤΕΛΟΣ_ΔΙΑΔΙΚΑΣΙΑΣ";
+        let analysis = analyze(source, 10);
+        assert_eq!(analysis.variables[0].dimensions[0].upper_bound, Some(2));
+        assert_eq!(analysis.variables[1].dimensions[0].upper_bound, None);
+        let header = analyze(source, 6);
+        assert_eq!(header.parameters[0].dimensions[0].upper_bound, Some(2));
+        assert_eq!(header.parameters[0].type_name, "ΑΚΕΡΑΙΕΣ");
+    }
+
+    #[test]
+    fn continued_parameter_declarations_preserve_types_and_bounds() {
+        let source = "ΠΡΟΓΡΑΜΜΑ P\nΑΡΧΗ\nΤΕΛΟΣ_ΠΡΟΓΡΑΜΜΑΤΟΣ\nΔΙΑΔΙΚΑΣΙΑ G(a, b)\nΣΤΑΘΕΡΕΣ\nN = 3\nΜΕΤΑΒΛΗΤΕΣ\nΑΚΕΡΑΙΕΣ: a,\n& b[N, 2]\nΑΡΧΗ\nΤΕΛΟΣ_ΔΙΑΔΙΚΑΣΙΑΣ";
+        assert!(potoo_glossa_interpreter::parse(source).is_ok());
+        let header = analyze(source, 4);
+        assert_eq!(header.parameters[1].type_name, "ΑΚΕΡΑΙΕΣ");
+        assert_eq!(header.parameters[1].dimensions[0].upper_bound, Some(3));
+        assert_eq!(header.parameters[1].dimensions[1].upper_bound, Some(2));
+    }
+
     #[test]
     fn recognizes_constants_arrays_and_function_result() {
         let s = "ΠΡΟΓΡΑΜΜΑ P\nΣΤΑΘΕΡΕΣ\nN = 3\nΜΕΤΑΒΛΗΤΕΣ\nΑΚΕΡΑΙΕΣ: a[3, 2], b\nΑΡΧΗ\nΤΕΛΟΣ_ΠΡΟΓΡΑΜΜΑΤΟΣ\nΣΥΝΑΡΤΗΣΗ F(x): ΑΚΕΡΑΙΑ\nΜΕΤΑΒΛΗΤΕΣ\nΑΚΕΡΑΙΕΣ: x\nΑΡΧΗ\nf <- x\nΤΕΛΟΣ_ΣΥΝΑΡΤΗΣΗΣ";

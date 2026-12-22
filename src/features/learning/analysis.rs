@@ -98,7 +98,12 @@ where
     {
         facts.topic = LearningTopic::LibraryCall;
     }
-    let teaching_statement = if language == Language::Lse {
+    let glossa_statement = (language == Language::Glossa)
+        .then(|| crate::languages::glossa::learning::logical_statement(source, one_based_line))
+        .flatten();
+    let teaching_statement = if let Some(logical) = glossa_statement.as_deref() {
+        logical
+    } else if language == Language::Lse {
         statement
             .trim_start()
             .trim_start_matches('?')

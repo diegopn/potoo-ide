@@ -57,6 +57,7 @@ impl MainWindow {
             | MainWindowMsg::PersistRecovery(..)) => self.handle_documents(message, sender.clone()),
             message @ (MainWindowMsg::Run
             | MainWindowMsg::StartDebug
+            | MainWindowMsg::ContinueDebug
             | MainWindowMsg::StepDebug
             | MainWindowMsg::StopDebug
             | MainWindowMsg::ExecutionEvent(..)

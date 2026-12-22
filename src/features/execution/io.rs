@@ -176,7 +176,12 @@ impl WorkerIo {
                     self.stopped = true;
                     return Ok(ControlAction::Stop);
                 }
-                Err(RecvTimeoutError::Timeout) => {}
+                Err(RecvTimeoutError::Timeout) => {
+                    if self.cancellable.is_cancelled() {
+                        self.stopped = true;
+                        return Ok(ControlAction::Stop);
+                    }
+                }
             }
         }
     }
