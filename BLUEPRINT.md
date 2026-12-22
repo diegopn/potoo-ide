@@ -4,7 +4,7 @@
 
 Potoo IDE is a desktop environment for teaching and learning programming logic. It lets students and teachers create projects, edit source files, run educational programs, and inspect the result in one workspace.
 
-The current application has nine language profiles: the Portugol dialects Portugol Studio 2.0, VisuAlg, G-Portugol, and Portugol Mapler; the pseudolanguages Calango, PSeInt, and AP CSP pseudocode; and the educational languages SL/SLE and Potigol. AP CSP is a pseudocode notation rather than a general-purpose language. The candidates listed separately in `README.md` are not active IDE integrations.
+The current application has thirteen language profiles: the Portugol dialects Portugol Studio 2.0, VisuAlg, G-Portugol, and Portugol Mapler; the pseudolanguages and notations Calango, PSeInt, AP CSP pseudocode, Glossa, Cambridge pseudocode, AlgoBox, and LSE; and the educational languages SL/SLE and Potigol. AP CSP and Cambridge are assessment notations. The candidates listed separately in `README.md` are not active IDE integrations.
 
 Execution, code completion, learning guidance, and step debugging are profile capabilities. Shared UI must query or follow the language profile instead of assuming every integration provides the same tools.
 

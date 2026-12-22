@@ -319,6 +319,29 @@ fn apply_syntax_highlights(
     let mut index = 0;
 
     while index < chars.len() {
+        let glossa_comment = language == Language::Glossa && chars[index] == '!';
+        let lse_comment = language == Language::Lse
+            && chars[index] == '*'
+            && chars[..index]
+                .iter()
+                .rev()
+                .take_while(|character| **character != '\n')
+                .all(|character| {
+                    character.is_ascii_digit() || character.is_whitespace() || *character == '?'
+                });
+        if glossa_comment || lse_comment {
+            let first = index;
+            while index < chars.len() && chars[index] != '\n' {
+                index += 1;
+            }
+            apply_tag_range(
+                buffer,
+                &tags.comment,
+                base_offset + first,
+                base_offset + index,
+            );
+            continue;
+        }
         if matches!(
             language,
             Language::GPortugol
@@ -326,6 +349,8 @@ fn apply_syntax_highlights(
                 | Language::PseInt
                 | Language::Sl
                 | Language::ApCsp
+                | Language::Cambridge
+                | Language::AlgoBox
         ) && chars[index] == '/'
         {
             let comment_end = match chars.get(index + 1) {
@@ -384,12 +409,25 @@ fn apply_syntax_highlights(
             continue;
         }
 
-        if language == Language::Calango && chars[index] == '\'' {
+        if matches!(
+            language,
+            Language::Calango | Language::Glossa | Language::Cambridge | Language::Lse
+        ) && chars[index] == '\''
+        {
             let first = index;
             index += 1;
             while index < chars.len() {
                 if chars[index] == '\\' {
                     index = (index + 2).min(chars.len());
+                    continue;
+                }
+                if matches!(
+                    language,
+                    Language::Glossa | Language::Cambridge | Language::Lse
+                ) && chars[index] == '\''
+                    && chars.get(index + 1) == Some(&'\'')
+                {
+                    index += 2;
                     continue;
                 }
                 let closes_character = chars[index] == '\'';
@@ -414,7 +452,19 @@ fn apply_syntax_highlights(
                 index += 1;
             }
             let word: String = chars[first..index].iter().collect();
-            if language.keywords().contains(&word.as_str()) {
+            let is_keyword = if matches!(
+                language,
+                Language::Glossa | Language::Cambridge | Language::AlgoBox | Language::Lse
+            ) {
+                let uppercase = word.to_uppercase();
+                language
+                    .keywords()
+                    .iter()
+                    .any(|keyword| keyword.to_uppercase() == uppercase)
+            } else {
+                language.keywords().contains(&word.as_str())
+            };
+            if is_keyword {
                 apply_tag_range(
                     buffer,
                     &tags.keyword,
@@ -492,6 +542,23 @@ fn matching_delimiters(chars: &[char], language: Language) -> Vec<(usize, usize)
     while index < chars.len() {
         let current = chars[index];
         let next = chars.get(index + 1).copied();
+
+        let line_comment = (language == Language::Glossa && current == '!')
+            || (language == Language::Lse
+                && current == '*'
+                && chars[..index]
+                    .iter()
+                    .rev()
+                    .take_while(|character| **character != '\n')
+                    .all(|character| {
+                        character.is_ascii_digit() || character.is_whitespace() || *character == '?'
+                    }));
+        if line_comment {
+            while index < chars.len() && chars[index] != '\n' {
+                index += 1;
+            }
+            continue;
+        }
 
         if current == '"' || current == '\'' {
             let quote = current;

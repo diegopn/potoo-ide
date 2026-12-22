@@ -1,13 +1,18 @@
+pub(crate) mod algobox;
 pub(crate) mod ap_csp;
 pub(crate) mod array_bounds;
 pub(crate) mod calango;
+pub(crate) mod cambridge;
 pub(crate) mod completion;
+pub(crate) mod glossa;
+pub(crate) mod lse;
 pub(crate) mod model;
 pub(crate) mod portugol;
 pub(crate) mod potigol;
 pub(crate) mod profile;
 pub(crate) mod project_templates;
 pub(crate) mod pseint;
+pub(crate) mod pseudolanguage_completion;
 pub(crate) mod sl;
 pub(crate) mod support;
 // The shared engine is introduced before profiles migrate to it in later stages.

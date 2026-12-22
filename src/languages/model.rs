@@ -11,10 +11,14 @@ pub(crate) enum Language {
     PseInt,
     Sl,
     ApCsp,
+    Glossa,
+    Cambridge,
+    AlgoBox,
+    Lse,
 }
 
 impl Language {
-    pub(crate) const ALL: [Self; 9] = [
+    pub(crate) const ALL: [Self; 13] = [
         Self::Portugol,
         Self::Visualg,
         Self::Potigol,
@@ -24,6 +28,10 @@ impl Language {
         Self::PseInt,
         Self::Sl,
         Self::ApCsp,
+        Self::Glossa,
+        Self::Cambridge,
+        Self::AlgoBox,
+        Self::Lse,
     ];
 
     pub(crate) fn profile(self) -> &'static crate::languages::profile::LanguageProfile {
@@ -350,6 +358,54 @@ mod language_profile_tests {
                 "DISPLAY",
                 ProjectTemplate::ApCsp,
             ),
+            (
+                Language::Glossa,
+                "glossa",
+                "Glossa",
+                "principal.glossa",
+                "glossa",
+                crate::languages::glossa::examples::SAMPLE,
+                crate::languages::glossa::LANGUAGE_KEYWORDS,
+                crate::languages::glossa::LANGUAGE_KEYWORDS.len(),
+                "ΓΡΑΨΕ",
+                ProjectTemplate::Glossa,
+            ),
+            (
+                Language::Cambridge,
+                "cambridge-pseudocode",
+                "Pseudocódigo Cambridge",
+                "principal.cpseudo",
+                "cpseudo",
+                crate::languages::cambridge::examples::SAMPLE,
+                crate::languages::cambridge::LANGUAGE_KEYWORDS,
+                crate::languages::cambridge::LANGUAGE_KEYWORDS.len(),
+                "DECLARE",
+                ProjectTemplate::Cambridge,
+            ),
+            (
+                Language::AlgoBox,
+                "algobox",
+                "AlgoBox",
+                "principal.algobox",
+                "algobox",
+                crate::languages::algobox::examples::SAMPLE,
+                crate::languages::algobox::LANGUAGE_KEYWORDS,
+                crate::languages::algobox::LANGUAGE_KEYWORDS.len(),
+                "VARIABLES",
+                ProjectTemplate::AlgoBox,
+            ),
+            (
+                Language::Lse,
+                "lse",
+                "LSE",
+                "principal.lse",
+                "lse",
+                crate::languages::lse::examples::SAMPLE,
+                crate::languages::lse::LANGUAGE_KEYWORDS,
+                crate::languages::lse::LANGUAGE_KEYWORDS.len(),
+                "AFFICHER",
+                ProjectTemplate::Lse,
+            ),
         ];
 
         assert_eq!(Language::ALL, expected.map(|entry| entry.0));
@@ -484,6 +540,38 @@ mod project_template_catalog_tests {
                 ProjectTemplateGroup::ApCsp,
                 0,
                 crate::languages::ap_csp::examples::SAMPLE,
+                "",
+            ),
+            (
+                ProjectTemplate::Glossa,
+                super::Language::Glossa,
+                ProjectTemplateGroup::Glossa,
+                0,
+                crate::languages::glossa::examples::SAMPLE,
+                "",
+            ),
+            (
+                ProjectTemplate::Cambridge,
+                super::Language::Cambridge,
+                ProjectTemplateGroup::Cambridge,
+                0,
+                crate::languages::cambridge::examples::SAMPLE,
+                "",
+            ),
+            (
+                ProjectTemplate::AlgoBox,
+                super::Language::AlgoBox,
+                ProjectTemplateGroup::AlgoBox,
+                0,
+                crate::languages::algobox::examples::SAMPLE,
+                "",
+            ),
+            (
+                ProjectTemplate::Lse,
+                super::Language::Lse,
+                ProjectTemplateGroup::Lse,
+                0,
+                crate::languages::lse::examples::SAMPLE,
                 "",
             ),
         ];

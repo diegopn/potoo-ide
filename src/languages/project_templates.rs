@@ -12,10 +12,14 @@ pub(crate) enum ProjectTemplate {
     PseInt,
     Sl,
     ApCsp,
+    Glossa,
+    Cambridge,
+    AlgoBox,
+    Lse,
 }
 
 impl ProjectTemplate {
-    pub(crate) const ALL: [Self; 10] = [
+    pub(crate) const ALL: [Self; 14] = [
         Self::GPortugol,
         Self::Visualg,
         Self::Portugol20,
@@ -26,6 +30,10 @@ impl ProjectTemplate {
         Self::PseInt,
         Self::Sl,
         Self::ApCsp,
+        Self::Glossa,
+        Self::Cambridge,
+        Self::AlgoBox,
+        Self::Lse,
     ];
 
     pub(crate) fn profile(self) -> &'static ProjectTemplateProfile {
@@ -40,6 +48,10 @@ impl ProjectTemplate {
             Self::PseInt => &TEMPLATES[7],
             Self::Sl => &TEMPLATES[8],
             Self::ApCsp => &TEMPLATES[9],
+            Self::Glossa => &TEMPLATES[10],
+            Self::Cambridge => &TEMPLATES[11],
+            Self::AlgoBox => &TEMPLATES[12],
+            Self::Lse => &TEMPLATES[13],
         };
         debug_assert_eq!(profile.template, self);
         profile
@@ -93,16 +105,24 @@ pub(crate) enum ProjectTemplateGroup {
     ApCsp,
     Potigol,
     Calango,
+    Glossa,
+    Cambridge,
+    AlgoBox,
+    Lse,
 }
 
 impl ProjectTemplateGroup {
-    pub(crate) const ALL: [Self; 6] = [
+    pub(crate) const ALL: [Self; 10] = [
         Self::Portugol,
         Self::PseInt,
         Self::Sl,
         Self::ApCsp,
         Self::Calango,
         Self::Potigol,
+        Self::Glossa,
+        Self::Cambridge,
+        Self::AlgoBox,
+        Self::Lse,
     ];
 
     #[cfg(test)]
@@ -118,14 +138,23 @@ impl ProjectTemplateGroup {
             Self::ApCsp => "AP CSP",
             Self::Calango => "Calango",
             Self::Potigol => "Potigol",
+            Self::Glossa => "Glossa",
+            Self::Cambridge => "Cambridge",
+            Self::AlgoBox => "AlgoBox",
+            Self::Lse => "LSE",
         }
     }
 
     pub(crate) fn category(self) -> ProjectTemplateCategory {
         match self {
-            Self::Portugol | Self::PseInt | Self::ApCsp | Self::Calango => {
-                ProjectTemplateCategory::Pseudolanguage
-            }
+            Self::Portugol
+            | Self::PseInt
+            | Self::ApCsp
+            | Self::Calango
+            | Self::Glossa
+            | Self::Cambridge
+            | Self::AlgoBox
+            | Self::Lse => ProjectTemplateCategory::Pseudolanguage,
             Self::Sl | Self::Potigol => ProjectTemplateCategory::EducationalLanguage,
         }
     }
@@ -146,7 +175,7 @@ pub(crate) struct ProjectTemplateProfile {
     pub(crate) group: ProjectTemplateGroup,
 }
 
-static TEMPLATES: [ProjectTemplateProfile; 10] = [
+static TEMPLATES: [ProjectTemplateProfile; 14] = [
     ProjectTemplateProfile {
         template: ProjectTemplate::GPortugol,
         language: Language::GPortugol,
@@ -216,5 +245,33 @@ static TEMPLATES: [ProjectTemplateProfile; 10] = [
         sample: crate::languages::ap_csp::examples::SAMPLE,
         new_file_sample: "",
         group: ProjectTemplateGroup::ApCsp,
+    },
+    ProjectTemplateProfile {
+        template: ProjectTemplate::Glossa,
+        language: Language::Glossa,
+        sample: crate::languages::glossa::examples::SAMPLE,
+        new_file_sample: "",
+        group: ProjectTemplateGroup::Glossa,
+    },
+    ProjectTemplateProfile {
+        template: ProjectTemplate::Cambridge,
+        language: Language::Cambridge,
+        sample: crate::languages::cambridge::examples::SAMPLE,
+        new_file_sample: "",
+        group: ProjectTemplateGroup::Cambridge,
+    },
+    ProjectTemplateProfile {
+        template: ProjectTemplate::AlgoBox,
+        language: Language::AlgoBox,
+        sample: crate::languages::algobox::examples::SAMPLE,
+        new_file_sample: "",
+        group: ProjectTemplateGroup::AlgoBox,
+    },
+    ProjectTemplateProfile {
+        template: ProjectTemplate::Lse,
+        language: Language::Lse,
+        sample: crate::languages::lse::examples::SAMPLE,
+        new_file_sample: "",
+        group: ProjectTemplateGroup::Lse,
     },
 ];

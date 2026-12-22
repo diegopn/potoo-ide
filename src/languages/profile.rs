@@ -42,7 +42,7 @@ pub(crate) struct LanguageProfile {
     pub(crate) default_template: ProjectTemplate,
 }
 
-static PROFILES: [LanguageProfile; 9] = [
+static PROFILES: [LanguageProfile; 13] = [
     LanguageProfile {
         language: Language::Portugol,
         key: "portugol",
@@ -279,6 +279,94 @@ static PROFILES: [LanguageProfile; 9] = [
         learning: Some(crate::languages::ap_csp::learning::profile_adapter),
         default_template: ProjectTemplate::ApCsp,
     },
+    LanguageProfile {
+        language: Language::Glossa,
+        key: "glossa",
+        display_name: "Glossa",
+        file_name: "principal.glossa",
+        extension: "glossa",
+        sample: crate::languages::glossa::examples::SAMPLE,
+        keywords: crate::languages::glossa::LANGUAGE_KEYWORDS,
+        diagnostics: crate::languages::glossa::diagnostics::analyze,
+        source_line_code: crate::languages::glossa::views::source_line_code,
+        source_statement_range: crate::languages::support::source_statement_range,
+        is_blank_or_line_comment: crate::languages::glossa::views::is_blank_or_line_comment,
+        without_literals_and_comments: crate::languages::glossa::views::without_literals_and_comments,
+        case_sensitive_identifiers: false,
+        declared_array_bounds: None,
+        debugger_prefix: None,
+        supports_step_debugging: false,
+        completion: Some(&crate::languages::pseudolanguage_completion::GLOSSA),
+        execution: crate::languages::glossa::runtime::execute,
+        learning: Some(crate::languages::glossa::learning::profile_adapter),
+        default_template: ProjectTemplate::Glossa,
+    },
+    LanguageProfile {
+        language: Language::Cambridge,
+        key: "cambridge-pseudocode",
+        display_name: "Pseudocódigo Cambridge",
+        file_name: "principal.cpseudo",
+        extension: "cpseudo",
+        sample: crate::languages::cambridge::examples::SAMPLE,
+        keywords: crate::languages::cambridge::LANGUAGE_KEYWORDS,
+        diagnostics: crate::languages::cambridge::diagnostics::analyze,
+        source_line_code: crate::languages::support::source_line_code,
+        source_statement_range: crate::languages::support::source_statement_range,
+        is_blank_or_line_comment: crate::languages::support::is_blank_or_line_comment,
+        without_literals_and_comments: crate::languages::support::without_literals_and_comments,
+        case_sensitive_identifiers: false,
+        declared_array_bounds: None,
+        debugger_prefix: None,
+        supports_step_debugging: false,
+        completion: Some(&crate::languages::pseudolanguage_completion::CAMBRIDGE),
+        execution: crate::languages::cambridge::runtime::execute,
+        learning: Some(crate::languages::cambridge::learning::profile_adapter),
+        default_template: ProjectTemplate::Cambridge,
+    },
+    LanguageProfile {
+        language: Language::AlgoBox,
+        key: "algobox",
+        display_name: "AlgoBox",
+        file_name: "principal.algobox",
+        extension: "algobox",
+        sample: crate::languages::algobox::examples::SAMPLE,
+        keywords: crate::languages::algobox::LANGUAGE_KEYWORDS,
+        diagnostics: crate::languages::algobox::diagnostics::analyze,
+        source_line_code: crate::languages::support::source_line_code,
+        source_statement_range: crate::languages::support::source_statement_range,
+        is_blank_or_line_comment: crate::languages::support::is_blank_or_line_comment,
+        without_literals_and_comments: crate::languages::support::without_literals_and_comments,
+        case_sensitive_identifiers: false,
+        declared_array_bounds: None,
+        debugger_prefix: None,
+        supports_step_debugging: false,
+        completion: Some(&crate::languages::pseudolanguage_completion::ALGOBOX),
+        execution: crate::languages::algobox::runtime::execute,
+        learning: Some(crate::languages::algobox::learning::profile_adapter),
+        default_template: ProjectTemplate::AlgoBox,
+    },
+    LanguageProfile {
+        language: Language::Lse,
+        key: "lse",
+        display_name: "LSE",
+        file_name: "principal.lse",
+        extension: "lse",
+        sample: crate::languages::lse::examples::SAMPLE,
+        keywords: crate::languages::lse::LANGUAGE_KEYWORDS,
+        diagnostics: crate::languages::lse::diagnostics::analyze,
+        source_line_code: crate::languages::lse::views::source_line_code,
+        source_statement_range: crate::languages::support::source_statement_range,
+        is_blank_or_line_comment: crate::languages::lse::views::is_blank_or_line_comment,
+        without_literals_and_comments: crate::languages::lse::views::without_literals_and_comments,
+        case_sensitive_identifiers: false,
+        declared_array_bounds: None,
+        debugger_prefix: None,
+        supports_step_debugging: false,
+        completion: Some(&crate::languages::pseudolanguage_completion::LSE),
+        execution: crate::languages::lse::runtime::execute,
+        learning: Some(crate::languages::lse::learning::profile_adapter),
+        default_template: ProjectTemplate::Lse,
+    },
 ];
 
 pub(crate) fn for_language(language: Language) -> &'static LanguageProfile {
@@ -292,6 +380,10 @@ pub(crate) fn for_language(language: Language) -> &'static LanguageProfile {
         Language::PseInt => &PROFILES[6],
         Language::Sl => &PROFILES[7],
         Language::ApCsp => &PROFILES[8],
+        Language::Glossa => &PROFILES[9],
+        Language::Cambridge => &PROFILES[10],
+        Language::AlgoBox => &PROFILES[11],
+        Language::Lse => &PROFILES[12],
     };
     debug_assert_eq!(profile.language, language);
     profile
@@ -542,7 +634,7 @@ mod tests {
                 Language::Potigol => {
                     crate::languages::potigol::syntax_analysis::structure::statement_range
                 }
-                Language::PseInt | Language::Sl | Language::ApCsp => unreachable!(),
+                Language::PseInt | Language::Sl | Language::ApCsp | Language::Glossa | Language::Cambridge | Language::AlgoBox | Language::Lse => unreachable!(),
             };
             assert!(
                 std::ptr::fn_addr_eq(profile.source_statement_range, expected_statement_range),
@@ -571,7 +663,13 @@ mod tests {
                 Language::Potigol => {
                     crate::languages::potigol::syntax_analysis::views::debugger_prefix
                 }
-                Language::PseInt | Language::Sl | Language::ApCsp => unreachable!(),
+                Language::PseInt
+                | Language::Sl
+                | Language::ApCsp
+                | Language::Glossa
+                | Language::Cambridge
+                | Language::AlgoBox
+                | Language::Lse => unreachable!(),
             };
             assert!(
                 std::ptr::fn_addr_eq(actual_debugger, expected_debugger),
@@ -592,7 +690,13 @@ mod tests {
                 Language::Mapler => crate::languages::portugol::mapler::learning::profile_adapter,
                 Language::Visualg => crate::languages::portugol::visualg::learning::profile_adapter,
                 Language::Potigol => crate::languages::potigol::learning::profile_adapter,
-                Language::PseInt | Language::Sl | Language::ApCsp => unreachable!(),
+                Language::PseInt
+                | Language::Sl
+                | Language::ApCsp
+                | Language::Glossa
+                | Language::Cambridge
+                | Language::AlgoBox
+                | Language::Lse => unreachable!(),
             };
             assert!(
                 std::ptr::fn_addr_eq(actual_learning, expected_learning),
@@ -617,7 +721,13 @@ mod tests {
             } else {
                 assert!(matches!(
                     language,
-                    Language::PseInt | Language::Sl | Language::ApCsp
+                    Language::PseInt
+                        | Language::Sl
+                        | Language::ApCsp
+                        | Language::Glossa
+                        | Language::Cambridge
+                        | Language::AlgoBox
+                        | Language::Lse
                 ));
             }
             if let Some(adapter) = profile.learning {
@@ -625,7 +735,13 @@ mod tests {
             } else {
                 assert!(matches!(
                     language,
-                    Language::PseInt | Language::Sl | Language::ApCsp
+                    Language::PseInt
+                        | Language::Sl
+                        | Language::ApCsp
+                        | Language::Glossa
+                        | Language::Cambridge
+                        | Language::AlgoBox
+                        | Language::Lse
                 ));
             }
         }

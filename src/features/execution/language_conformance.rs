@@ -49,7 +49,65 @@ fn run_through_ide(source: &str, language: Language, inputs: &[&str]) -> String 
     output
 }
 
+#[test]
+fn new_pseudolanguage_starters_run_through_the_ide() {
+    let cases: [(Language, &[&str], &str); 4] = [
+        (Language::Glossa, &["2", "8", "12"], "Μέσος όρος: 10"),
+        (Language::Cambridge, &["8", "6", "-1"], "Média: 7"),
+        (Language::AlgoBox, &["5"], "15"),
+        (Language::Lse, &["8", "12", "6", "-1"], "Moyenne : 7"),
+    ];
+    for (language, inputs, expected) in cases {
+        let output = run_through_ide(language.sample(), language, inputs);
+        assert!(output.contains(expected), "{language:?}: {output:?}");
+    }
+}
+
 struct TestProject(PathBuf);
+
+#[test]
+fn new_pseudolanguage_files_stay_within_the_project() {
+    let project = TestProject::new("new-pseudolanguage-files");
+    let cambridge = r#"OPENFILE "notes.txt" FOR WRITE
+WRITEFILE "notes.txt", "hello"
+CLOSEFILE "notes.txt"
+OPENFILE "notes.txt" FOR READ
+DECLARE line : STRING
+READFILE "notes.txt", line
+CLOSEFILE "notes.txt"
+OUTPUT line
+"#;
+    let (output, _, _, _, _, result) = run_language_with_project(
+        cambridge,
+        Language::Cambridge,
+        Some(project.0.clone()),
+        &[],
+        true,
+    );
+    result.expect("Cambridge text files should work");
+    assert_eq!(output.trim(), "hello");
+
+    let lse = "10 X <- 42\n20 GARER X, 1, 'records.dat', S\n30 CHARGER Y, 1, 'records.dat', S\n40 AFFICHER Y\n50 TERMINER";
+    let (output, _, _, _, _, result) =
+        run_language_with_project(lse, Language::Lse, Some(project.0.clone()), &[], true);
+    result.expect("LSE records should work");
+    assert!(output.contains("42"));
+
+    for (language, source) in [
+        (Language::Cambridge, "OPENFILE \"../outside.txt\" FOR WRITE"),
+        (
+            Language::Lse,
+            "10 X <- 42\n20 GARER X, 1, '../outside.dat', S",
+        ),
+    ] {
+        let (_, _, _, _, _, result) =
+            run_language_with_project(source, language, Some(project.0.clone()), &[], true);
+        assert!(
+            result.is_err(),
+            "{language:?} should reject paths outside the project"
+        );
+    }
+}
 
 impl TestProject {
     fn new(label: &str) -> Self {
@@ -79,7 +137,30 @@ fn run_ide_with_project(
     bool,
     Result<(), Vec<ExecutionDiagnostic>>,
 ) {
-    let program = start(source.to_owned(), Language::Sl, None, project_root, false);
+    run_language_with_project(
+        source,
+        Language::Sl,
+        project_root,
+        inputs,
+        send_empty_when_missing,
+    )
+}
+
+fn run_language_with_project(
+    source: &str,
+    language: Language,
+    project_root: Option<PathBuf>,
+    inputs: &[&str],
+    send_empty_when_missing: bool,
+) -> (
+    String,
+    Vec<String>,
+    Vec<InputPrompt>,
+    bool,
+    bool,
+    Result<(), Vec<ExecutionDiagnostic>>,
+) {
+    let program = start(source.to_owned(), language, None, project_root, false);
     let mut output = String::new();
     let mut output_snapshots = Vec::new();
     let mut prompts = Vec::new();

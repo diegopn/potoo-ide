@@ -87,6 +87,26 @@ fn project_template_labels(template: ProjectTemplate) -> ProjectTemplateLabels {
             detail: ".sl",
             selector: "SL (SLE) (.sl)",
         },
+        ProjectTemplate::Glossa => ProjectTemplateLabels {
+            name: "Glossa",
+            detail: ".glossa",
+            selector: "Glossa (.glossa)",
+        },
+        ProjectTemplate::Cambridge => ProjectTemplateLabels {
+            name: "Cambridge",
+            detail: ".cpseudo",
+            selector: "Cambridge (.cpseudo)",
+        },
+        ProjectTemplate::AlgoBox => ProjectTemplateLabels {
+            name: "AlgoBox",
+            detail: ".algobox",
+            selector: "AlgoBox (.algobox)",
+        },
+        ProjectTemplate::Lse => ProjectTemplateLabels {
+            name: "LSE",
+            detail: ".lse",
+            selector: "LSE (.lse)",
+        },
         ProjectTemplate::ApCsp => ProjectTemplateLabels {
             name: "Pseudocódigo AP CSP",
             detail: ".apcsp",

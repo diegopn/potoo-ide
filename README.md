@@ -51,17 +51,14 @@ Pseudolanguages use educational notation to express algorithms. They run in Poto
 | [Calango](https://github.com/diegopn/potoo-calango-interpreter) | `.clg` |
 | [PSeInt (Spanish pseudolanguage)](https://github.com/diegopn/potoo-pseint-interpreter) | `.psc` |
 | [AP CSP pseudocode (exam notation, not a standalone programming language)](https://github.com/diegopn/potoo-ap-csp-pseudocode-interpreter) | `.apcsp` |
-
-AP CSP robot commands need a robot grid, which is not part of this Potoo release.
-
-Pseudolanguages and algorithm notations under evaluation, with their planned Potoo IDE source extensions:
-
-| Candidate | Planned source extension |
-| --- | --- |
-| [AlgoBox (French algorithm-building environment)](https://github.com/diegopn/potoo-algobox-interpreter) | `.algobox` |
-| [LSE (historical French teaching language)](https://github.com/diegopn/potoo-lse-interpreter) | `.lse` |
 | [Glossa (Greek curriculum pseudolanguage)](https://github.com/diegopn/potoo-glossa-interpreter) | `.glossa` |
-| [Cambridge pseudocode (exam notation, not a standalone programming language)](https://github.com/diegopn/potoo-cambridge-pseudocode-interpreter) | `.cpseudo` |
+| [Cambridge pseudocode (Cambridge 9618 exam notation)](https://github.com/diegopn/potoo-cambridge-pseudocode-interpreter) | `.cpseudo` |
+| [AlgoBox (French algorithm-building notation)](https://github.com/diegopn/potoo-algobox-interpreter) | `.algobox` |
+| [LSE (historical French teaching language)](https://github.com/diegopn/potoo-lse-interpreter) | `.lse` |
+
+The four new profiles support execution, diagnostics, completion and learning guidance. They do not yet support step debugging. Cambridge uses the shared core of the 2026 and 2027–2029 guides, with the latter selected by default. Its random-record files and compound input are unavailable. LSE graphics, system functions and external program execution are unavailable. AlgoBox supports point and segment plotting.
+
+AP CSP robot commands use the IDE's robot simulator.
 
 ### Educational languages
 

@@ -5,7 +5,8 @@ pub(crate) fn assignment_operator(language: Language) -> &'static str {
     match language {
         Language::Portugol | Language::Calango => "=",
         Language::Visualg | Language::Mapler | Language::PseInt => "<-",
-        Language::ApCsp => "←",
+        Language::ApCsp | Language::Glossa | Language::Cambridge | Language::Lse => "←",
+        Language::AlgoBox => " PREND_LA_VALEUR ",
         Language::Sl => "=",
         Language::Potigol | Language::GPortugol => ":=",
     }
@@ -97,12 +98,12 @@ fn output_expression(
 }
 
 fn assignment_expression(line: &str, language: Language) -> Option<String> {
-    let (_, expression) = line.split_once(assignment_operator(language))?;
+    let (_, expression) = split_assignment(line, language)?;
     nonempty(trim_statement_end(expression)?)
 }
 
 fn assignment_target(line: &str, language: Language) -> Option<String> {
-    let (target, _) = line.split_once(assignment_operator(language))?;
+    let (target, _) = split_assignment(line, language)?;
     let target = target.trim();
     let target = target
         .strip_prefix("var ")
@@ -110,6 +111,28 @@ fn assignment_target(line: &str, language: Language) -> Option<String> {
         .unwrap_or(target)
         .trim();
     nonempty(target)
+}
+
+fn split_assignment(line: &str, language: Language) -> Option<(&str, &str)> {
+    if language == Language::AlgoBox {
+        let operator = " PREND_LA_VALEUR ";
+        let position = line.to_ascii_uppercase().find(operator)?;
+        return Some((&line[..position], &line[position + operator.len()..]));
+    }
+    if matches!(
+        language,
+        Language::Glossa | Language::Cambridge | Language::Lse
+    ) {
+        return line
+            .split_once('←')
+            .or_else(|| line.split_once("<-"))
+            .or_else(|| {
+                (language == Language::Lse)
+                    .then(|| line.split_once('_'))
+                    .flatten()
+            });
+    }
+    line.split_once(assignment_operator(language))
 }
 
 fn return_expression(line: &str) -> Option<String> {
