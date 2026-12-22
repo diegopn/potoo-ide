@@ -38,6 +38,32 @@ mod tests {
     use crate::languages::model::Language;
 
     #[test]
+    fn offers_completion_for_pseint_sl_and_ap_csp() {
+        for (language, source, expected) in [
+            (Language::PseInt, "Definir nota Como Real\nno", "nota"),
+            (Language::Sl, "nota: numerico\nno", "nota"),
+            (Language::ApCsp, "score ← 1\nsc", "score"),
+        ] {
+            let cursor = source.chars().count();
+            let result = suggestions(language, source, cursor, false).unwrap();
+            assert!(
+                result.items.iter().any(|item| {
+                    item.label == expected && item.kind == CompletionKind::Identifier
+                })
+            );
+            assert_eq!(result.replace_range, cursor - 2..cursor);
+        }
+        for (language, prefix, expected) in [
+            (Language::PseInt, "mi", "Mientras"),
+            (Language::Sl, "mie", "mientras"),
+            (Language::ApCsp, "dis", "DISPLAY"),
+        ] {
+            let result = suggestions(language, prefix, prefix.chars().count(), false).unwrap();
+            assert!(result.items.iter().any(|item| item.label == expected));
+        }
+    }
+
+    #[test]
     fn glossa_snippet_uses_character_cursor_and_replaces_greek_prefix() {
         let source = "αβ\nΓΡΑ";
         let end = source.chars().count();

@@ -4,6 +4,7 @@ pub(crate) mod array_bounds;
 pub(crate) mod calango;
 pub(crate) mod cambridge;
 pub(crate) mod completion;
+pub(crate) mod educational_completion;
 pub(crate) mod glossa;
 pub(crate) mod lse;
 pub(crate) mod model;
