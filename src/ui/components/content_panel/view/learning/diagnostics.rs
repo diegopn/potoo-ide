@@ -328,6 +328,23 @@ fn translate_interpreter_suggestion(suggestion: &str, language: UiLanguage) -> O
             )
             .to_owned(),
         ),
+        "Informe um valor ou uma expressão nesta posição."
+        | "Confira se os parênteses estão fechados."
+        | "Confira se os colchetes estão fechados." => Some(
+            tr(
+                language,
+                match suggestion {
+                    "Informe um valor ou uma expressão nesta posição." => {
+                        "Informe um valor ou uma expressão nesta posição."
+                    }
+                    "Confira se os parênteses estão fechados." => {
+                        "Confira se os parênteses estão fechados."
+                    }
+                    _ => "Confira se os colchetes estão fechados.",
+                },
+            )
+            .to_owned(),
+        ),
         _ => None,
     }
 }

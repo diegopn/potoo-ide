@@ -50,6 +50,20 @@ pub(super) fn diagnostic_suggestion(kind: LearningProblemKind, message: &str) ->
             | "division by zero"
             | "integer division by zero",
         ) => Some("Confira se o divisor pode ser zero antes de fazer a divisão.".to_owned()),
+        (LearningProblemKind::Syntax, "expected expression" | "expression attendue") => {
+            Some("Informe um valor ou uma expressão nesta posição.".to_owned())
+        }
+        (LearningProblemKind::Syntax, "`)` attendu" | ") attendu") => {
+            Some("Confira se os parênteses estão fechados.".to_owned())
+        }
+        (
+            LearningProblemKind::Syntax,
+            "`]` attendu"
+            | "`]` attendu pour fermer le format LIRE"
+            | "] attendu"
+            | "] attendu pour fermer le format LIRE"
+            | "] attendu pour fermer le format AFFICHER",
+        ) => Some("Confira se os colchetes estão fechados.".to_owned()),
         (LearningProblemKind::StaticAnalysis, "Comentário de bloco sem fechamento") => {
             Some("Adicione `*/` para fechar o comentário de bloco.".to_owned())
         }
@@ -255,6 +269,26 @@ mod tests {
             .as_deref(),
             Some("Adicione `*/` para fechar o comentário de bloco.")
         );
+        for (message, expected) in [
+            (
+                "expected expression",
+                "Informe um valor ou uma expressão nesta posição.",
+            ),
+            (
+                "expression attendue",
+                "Informe um valor ou uma expressão nesta posição.",
+            ),
+            ("`)` attendu", "Confira se os parênteses estão fechados."),
+            (
+                "] attendu pour fermer le format LIRE",
+                "Confira se os colchetes estão fechados.",
+            ),
+        ] {
+            assert_eq!(
+                diagnostic_suggestion(LearningProblemKind::Syntax, message).as_deref(),
+                Some(expected)
+            );
+        }
         assert_eq!(
             diagnostic_suggestion(LearningProblemKind::Type, "tipo incompatível"),
             None

@@ -20,9 +20,9 @@ pub(super) fn expression_for_line(
     call: Option<&SourceCall>,
 ) -> Option<String> {
     match topic {
-        LearningTopic::Output => output_expression(line, command, call),
+        LearningTopic::Output => output_expression(line, language, command, call),
         LearningTopic::Assignment => assignment_expression(line, language),
-        LearningTopic::Return => return_expression(line),
+        LearningTopic::Return => return_expression(line, language),
         LearningTopic::Program => nonempty(line),
         _ => None,
     }
@@ -89,9 +89,17 @@ pub(super) fn loop_condition(line: &str) -> Option<String> {
 
 fn output_expression(
     line: &str,
+    language: Language,
     command: Option<&str>,
     call: Option<&SourceCall>,
 ) -> Option<String> {
+    if matches!(
+        language,
+        Language::Glossa | Language::Cambridge | Language::AlgoBox | Language::Lse
+    ) {
+        let (_, payload) = line.trim().split_once(char::is_whitespace)?;
+        return nonempty(trim_statement_end(payload)?);
+    }
     command
         .and_then(|command| instruction_payload(line, command))
         .or_else(|| call.and_then(|call| nonempty_list(&call.arguments)))
@@ -135,8 +143,17 @@ fn split_assignment(line: &str, language: Language) -> Option<(&str, &str)> {
     line.split_once(assignment_operator(language))
 }
 
-fn return_expression(line: &str) -> Option<String> {
+fn return_expression(line: &str, language: Language) -> Option<String> {
     let trimmed = line.trim();
+    if matches!(
+        language,
+        Language::Glossa | Language::Cambridge | Language::AlgoBox | Language::Lse
+    ) {
+        return trimmed
+            .split_once(char::is_whitespace)
+            .and_then(|(_, rest)| trim_statement_end(rest))
+            .and_then(nonempty);
+    }
     let lowercase = trimmed.to_lowercase();
     ["retorne", "retorna", "return"]
         .iter()
@@ -149,12 +166,68 @@ fn return_expression(line: &str) -> Option<String> {
         .and_then(nonempty)
 }
 
+fn profile_clause(line: &str, endings: &[&str]) -> String {
+    let line = line.trim();
+    let Some((_, rest)) = line.split_once(char::is_whitespace) else {
+        return String::new();
+    };
+    let rest = rest.trim();
+    let mut end = rest.len();
+    let mut offset = 0;
+    for word in rest.split_inclusive(char::is_whitespace) {
+        if endings
+            .iter()
+            .any(|ending| word.trim().to_uppercase() == *ending)
+        {
+            end = offset;
+            break;
+        }
+        offset += word.len();
+    }
+    let value = rest[..end].trim().trim_end_matches([';', '{']).trim();
+    value
+        .strip_prefix('(')
+        .and_then(|value| value.strip_suffix(')'))
+        .unwrap_or(value)
+        .trim()
+        .to_owned()
+}
+
+pub(super) fn profile_condition(line: &str, language: Language) -> String {
+    let endings: &[&str] = match language {
+        Language::Glossa => &["ΤΟΤΕ"],
+        Language::Cambridge => &["THEN", "OF"],
+        Language::AlgoBox | Language::Lse => &["ALORS"],
+        _ => return super::problems::extract_condition(line),
+    };
+    if language == Language::Cambridge
+        && line
+            .trim_start()
+            .to_ascii_uppercase()
+            .starts_with("CASE OF ")
+    {
+        return line.trim_start()[8..].trim().to_owned();
+    }
+    profile_clause(line, endings)
+}
+
+pub(super) fn profile_loop_condition(line: &str, language: Language) -> Option<String> {
+    let keyword = line.split_whitespace().next()?.to_uppercase();
+    match (language, keyword.as_str()) {
+        (Language::Glossa, "ΟΣΟ") => nonempty(&profile_clause(line, &["ΕΠΑΝΑΛΑΒΕ"])),
+        (Language::Cambridge, "WHILE") | (Language::AlgoBox, "TANT_QUE") => {
+            nonempty(&profile_clause(line, &["FAIRE"]))
+        }
+        _ => None,
+    }
+}
+
 fn instruction_payload(line: &str, command: &str) -> Option<String> {
     let trimmed = line.trim();
     let command_end = command.len();
     if !trimmed
         .get(..command_end)
-        .is_some_and(|prefix| prefix.eq_ignore_ascii_case(command))
+        .is_some_and(|prefix| prefix.to_uppercase() == command.to_uppercase())
     {
         return None;
     }

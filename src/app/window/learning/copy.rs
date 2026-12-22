@@ -2,6 +2,13 @@ use super::*;
 
 pub(super) fn output_line_break(hint: &LearningHint) -> Option<bool> {
     match (hint.language, hint.name.as_deref()) {
+        (Language::Glossa | Language::Cambridge | Language::Lse, Some(_))
+            if hint.topic == LearningTopic::Output =>
+        {
+            Some(true)
+        }
+        (Language::AlgoBox, Some("AFFICHER*" | "AFFICHERCALCUL*")) => Some(true),
+        (Language::AlgoBox, Some("AFFICHER" | "AFFICHERCALCUL")) => Some(false),
         (Language::Potigol, Some("escreva"))
         | (Language::Visualg | Language::Calango, Some("escreval"))
         | (Language::GPortugol, Some("imprima"))
@@ -32,6 +39,41 @@ pub(in crate::app::window) fn learning_copy(
     language: UiLanguage,
 ) -> (String, String, String) {
     let text = |portuguese| tr(language, portuguese).to_owned();
+    if hint.topic == LearningTopic::Loop
+        && matches!(
+            hint.language,
+            Language::Glossa | Language::Cambridge | Language::AlgoBox | Language::Lse
+        )
+    {
+        let name = hint.name.as_deref().unwrap_or_default().to_uppercase();
+        let (explanation, concept, experiment) = match name.as_str() {
+            "ΓΙΑ" | "FOR" | "POUR" => (
+                "O laço percorre os valores definidos para a variável de controle.",
+                "Os limites e o passo determinam a sequência de valores.",
+                "Altere um limite e observe quantas vezes o bloco se repete.",
+            ),
+            "REPEAT" | "ΑΡΧΗ_ΕΠΑΝΑΛΗΨΗΣ" => (
+                "O bloco é executado antes da verificação da condição.",
+                "A condição de término decide quando a repetição acaba.",
+                "Altere a condição e confirme que o bloco executa antes da verificação.",
+            ),
+            "FAIRE" => (
+                "O laço executa as linhas até o rótulo indicado.",
+                "Os limites e o passo determinam as repetições do laço.",
+                "Altere um limite e observe quantas vezes o bloco se repete.",
+            ),
+            _ => (
+                "O laço testa a condição antes de cada repetição.",
+                "Se a condição for falsa, o bloco não será executado.",
+                "Mude a condição e execute novamente. O resultado muda?",
+            ),
+        };
+        let detail = hint.expression.as_deref().map_or_else(
+            || text(explanation),
+            |expression| format!("{} `{expression}`.", text(explanation)),
+        );
+        return (detail, text(concept), text(experiment));
+    }
     let has_syntax_error = hint
         .problems
         .iter()
@@ -708,7 +750,17 @@ pub(super) fn format_learning_symbol(
     };
     let normalized_type_name = symbol.type_name.to_lowercase();
     let type_explanation = match normalized_type_name.as_str() {
-        "cadeia" => format!(" ({})", text("tipo usado para guardar texto")),
+        "cadeia" | "chaine" | "string" => format!(" ({})", text("tipo usado para guardar texto")),
+        "ακεραιες" | "integer" | "entier" | "nombre_entier" => {
+            format!(" ({})", text("número sem parte decimal"))
+        }
+        "πραγματικες" | "nombre" => {
+            format!(" ({})", text("número que pode ter parte decimal"))
+        }
+        "λογικες" | "boolean" | "booleen" => {
+            format!(" ({})", text("valor verdadeiro ou falso"))
+        }
+        "χαρακτηρες" | "char" => format!(" ({})", text("um caractere")),
         "texto" => format!(" ({})", text("tipo usado para guardar texto")),
         "literal" => format!(" ({})", text("tipo usado para guardar texto")),
         "inteiro" => format!(" ({})", text("número sem parte decimal")),
@@ -738,6 +790,9 @@ pub(super) fn format_learning_symbol(
         .map_or_else(String::new, |value| {
             format!("; {} `{value}`", text("valor inicial"))
         });
+    if symbol.is_constant && symbol.type_name == "?" && !parameter {
+        return format!("`{}` {}{}.", symbol.name, text("é uma constante"), initial);
+    }
     if parameter {
         if symbol.type_name == "?" {
             return format!("`{}`{}", symbol.name, reference);

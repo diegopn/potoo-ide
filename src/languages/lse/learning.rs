@@ -5,12 +5,18 @@ pub(crate) fn profile_adapter(
     one_based_line: usize,
     is_cancelled: &dyn Fn() -> bool,
 ) -> SourceLineAnalysisOutcome {
-    crate::languages::support::basic_learning_adapter(
+    let outcome = crate::languages::support::basic_learning_adapter(
         source,
         one_based_line,
         is_cancelled,
         super::diagnostics::analyze,
         classify_line,
+    );
+    crate::languages::pseudolanguage_learning::enrich(
+        outcome,
+        source,
+        one_based_line,
+        crate::languages::model::Language::Lse,
     )
 }
 
@@ -33,10 +39,10 @@ fn classify_line(code: &str) -> (SourceConstruct, Option<String>) {
         "CHAINE" | "BOOLEEN" | "TABLEAU" | "FORME" | "PAGE" => SourceConstruct::VariableDeclaration,
         "PROCEDURE" => SourceConstruct::Procedure,
         "RETOUR" | "RESULTAT" => SourceConstruct::Return,
+        _ if body.starts_with('&') => SourceConstruct::Call,
         _ if body.contains('←') || body.contains("<-") || body.contains('_') => {
             SourceConstruct::Assignment
         }
-        _ if body.starts_with('&') => SourceConstruct::Call,
         _ => return (SourceConstruct::Unrecognized, None),
     };
     (construct, Some(first.to_owned()))

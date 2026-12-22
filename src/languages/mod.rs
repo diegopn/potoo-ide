@@ -13,6 +13,7 @@ pub(crate) mod profile;
 pub(crate) mod project_templates;
 pub(crate) mod pseint;
 pub(crate) mod pseudolanguage_completion;
+pub(crate) mod pseudolanguage_learning;
 pub(crate) mod sl;
 pub(crate) mod support;
 // The shared engine is introduced before profiles migrate to it in later stages.

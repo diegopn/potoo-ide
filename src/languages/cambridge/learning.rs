@@ -5,12 +5,18 @@ pub(crate) fn profile_adapter(
     one_based_line: usize,
     is_cancelled: &dyn Fn() -> bool,
 ) -> SourceLineAnalysisOutcome {
-    crate::languages::support::basic_learning_adapter(
+    let outcome = crate::languages::support::basic_learning_adapter(
         source,
         one_based_line,
         is_cancelled,
         super::diagnostics::analyze,
         classify_line,
+    );
+    crate::languages::pseudolanguage_learning::enrich(
+        outcome,
+        source,
+        one_based_line,
+        crate::languages::model::Language::Cambridge,
     )
 }
 

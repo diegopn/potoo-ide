@@ -1,5 +1,35 @@
 pub(super) fn translate(portuguese: &'static str) -> &'static str {
     match portuguese {
+        "é uma constante" => "es una constante",
+        "Informe um valor ou uma expressão nesta posição." => {
+            "Introduce un valor o una expresión en esta posición."
+        }
+        "Confira se os parênteses estão fechados." => {
+            "Comprueba que los paréntesis estén cerrados."
+        }
+        "Confira se os colchetes estão fechados." => "Comprueba que los corchetes estén cerrados.",
+        "O laço percorre os valores definidos para a variável de controle." => {
+            "El bucle recorre los valores definidos para la variable de control."
+        }
+        "Os limites e o passo determinam a sequência de valores." => {
+            "Los límites y el paso determinan la secuencia de valores."
+        }
+        "A condição de término decide quando a repetição acaba." => {
+            "La condición de terminación decide cuándo acaba la repetición."
+        }
+        "O laço executa as linhas até o rótulo indicado." => {
+            "El bucle ejecuta las líneas hasta la etiqueta indicada."
+        }
+        "Os limites e o passo determinam as repetições do laço." => {
+            "Los límites y el paso determinan las repeticiones del bucle."
+        }
+        "O laço testa a condição antes de cada repetição." => {
+            "El bucle comprueba la condición antes de cada repetición."
+        }
+        "Se a condição for falsa, o bloco não será executado." => {
+            "Si la condición es falsa, el bloque no se ejecutará."
+        }
+
         "Meu primeiro programa" => "Mi primer programa",
         "Início" => "Inicio",
         "Vamos programar?" => "¿Vamos a programar?",

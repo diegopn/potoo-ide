@@ -98,11 +98,38 @@ where
     {
         facts.topic = LearningTopic::LibraryCall;
     }
+    let teaching_statement = if language == Language::Lse {
+        statement
+            .trim_start()
+            .trim_start_matches('?')
+            .trim_start()
+            .split_once(char::is_whitespace)
+            .map_or(statement, |(_, body)| body.trim_start())
+    } else {
+        statement
+    };
     let expression = match facts.topic {
-        LearningTopic::Decision => Some(extract_condition(statement)),
+        LearningTopic::Decision => Some(
+            if matches!(
+                language,
+                Language::Glossa | Language::Cambridge | Language::AlgoBox | Language::Lse
+            ) {
+                crate::features::learning::context::profile_condition(teaching_statement, language)
+            } else {
+                extract_condition(statement)
+            },
+        ),
+        LearningTopic::Loop
+            if matches!(
+                language,
+                Language::Glossa | Language::Cambridge | Language::AlgoBox | Language::Lse
+            ) =>
+        {
+            crate::features::learning::context::profile_loop_condition(teaching_statement, language)
+        }
         LearningTopic::Loop => loop_condition(statement),
         _ => expression_for_line(
-            statement,
+            teaching_statement,
             facts.topic,
             language,
             facts.name.as_deref(),
@@ -115,7 +142,7 @@ where
             .flatten();
     let target = if facts.topic == LearningTopic::Input {
         input_target(
-            statement,
+            teaching_statement,
             language,
             facts.call.as_ref(),
             &facts.variables,

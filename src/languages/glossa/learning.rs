@@ -5,19 +5,29 @@ pub(crate) fn profile_adapter(
     one_based_line: usize,
     is_cancelled: &dyn Fn() -> bool,
 ) -> SourceLineAnalysisOutcome {
-    crate::languages::support::basic_learning_adapter(
+    let outcome = crate::languages::support::basic_learning_adapter(
         source,
         one_based_line,
         is_cancelled,
         super::diagnostics::analyze,
         classify_line,
+    );
+    crate::languages::pseudolanguage_learning::enrich(
+        outcome,
+        source,
+        one_based_line,
+        crate::languages::model::Language::Glossa,
     )
 }
 
 fn classify_line(code: &str) -> (SourceConstruct, Option<String>) {
     let code = code.split('!').next().unwrap_or_default().trim();
     let upper = code.to_uppercase();
-    let word = upper.split_whitespace().next().unwrap_or_default();
+    let word = upper
+        .split_whitespace()
+        .next()
+        .unwrap_or_default()
+        .trim_end_matches(':');
     let construct = match word {
         "ΠΡΟΓΡΑΜΜΑ" => SourceConstruct::Program,
         "ΣΥΝΑΡΤΗΣΗ" => SourceConstruct::Function,
@@ -30,9 +40,10 @@ fn classify_line(code: &str) -> (SourceConstruct, Option<String>) {
         "ΑΝ" | "ΕΠΙΛΕΞΕ" => SourceConstruct::Decision,
         "ΟΣΟ" | "ΓΙΑ" | "ΑΡΧΗ_ΕΠΑΝΑΛΗΨΗΣ" => SourceConstruct::Loop,
         "ΚΑΛΕΣΕ" => SourceConstruct::Call,
-        _ if code.contains("<-") => {
+        _ if code.contains("<-") || code.contains('←') => {
             let name = code
                 .split_once("<-")
+                .or_else(|| code.split_once('←'))
                 .map(|(name, _)| name.trim().to_owned());
             return (SourceConstruct::Assignment, name);
         }
