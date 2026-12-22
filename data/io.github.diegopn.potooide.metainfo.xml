@@ -7,31 +7,195 @@
   <developer id="io.github.diegopn">
     <name>Diego Pereira do Nascimento</name>
   </developer>
-  <summary>Aprenda lógica criando algoritmos</summary>
+  <summary>Learn programming with algorithms</summary>
+  <summary xml:lang="pt">Aprenda lógica de programação</summary>
+  <summary xml:lang="es">Aprende lógica de programación</summary>
+  <keywords>
+    <keyword>programming</keyword>
+    <keyword>education</keyword>
+    <keyword>algorithms</keyword>
+    <keyword>Portugol</keyword>
+    <keyword>VisuAlg</keyword>
+    <keyword>pseudocode</keyword>
+    <keyword>learning</keyword>
+    <keyword>IDE</keyword>
+    <keyword>Potigol</keyword>
+    <keyword>PSeInt</keyword>
+    <keyword>Calango</keyword>
+    <keyword>SL/SLE</keyword>
+    <keyword>AP CSP</keyword>
+    <keyword xml:lang="pt">programação</keyword>
+    <keyword xml:lang="pt">educação</keyword>
+    <keyword xml:lang="pt">algoritmos</keyword>
+    <keyword xml:lang="pt">aprendizagem</keyword>
+    <keyword xml:lang="pt">pseudocódigo</keyword>
+    <keyword xml:lang="es">programación</keyword>
+    <keyword xml:lang="es">educación</keyword>
+    <keyword xml:lang="es">algoritmos</keyword>
+    <keyword xml:lang="es">aprendizaje</keyword>
+    <keyword xml:lang="es">pseudocódigo</keyword>
+  </keywords>
   <description>
-    <p>O Potoo IDE ajuda estudantes e professores a ensinar e aprender lógica de programação com algoritmos. Crie projetos, escreva programas e execute-os no mesmo ambiente.</p>
-    <p>Organize programas em vários arquivos, use realce de sintaxe e receba sugestões de código quando disponíveis. Veja a saída, os diagnósticos e as orientações de aprendizagem junto ao código. Nas linguagens compatíveis, acompanhe a execução passo a passo.</p>
-    <p>Explore diferentes dialetos de Portugol e outras opções educacionais, como Portugol Studio, VisuAlg, G-Portugol, Portugol Mapler, Calango, PSeInt, pseudocódigo AP CSP, SL e Potigol. Cada opção mantém sua própria sintaxe e regras. A interface está disponível em português, inglês e espanhol.</p>
+    <p>Potoo IDE is a desktop development environment for students and teachers learning and teaching programming logic. Create algorithms, experiment with ideas, and observe how programs behave in one workspace.</p>
+    <p xml:lang="pt">O Potoo IDE é um ambiente de desenvolvimento desktop para estudantes e professores que aprendem e ensinam lógica de programação. Permite criar algoritmos, experimentar ideias e observar o comportamento dos programas em um único espaço de trabalho.</p>
+    <p xml:lang="es">Potoo IDE es un entorno de desarrollo de escritorio para estudiantes y docentes que aprenden y enseñan lógica de programación. Permite crear algoritmos, experimentar ideas y observar el comportamiento de los programas en un único espacio de trabajo.</p>
+    <p>Create projects with a wizard that helps you choose a language and start the first file. Organize programs across multiple files, open recent projects, and edit code with syntax highlighting. Code suggestions help you explore keywords and language features in supported profiles.</p>
+    <p xml:lang="pt">Crie projetos com um assistente que ajuda a escolher a linguagem e iniciar o primeiro arquivo. Organize programas em vários arquivos, abra projetos recentes e edite o código com realce de sintaxe. Nos perfis compatíveis, as sugestões de código ajudam a explorar palavras-chave e elementos da linguagem enquanto você escreve.</p>
+    <p xml:lang="es">Crea proyectos con un asistente que ayuda a elegir el lenguaje e iniciar el primer archivo. Organiza programas en varios archivos, abre proyectos recientes y edita código con resaltado de sintaxis. En los perfiles compatibles, las sugerencias de código ayudan a explorar palabras clave y elementos del lenguaje.</p>
+    <p>Run programs and follow their output and data input in the same environment. Use diagnostics to locate problems and learning guidance to understand statements, conditions, loops, variables, and calls. Step through execution to investigate the behavior of an algorithm.</p>
+    <p xml:lang="pt">Execute os programas e acompanhe a saída e a entrada de dados no próprio ambiente. Consulte os diagnósticos para localizar problemas no código e use as orientações de aprendizagem para entender instruções, condições, laços, variáveis e chamadas. Acompanhe a execução passo a passo para investigar o comportamento do algoritmo.</p>
+    <p xml:lang="es">Ejecuta programas y sigue la salida y la entrada de datos en el mismo entorno. Consulta los diagnósticos para localizar problemas y usa las orientaciones de aprendizaje para entender instrucciones, condiciones, bucles, variables y llamadas. Sigue la ejecución paso a paso para investigar el comportamiento del algoritmo.</p>
+    <p>Educational programming languages</p>
+    <p xml:lang="pt">Linguagens de programação educacionais</p>
+    <p xml:lang="es">Lenguajes de programación educativos</p>
+    <ul>
+      <li>Potigol — an educational functional language with Portuguese syntax.</li>
+      <li xml:lang="pt">Potigol — linguagem funcional educacional com sintaxe em português.</li>
+      <li xml:lang="es">Potigol — lenguaje funcional educativo con sintaxis en portugués.</li>
+      <li>SL/SLE — a Spanish educational language for teaching algorithms.</li>
+      <li xml:lang="pt">SL/SLE — linguagem educacional de origem espanhola voltada ao ensino de algoritmos.</li>
+      <li xml:lang="es">SL/SLE — lenguaje educativo de origen español orientado a la enseñanza de algoritmos.</li>
+    </ul>
+    <p>Pseudolanguages and educational notations</p>
+    <p xml:lang="pt">Pseudolinguagens e notações educacionais</p>
+    <p xml:lang="es">Pseudolenguajes y notaciones educativas</p>
+    <ul>
+      <li>Calango — a pseudolanguage for teaching programming.</li>
+      <li xml:lang="pt">Calango — pseudolinguagem voltada ao ensino de programação.</li>
+      <li xml:lang="es">Calango — pseudolenguaje para la enseñanza de programación.</li>
+      <li>PSeInt — a Spanish-language pseudolanguage for learning algorithms.</li>
+      <li xml:lang="pt">PSeInt — pseudolinguagem de sintaxe em espanhol para aprendizagem de algoritmos.</li>
+      <li xml:lang="es">PSeInt — pseudolenguaje en español para aprender algoritmos.</li>
+      <li>AP CSP — pseudocode used in Advanced Placement Computer Science Principles assessments.</li>
+      <li xml:lang="pt">AP CSP — pseudocódigo utilizado em avaliações do curso Advanced Placement Computer Science Principles.</li>
+      <li xml:lang="es">AP CSP — pseudocódigo utilizado en evaluaciones del curso Advanced Placement Computer Science Principles.</li>
+    </ul>
+    <p>Portugol dialects</p>
+    <p xml:lang="pt">Dialetos de Portugol</p>
+    <p xml:lang="es">Dialectos de Portugol</p>
+    <ul>
+      <li>Portugol Studio 2.0</li>
+      <li xml:lang="pt">Portugol Studio 2.0</li>
+      <li xml:lang="es">Portugol Studio 2.0</li>
+      <li>VisuAlg</li>
+      <li xml:lang="pt">VisuAlg</li>
+      <li xml:lang="es">VisuAlg</li>
+      <li>G-Portugol</li>
+      <li xml:lang="pt">G-Portugol</li>
+      <li xml:lang="es">G-Portugol</li>
+      <li>Portugol Mapler</li>
+      <li xml:lang="pt">Portugol Mapler</li>
+      <li xml:lang="es">Portugol Mapler</li>
+    </ul>
+    <p>Each profile has its own syntax and rules, making it possible to explore different ways of expressing algorithms.</p>
+    <p xml:lang="pt">Cada perfil possui sua própria sintaxe e regras, permitindo explorar diferentes formas de expressar algoritmos.</p>
+    <p xml:lang="es">Cada perfil tiene su propia sintaxis y reglas, lo que permite explorar distintas formas de expresar algoritmos.</p>
+    <p>Interface and license</p>
+    <p xml:lang="pt">Interface e licença</p>
+    <p xml:lang="es">Interfaz y licencia</p>
+    <p>The interface is available in Portuguese, English, and Spanish. Potoo IDE is open source and distributed under the GNU GPL version 3 or later.</p>
+    <p xml:lang="pt">A interface está disponível em português, inglês e espanhol. O Potoo IDE é um projeto de código aberto distribuído sob a licença GNU GPL versão 3 ou posterior.</p>
+    <p xml:lang="es">La interfaz está disponible en portugués, inglés y español. Potoo IDE es un proyecto de código abierto distribuido bajo la licencia GNU GPL versión 3 o posterior.</p>
   </description>
   <releases>
     <release version="0.4.0" date="2026-12-02" type="stable">
       <description>
-        <p>Torna a tela inicial mais compacta e inclui nela um assistente em etapas para criar projetos. A seleção de linguagem pode ser pesquisada e filtrada, e novos arquivos seguem a extensão do projeto ativo.</p>
+        <p>This release expands Potoo IDE to nine educational profiles and makes it easier to start a project, write programs, and explore algorithms.</p>
+        <p xml:lang="pt">Esta versão amplia o Potoo IDE para nove perfis educacionais e facilita a criação de projetos, a escrita de programas e a exploração de algoritmos.</p>
+        <p xml:lang="es">Esta versión amplía Potoo IDE a nueve perfiles educativos y facilita la creación de proyectos, la escritura de programas y la exploración de algoritmos.</p>
+        <p>Languages and pseudolanguages added</p>
+        <p xml:lang="pt">Linguagens e pseudolinguagens adicionadas</p>
+        <p xml:lang="es">Lenguajes y pseudolenguajes añadidos</p>
+        <ul>
+          <li>PSeInt — a Spanish-language pseudolanguage for learning algorithms.</li>
+          <li xml:lang="pt">PSeInt — pseudolinguagem em espanhol para aprender algoritmos.</li>
+          <li xml:lang="es">PSeInt — pseudolenguaje en español para aprender algoritmos.</li>
+          <li>SL/SLE — an educational language for teaching algorithms.</li>
+          <li xml:lang="pt">SL/SLE — linguagem educacional voltada ao ensino de algoritmos.</li>
+          <li xml:lang="es">SL/SLE — lenguaje educativo orientado a la enseñanza de algoritmos.</li>
+          <li>AP CSP — pseudocode used in Advanced Placement Computer Science Principles assessments.</li>
+          <li xml:lang="pt">AP CSP — pseudocódigo utilizado nas avaliações do curso Advanced Placement Computer Science Principles.</li>
+          <li xml:lang="es">AP CSP — pseudocódigo utilizado en evaluaciones del curso Advanced Placement Computer Science Principles.</li>
+        </ul>
+        <p>Adds step-by-step debugging and learning guidance for the new profiles, along with a robot simulator for SL.</p>
+        <p xml:lang="pt">Inclui depuração passo a passo e orientações de aprendizagem para os novos perfis, além de um simulador de robô para SL.</p>
+        <p xml:lang="es">Incluye depuración paso a paso y orientaciones de aprendizaje para los nuevos perfiles, además de un simulador de robot para SL.</p>
+        <p>The start page gains a project wizard, language search, and filters. File editing and project organization are also improved.</p>
+        <p xml:lang="pt">A tela inicial ganhou um assistente de criação de projetos, busca e filtros de linguagens. A edição de arquivos e a organização dos projetos também foram aprimoradas.</p>
+        <p xml:lang="es">La pantalla inicial incorpora un asistente de proyectos, búsqueda y filtros de lenguajes. También mejora la edición de archivos y la organización de proyectos.</p>
       </description>
     </release>
     <release version="0.3.1" date="2026-11-30" type="stable">
       <description>
-        <p>Melhora a distribuição dos instaladores com assinatura e verificação de integridade, além de ajustes de compatibilidade.</p>
+        <p>Improves Linux distribution security with GPG signing for Flatpak packages and integrity verification. Fixes issues in the publishing process and makes downloads more reliable.</p>
+        <p xml:lang="pt">Aprimora a segurança da distribuição Linux com assinatura GPG dos pacotes Flatpak e verificação de integridade. Corrige problemas no processo de publicação e melhora a confiabilidade dos downloads.</p>
+        <p xml:lang="es">Mejora la seguridad de la distribución Linux mediante firmas GPG de los paquetes Flatpak y la verificación de integridad. Corrige problemas del proceso de publicación y mejora la fiabilidad de las descargas.</p>
       </description>
     </release>
     <release version="0.3.0" date="2026-11-30" type="stable">
       <description>
-        <p>Atualiza os interpretadores, adiciona instaladores para Linux ARM64, Windows ARM64 e macOS Apple Silicon, melhora a inicialização, a edição e a saída da execução e corrige a inferência de tipos do Potigol.</p>
+        <p>Adds Linux ARM64 (AArch64) support, making Potoo IDE available on computers with 64-bit ARM processors.</p>
+        <p xml:lang="pt">Adiciona suporte ao Linux ARM64 (AArch64), permitindo instalar o Potoo IDE em computadores com processadores ARM de 64 bits.</p>
+        <p xml:lang="es">Añade compatibilidad con Linux ARM64 (AArch64), lo que permite instalar Potoo IDE en equipos con procesadores ARM de 64 bits.</p>
+        <p>Updates the interpreters and improves startup, memory use, code editing, and program output. Fixes type inference issues in Potigol.</p>
+        <p xml:lang="pt">Atualiza os interpretadores e melhora a inicialização, o consumo de memória, a edição de código e a apresentação da saída dos programas. Corrige problemas de inferência de tipos no Potigol.</p>
+        <p xml:lang="es">Actualiza los intérpretes y mejora el inicio, el uso de memoria, la edición de código y la salida de programas. Corrige problemas de inferencia de tipos en Potigol.</p>
       </description>
     </release>
     <release version="0.2.0" date="2026-11-11" type="stable">
       <description>
-        <p>Diagnósticos de aprendizagem mais completos e melhorias de compatibilidade, execução e estabilidade.</p>
+        <p>Introduces step-by-step debugging and expands diagnostics and learning guidance for the six available profiles.</p>
+        <p xml:lang="pt">Introduz a depuração passo a passo e amplia os diagnósticos e as orientações de aprendizagem dos seis perfis disponíveis.</p>
+        <p xml:lang="es">Introduce la depuración paso a paso y amplía los diagnósticos y las orientaciones de aprendizaje de los seis perfiles disponibles.</p>
+        <p>Diagnostics identify syntax, type, and array usage errors more precisely. Contextual explanations help learners understand each language, while step-by-step execution helps investigate algorithm behavior.</p>
+        <p xml:lang="pt">Os diagnósticos identificam com mais precisão erros de sintaxe, tipos e uso de vetores. Explicações contextualizadas ajudam a compreender cada linguagem, e a execução passo a passo permite investigar o comportamento dos algoritmos.</p>
+        <p xml:lang="es">Los diagnósticos identifican con mayor precisión errores de sintaxis, tipos y uso de arreglos. Las explicaciones contextualizadas ayudan a comprender cada lenguaje y la ejecución paso a paso permite investigar el comportamiento de los algoritmos.</p>
+        <p>Improves execution stability and code analysis.</p>
+        <p xml:lang="pt">Melhora a estabilidade da execução e a análise do código.</p>
+        <p xml:lang="es">Mejora la estabilidad de ejecución y el análisis del código.</p>
+      </description>
+    </release>
+    <release version="0.1.0" date="2026-11-05" type="stable">
+      <description>
+        <p>The first public version of Potoo IDE supports teaching and learning programming logic with six profiles.</p>
+        <p xml:lang="pt">Primeira versão pública do Potoo IDE, dedicada ao ensino e à aprendizagem de lógica de programação com seis perfis.</p>
+        <p xml:lang="es">Primera versión pública de Potoo IDE, dedicada a la enseñanza y el aprendizaje de lógica de programación con seis perfiles.</p>
+        <p>Portugol dialects</p>
+        <p xml:lang="pt">Dialetos de Portugol</p>
+        <p xml:lang="es">Dialectos de Portugol</p>
+        <ul>
+          <li>Portugol Studio 2.0</li>
+          <li xml:lang="pt">Portugol Studio 2.0</li>
+          <li xml:lang="es">Portugol Studio 2.0</li>
+          <li>VisuAlg — support for classic VisuAlg syntax.</li>
+          <li xml:lang="pt">VisuAlg — suporte à sintaxe do VisuAlg clássico.</li>
+          <li xml:lang="es">VisuAlg — compatibilidad con la sintaxis clásica de VisuAlg.</li>
+          <li>G-Portugol</li>
+          <li xml:lang="pt">G-Portugol</li>
+          <li xml:lang="es">G-Portugol</li>
+          <li>Portugol Mapler</li>
+          <li xml:lang="pt">Portugol Mapler</li>
+          <li xml:lang="es">Portugol Mapler</li>
+        </ul>
+        <p>Pseudolanguages</p>
+        <p xml:lang="pt">Pseudolinguagens</p>
+        <p xml:lang="es">Pseudolenguajes</p>
+        <ul>
+          <li>Calango — a pseudolanguage for teaching algorithms.</li>
+          <li xml:lang="pt">Calango — pseudolinguagem voltada ao ensino de algoritmos.</li>
+          <li xml:lang="es">Calango — pseudolenguaje orientado a la enseñanza de algoritmos.</li>
+        </ul>
+        <p>Educational programming languages</p>
+        <p xml:lang="pt">Linguagens de programação educacionais</p>
+        <p xml:lang="es">Lenguajes de programación educativos</p>
+        <ul>
+          <li>Potigol — a functional educational language with Portuguese syntax and graphics and audio support for part of the Jerimum API.</li>
+          <li xml:lang="pt">Potigol — linguagem funcional educacional com sintaxe em português, incluindo recursos gráficos e de áudio compatíveis com parte da API Jerimum.</li>
+          <li xml:lang="es">Potigol — lenguaje funcional educativo con sintaxis en portugués y recursos gráficos y de audio compatibles con parte de la API Jerimum.</li>
+        </ul>
+        <p>Includes syntax highlighting, program execution, and learning guidance. Linux distribution is available as an x86_64 Flatpak bundle.</p>
+        <p xml:lang="pt">Inclui realce de sintaxe, execução de programas e orientações de aprendizagem. A distribuição Linux está disponível em Flatpak para x86_64.</p>
+        <p xml:lang="es">Incluye resaltado de sintaxis, ejecución de programas y orientaciones de aprendizaje. La distribución Linux está disponible como paquete Flatpak para x86_64.</p>
       </description>
     </release>
   </releases>

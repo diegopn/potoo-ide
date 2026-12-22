@@ -1,6 +1,11 @@
 [Desktop Entry]
 Name=Potoo IDE
-Comment=Programação em linguagens/pseudolinguagens
+Comment=Learn programming with algorithms
+Comment[pt]=Aprenda lógica de programação
+Comment[es]=Aprende lógica de programación
+Keywords=programming;education;algorithms;Portugol;VisuAlg;pseudocode;learning;IDE;Potigol;PSeInt;Calango;SL/SLE;AP CSP;
+Keywords[pt]=programação;educação;algoritmos;aprendizagem;pseudocódigo;Portugol;VisuAlg;IDE;Potigol;PSeInt;Calango;SL/SLE;AP CSP;
+Keywords[es]=programación;educación;algoritmos;aprendizaje;pseudocódigo;Portugol;VisuAlg;IDE;Potigol;PSeInt;Calango;SL/SLE;AP CSP;
 Exec=potoo-ide
 Icon=io.github.diegopn.potooide
 Terminal=false
