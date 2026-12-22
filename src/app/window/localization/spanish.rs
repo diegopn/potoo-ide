@@ -1,5 +1,32 @@
 pub(super) fn translate(portuguese: &'static str) -> &'static str {
     match portuguese {
+        "Declare a variável no escopo em que é usada e confira a grafia." => {
+            "Declara la variable en el ámbito donde se usa y comprueba su escritura."
+        }
+        "Atribua um valor antes de ler a variável ou o resultado da função." => {
+            "Asigna un valor antes de leer la variable o el resultado de la función."
+        }
+        "Confira as dimensões e use índices entre 1 e o limite declarado." => {
+            "Comprueba las dimensiones y usa índices entre 1 y el límite declarado."
+        }
+        "Confira o divisor e evite zero na divisão ou no resto." => {
+            "Comprueba el divisor y evita cero en la división o el resto."
+        }
+        "Confira a quantidade, os tipos e as dimensões dos argumentos declarados." => {
+            "Comprueba la cantidad, los tipos y las dimensiones de los argumentos declarados."
+        }
+        "Confira se os tipos dos valores são compatíveis com a operação." => {
+            "Comprueba que los tipos de los valores sean compatibles con la operación."
+        }
+        "Feche o texto com uma aspa simples." => "Cierra el texto con una comilla simple.",
+        "Confira a estrutura da instrução e o elemento esperado nesta posição." => {
+            "Comprueba la estructura de la instrucción y el elemento esperado en esta posición."
+        }
+        "Use um passo diferente de zero no laço." => "Usa un paso distinto de cero en el bucle.",
+        "Confira o nome e a declaração do subprograma." => {
+            "Comprueba el nombre y la declaración del subprograma."
+        }
+
         "é uma constante" => "es una constante",
         "Informe um valor ou uma expressão nesta posição." => {
             "Introduce un valor o una expresión en esta posición."

@@ -167,6 +167,9 @@ fn normalize_parser_syntax_location(
     source: &str,
     diagnostics: &mut [EditorDiagnostic],
 ) {
+    if language == Language::Glossa {
+        return;
+    }
     if !diagnostics
         .iter()
         .any(|diagnostic| diagnostic.category == DiagnosticCategory::Syntax)

@@ -111,13 +111,18 @@ pub(super) fn append_runtime_diagnostics(
         }) {
             continue;
         }
+        let suggestion = if language == Language::Glossa {
+            crate::languages::glossa::diagnostics::suggestion(&message).map(str::to_owned)
+        } else {
+            diagnostic_suggestion(kind, &message)
+        };
         problems.push(LearningProblem {
             kind,
             severity: LearningSeverity::Error,
             line: diagnostic.line,
             column: diagnostic.column,
             text: LearningProblemText::InterpreterDiagnostic,
-            suggestion: diagnostic_suggestion(kind, &message),
+            suggestion,
             message,
         });
     }
@@ -179,6 +184,11 @@ pub(super) fn learning_diagnostic_problems(
                 diagnostic.column,
                 message,
             );
+            if language == Language::Glossa {
+                problem.suggestion =
+                    crate::languages::glossa::diagnostics::suggestion(&problem.message)
+                        .map(str::to_owned);
+            }
             if output_suggestion.is_some() {
                 problem.suggestion = output_suggestion;
             }

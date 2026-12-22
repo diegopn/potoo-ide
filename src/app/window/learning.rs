@@ -1,6 +1,7 @@
 use super::*;
 
 mod copy;
+mod glossa;
 pub(super) use self::copy::learning_copy;
 
 pub(super) fn format_diagnostics(

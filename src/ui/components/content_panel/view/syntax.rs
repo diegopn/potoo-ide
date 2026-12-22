@@ -417,7 +417,7 @@ fn apply_syntax_highlights(
             let first = index;
             index += 1;
             while index < chars.len() {
-                if chars[index] == '\\' {
+                if language != Language::Glossa && chars[index] == '\\' {
                     index = (index + 2).min(chars.len());
                     continue;
                 }
@@ -448,7 +448,12 @@ fn apply_syntax_highlights(
         if chars[index].is_alphabetic() || chars[index] == '_' {
             let first = index;
             index += 1;
-            while index < chars.len() && (chars[index].is_alphanumeric() || chars[index] == '_') {
+            while index < chars.len()
+                && (chars[index].is_alphanumeric()
+                    || chars[index] == '_'
+                    || (language == Language::Glossa
+                        && matches!(chars[index] as u32, 0x0300..=0x036f)))
+            {
                 index += 1;
             }
             let word: String = chars[first..index].iter().collect();
@@ -564,8 +569,16 @@ fn matching_delimiters(chars: &[char], language: Language) -> Vec<(usize, usize)
             let quote = current;
             index += 1;
             while index < chars.len() {
-                if chars[index] == '\\' {
+                if language != Language::Glossa && chars[index] == '\\' {
                     index = (index + 2).min(chars.len());
+                    continue;
+                }
+                if language == Language::Glossa
+                    && quote == '\''
+                    && chars[index] == quote
+                    && chars.get(index + 1) == Some(&quote)
+                {
+                    index += 2;
                     continue;
                 }
                 let closes_string = chars[index] == quote;

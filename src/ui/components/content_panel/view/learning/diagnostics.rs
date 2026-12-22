@@ -53,6 +53,16 @@ pub(crate) fn localize_learning_problem(
             )
         }
         LearningProblemText::InterpreterDiagnostic => {
+            if let Some(message) = localize_glossa_diagnostic(&problem.message, language) {
+                let suggestion = problem.suggestion.as_deref().and_then(|text| {
+                    if language == UiLanguage::Portuguese {
+                        Some(text.to_owned())
+                    } else {
+                        translate_interpreter_suggestion(text, language)
+                    }
+                });
+                return (message, suggestion);
+            }
             if language == UiLanguage::Portuguese {
                 let message = match problem.message.as_str() {
                     "division by zero" => "divisão por zero".to_owned(),
@@ -99,6 +109,126 @@ pub(crate) fn localize_learning_problem(
             None,
         ),
     }
+}
+
+fn localize_glossa_diagnostic(message: &str, language: UiLanguage) -> Option<String> {
+    let localized = |values: [&str; 3]| {
+        values[match language {
+            UiLanguage::Portuguese => 0,
+            UiLanguage::English => 1,
+            UiLanguage::Spanish => 2,
+        }]
+        .to_owned()
+    };
+    let exact = match message {
+        "invalid integer division" => [
+            "Divisão inteira inválida.",
+            "Invalid integer division.",
+            "División entera inválida.",
+        ],
+        "invalid integer remainder" => [
+            "Resto inteiro inválido.",
+            "Invalid integer remainder.",
+            "Resto entero inválido.",
+        ],
+        "unterminated character literal" => [
+            "Texto sem fechamento.",
+            "Unterminated character literal.",
+            "Texto sin cerrar.",
+        ],
+        "a scalar variable cannot be indexed" => [
+            "Uma variável escalar não pode receber índices.",
+            "A scalar variable cannot be indexed.",
+            "Una variable escalar no admite índices.",
+        ],
+        "condition must have logical type" => [
+            "A condição deve ser lógica.",
+            "The condition must be logical.",
+            "La condición debe ser lógica.",
+        ],
+        "a counted-loop step cannot be zero" => [
+            "O passo do laço não pode ser zero.",
+            "A counted-loop step cannot be zero.",
+            "El paso del bucle no puede ser cero.",
+        ],
+        _ => ["", "", ""],
+    };
+    if !exact[0].is_empty() {
+        return Some(localized(exact));
+    }
+    for (prefix, labels) in [
+        (
+            "unknown variable or constant ",
+            [
+                "Variável ou constante desconhecida",
+                "Unknown variable or constant",
+                "Variable o constante desconocida",
+            ],
+        ),
+        (
+            "unknown variable ",
+            [
+                "Variável desconhecida",
+                "Unknown variable",
+                "Variable desconocida",
+            ],
+        ),
+        (
+            "unknown array ",
+            [
+                "Arranjo desconhecido",
+                "Unknown array",
+                "Arreglo desconocido",
+            ],
+        ),
+        (
+            "unknown procedure ",
+            [
+                "Procedimento desconhecido",
+                "Unknown procedure",
+                "Procedimiento desconocido",
+            ],
+        ),
+        (
+            "unknown function ",
+            [
+                "Função desconhecida",
+                "Unknown function",
+                "Función desconocida",
+            ],
+        ),
+    ] {
+        if let Some(name) = message.strip_prefix(prefix) {
+            return Some(format!("{}: {name}", localized(labels)));
+        }
+    }
+    if let Some(name) = message
+        .strip_prefix("variable ")
+        .and_then(|s| s.strip_suffix(" is uninitialized"))
+    {
+        return Some(format!(
+            "{}: {name}",
+            localized([
+                "Variável não inicializada",
+                "Uninitialized variable",
+                "Variable sin inicializar"
+            ])
+        ));
+    }
+    if let Some((index, bound)) = message
+        .strip_prefix("array index ")
+        .and_then(|s| s.split_once(" is outside 1..="))
+    {
+        return Some(format!(
+            "{} {index} (1..={bound})",
+            localized([
+                "Índice fora dos limites",
+                "Index out of bounds",
+                "Índice fuera de límites"
+            ])
+        ));
+    }
+    None
 }
 
 fn translate_interpreter_diagnostic(message: &str, language: UiLanguage) -> Option<String> {
@@ -304,6 +434,52 @@ fn translate_interpreter_diagnostic(message: &str, language: UiLanguage) -> Opti
 
 fn translate_interpreter_suggestion(suggestion: &str, language: UiLanguage) -> Option<String> {
     match suggestion {
+        "Declare a variável no escopo em que é usada e confira a grafia."
+        | "Atribua um valor antes de ler a variável ou o resultado da função."
+        | "Confira as dimensões e use índices entre 1 e o limite declarado."
+        | "Confira o divisor e evite zero na divisão ou no resto."
+        | "Confira a quantidade, os tipos e as dimensões dos argumentos declarados."
+        | "Confira se os tipos dos valores são compatíveis com a operação."
+        | "Feche o texto com uma aspa simples."
+        | "Confira a estrutura da instrução e o elemento esperado nesta posição."
+        | "Use um passo diferente de zero no laço."
+        | "Confira o nome e a declaração do subprograma." => Some(
+            tr(
+                language,
+                match suggestion {
+                    "Declare a variável no escopo em que é usada e confira a grafia." => {
+                        "Declare a variável no escopo em que é usada e confira a grafia."
+                    }
+                    "Atribua um valor antes de ler a variável ou o resultado da função." => {
+                        "Atribua um valor antes de ler a variável ou o resultado da função."
+                    }
+                    "Confira as dimensões e use índices entre 1 e o limite declarado." => {
+                        "Confira as dimensões e use índices entre 1 e o limite declarado."
+                    }
+                    "Confira o divisor e evite zero na divisão ou no resto." => {
+                        "Confira o divisor e evite zero na divisão ou no resto."
+                    }
+                    "Confira a quantidade, os tipos e as dimensões dos argumentos declarados." => {
+                        "Confira a quantidade, os tipos e as dimensões dos argumentos declarados."
+                    }
+                    "Confira se os tipos dos valores são compatíveis com a operação." => {
+                        "Confira se os tipos dos valores são compatíveis com a operação."
+                    }
+                    "Feche o texto com uma aspa simples." => "Feche o texto com uma aspa simples.",
+                    "Confira a estrutura da instrução e o elemento esperado nesta posição." => {
+                        "Confira a estrutura da instrução e o elemento esperado nesta posição."
+                    }
+                    "Use um passo diferente de zero no laço." => {
+                        "Use um passo diferente de zero no laço."
+                    }
+                    "Confira o nome e a declaração do subprograma." => {
+                        "Confira o nome e a declaração do subprograma."
+                    }
+                    _ => unreachable!(),
+                },
+            )
+            .to_owned(),
+        ),
         "Confira se o divisor pode ser zero antes de fazer a divisão." => Some(
             tr(
                 language,

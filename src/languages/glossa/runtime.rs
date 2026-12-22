@@ -1,3 +1,8 @@
+//! The pinned API exposes only input and output callbacks. It has no statement
+//! events, resumable execution or access to live frames. Step debugging cannot
+//! be provided without those facilities. Cancellation is observed at host calls
+//! and while waiting for input; computation without host calls runs until the
+//! interpreter finishes or reaches its execution limit.
 use std::io;
 
 use crate::features::execution::{
@@ -54,7 +59,13 @@ pub(crate) fn execute(source: &str, io: &mut WorkerIo) -> Result<(), Vec<Executi
         diagnostics
             .into_iter()
             .map(|diagnostic| ExecutionDiagnostic {
-                kind: DiagnosticKind::Syntax,
+                kind: if diagnostic.message.starts_with("unexpected character")
+                    || diagnostic.message == "unterminated character literal"
+                {
+                    DiagnosticKind::Lexical
+                } else {
+                    DiagnosticKind::Syntax
+                },
                 message: diagnostic.message,
                 line: diagnostic.span.line,
                 column: diagnostic.span.column,
@@ -74,7 +85,13 @@ pub(crate) fn execute(source: &str, io: &mut WorkerIo) -> Result<(), Vec<Executi
         RunError::Parse(diagnostics) => diagnostics
             .into_iter()
             .map(|diagnostic| ExecutionDiagnostic {
-                kind: DiagnosticKind::Syntax,
+                kind: if diagnostic.message.starts_with("unexpected character")
+                    || diagnostic.message == "unterminated character literal"
+                {
+                    DiagnosticKind::Lexical
+                } else {
+                    DiagnosticKind::Syntax
+                },
                 message: diagnostic.message,
                 line: diagnostic.span.line,
                 column: diagnostic.span.column,

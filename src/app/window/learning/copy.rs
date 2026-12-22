@@ -38,6 +38,11 @@ pub(in crate::app::window) fn learning_copy(
     hint: &LearningHint,
     language: UiLanguage,
 ) -> (String, String, String) {
+    if hint.language == Language::Glossa
+        && let Some(copy) = super::glossa::copy(hint, language)
+    {
+        return copy;
+    }
     let text = |portuguese| tr(language, portuguese).to_owned();
     if hint.topic == LearningTopic::Loop
         && matches!(

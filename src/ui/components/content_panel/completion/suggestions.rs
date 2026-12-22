@@ -16,7 +16,11 @@ pub(crate) fn suggestions(
         return None;
     }
 
-    let (word_start, prefix) = language_completion::current_word(&chars, cursor);
+    let (word_start, prefix) = if language == Language::Glossa {
+        crate::languages::glossa::completion::current_word(&chars, cursor)
+    } else {
+        language_completion::current_word(&chars, cursor)
+    };
     let mut replace_range = word_start..cursor;
     let mut candidates = Vec::new();
 
@@ -72,6 +76,9 @@ pub(crate) fn suggestions(
 
     let catalog = language_completion::catalog(language);
     for keyword in language.keywords().iter().chain(catalog.keywords.iter()) {
+        if language == Language::Glossa && catalog.functions.contains(keyword) {
+            continue;
+        }
         if catalog
             .snippets
             .iter()
@@ -124,7 +131,12 @@ pub(crate) fn suggestions(
             Some(snippet.text[..marker].chars().count()),
         );
     }
-    for identifier in language_completion::declared_identifiers(language, source) {
+    let identifiers = if language == Language::Glossa {
+        crate::languages::glossa::completion::identifiers_at(source, cursor)
+    } else {
+        language_completion::declared_identifiers(language, source)
+    };
+    for identifier in identifiers {
         push_item(
             &mut candidates,
             &identifier,

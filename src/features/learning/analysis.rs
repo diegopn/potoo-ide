@@ -128,6 +128,9 @@ where
             crate::features::learning::context::profile_loop_condition(teaching_statement, language)
         }
         LearningTopic::Loop => loop_condition(statement),
+        LearningTopic::Return if language == Language::Glossa => teaching_statement
+            .split_once("<-")
+            .map(|(_, value)| value.trim().to_owned()),
         _ => expression_for_line(
             teaching_statement,
             facts.topic,
@@ -158,12 +161,16 @@ where
         one_based_line,
         runtime_diagnostics,
     );
-    if facts.topic == LearningTopic::Decision
+    if language != Language::Glossa
+        && facts.topic == LearningTopic::Decision
         && let Some(problem) = constant_condition_problem(statement, one_based_line)
     {
         problems.push(problem);
     }
-    if facts.topic != LearningTopic::Variable && facts.topic != LearningTopic::Unrecognized {
+    if language != Language::Glossa
+        && facts.topic != LearningTopic::Variable
+        && facts.topic != LearningTopic::Unrecognized
+    {
         let index_problems = constant_index_problems(
             source,
             statement,

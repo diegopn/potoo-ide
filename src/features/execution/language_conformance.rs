@@ -1703,3 +1703,117 @@ fimalgoritmo
         "4| 4| 8"
     );
 }
+
+#[test]
+fn glossa_runs_recursive_functions_arrays_procedures_and_control_flow() {
+    let source = r#"ΠΡΟΓΡΑΜΜΑ Test
+ΣΤΑΘΕΡΕΣ
+N = 3
+ΜΕΤΑΒΛΗΤΕΣ
+ΑΚΕΡΑΙΕΣ: a[N], m[2, 2], i, total
+ΑΡΧΗ
+ΓΙΑ i ΑΠΟ 1 ΜΕΧΡΙ N ΕΠΑΝΑΛΑΒΕ
+  a[i] <- fact(i)
+ΤΕΛΟΣ_ΕΠΑΝΑΛΗΨΗΣ
+m[1, 2] <- a[3]
+total <- 0
+ΚΑΛΕΣΕ add(a, total)
+ΑΡΧΗ_ΕΠΑΝΑΛΗΨΗΣ
+  total <- total + 1
+ΜΕΧΡΙΣ_ΟΤΟΥ total >= 12
+ΟΣΟ total < 14 ΕΠΑΝΑΛΑΒΕ
+  total <- total + 1
+ΤΕΛΟΣ_ΕΠΑΝΑΛΗΨΗΣ
+ΕΠΙΛΕΞΕ total
+ΠΕΡΙΠΤΩΣΗ ΑΠΟ 13 ΜΕΧΡΙ 15
+  ΓΡΑΨΕ total, m[1, 2]
+ΠΕΡΙΠΤΩΣΗ ΑΛΛΙΩΣ
+  ΓΡΑΨΕ 0
+ΤΕΛΟΣ_ΕΠΙΛΟΓΩΝ
+ΤΕΛΟΣ_ΠΡΟΓΡΑΜΜΑΤΟΣ
+ΣΥΝΑΡΤΗΣΗ fact(n): ΑΚΕΡΑΙΑ
+ΜΕΤΑΒΛΗΤΕΣ
+ΑΚΕΡΑΙΕΣ: n
+ΑΡΧΗ
+ΑΝ n <= 1 ΤΟΤΕ
+  fact <- 1
+ΑΛΛΙΩΣ
+  fact <- n * fact(n - 1)
+ΤΕΛΟΣ_ΑΝ
+ΤΕΛΟΣ_ΣΥΝΑΡΤΗΣΗΣ
+ΔΙΑΔΙΚΑΣΙΑ add(v, s)
+ΜΕΤΑΒΛΗΤΕΣ
+ΑΚΕΡΑΙΕΣ: v[3], s, j
+ΑΡΧΗ
+s <- 0
+ΓΙΑ j ΑΠΟ 1 ΜΕΧΡΙ 3 ΕΠΑΝΑΛΑΒΕ
+  s <- s + v[j]
+ΤΕΛΟΣ_ΕΠΑΝΑΛΗΨΗΣ
+ΤΕΛΟΣ_ΔΙΑΔΙΚΑΣΙΑΣ"#;
+    let (output, _, _, _, _, result) =
+        run_language_with_project(source, Language::Glossa, None, &[], true);
+    result.expect("Glossa program should run through the IDE");
+    assert_eq!(output.trim(), "14 6");
+}
+
+#[test]
+fn glossa_runtime_errors_keep_the_interpreter_location() {
+    for (declarations, statement, message) in [
+        ("", "ΓΡΑΨΕ missing", "unknown variable or constant"),
+        ("ΑΚΕΡΑΙΕΣ: x\n", "ΓΡΑΨΕ x", "uninitialized"),
+        ("ΑΚΕΡΑΙΕΣ: a[2]\n", "ΓΡΑΨΕ a[0]", "outside"),
+        ("", "ΓΡΑΨΕ 1 / 0", "division by zero"),
+        ("ΑΚΕΡΑΙΕΣ: x\n", "x <- 'text'", "cannot be assigned"),
+        ("", "ΚΑΛΕΣΕ missing(1)", "unknown procedure"),
+    ] {
+        let section = if declarations.is_empty() {
+            String::new()
+        } else {
+            format!("ΜΕΤΑΒΛΗΤΕΣ\n{declarations}")
+        };
+        let source = format!("ΠΡΟΓΡΑΜΜΑ P\n{section}ΑΡΧΗ\n{statement}\nΤΕΛΟΣ_ΠΡΟΓΡΑΜΜΑΤΟΣ");
+        let (_, _, _, _, _, result) =
+            run_language_with_project(&source, Language::Glossa, None, &[], true);
+        let errors = result.expect_err(statement);
+        assert!(
+            errors[0].message.contains(message),
+            "{statement}: {errors:?}"
+        );
+        assert_eq!(errors[0].line, if declarations.is_empty() { 3 } else { 5 });
+    }
+}
+
+#[test]
+fn glossa_can_stop_while_waiting_for_input() {
+    let source = "ΠΡΟΓΡΑΜΜΑ P\nΜΕΤΑΒΛΗΤΕΣ\nΑΚΕΡΑΙΕΣ: x\nΑΡΧΗ\nΔΙΑΒΑΣΕ x\nΤΕΛΟΣ_ΠΡΟΓΡΑΜΜΑΤΟΣ";
+    let program = start(source.to_owned(), Language::Glossa, None, None, false);
+    assert!(matches!(
+        program.events.recv_timeout(Duration::from_secs(2)).unwrap(),
+        ExecutionEvent::InputRequested(_)
+    ));
+    program.control.send(ControlAction::Stop).unwrap();
+    match program.events.recv_timeout(Duration::from_secs(2)).unwrap() {
+        ExecutionEvent::Finished { stopped, .. } => assert!(stopped),
+        event => panic!("unexpected event: {event:?}"),
+    }
+}
+
+#[test]
+fn glossa_math_functions_and_argument_errors() {
+    let source = "ΠΡΟΓΡΑΜΜΑ P\nΑΡΧΗ\nΓΡΑΨΕ ΗΜ(0), ΣΥΝ(0), ΕΦ(0), Τ_Ρ(4), ΛΟΓ(1), Ε(0), Α_Μ(-2.8), Α_Τ(-3)\nΤΕΛΟΣ_ΠΡΟΓΡΑΜΜΑΤΟΣ";
+    let (output, _, _, _, _, result) =
+        run_language_with_project(source, Language::Glossa, None, &[], true);
+    result.expect("mathematical functions should run");
+    assert_eq!(output.trim(), "0 1 0 2 0 1 -2 3");
+
+    let source = "ΠΡΟΓΡΑΜΜΑ P\nΑΡΧΗ\nΚΑΛΕΣΕ proc(1, 2)\nΤΕΛΟΣ_ΠΡΟΓΡΑΜΜΑΤΟΣ\nΔΙΑΔΙΚΑΣΙΑ proc(x)\nΜΕΤΑΒΛΗΤΕΣ\nΑΚΕΡΑΙΕΣ: x\nΑΡΧΗ\nΓΡΑΨΕ x\nΤΕΛΟΣ_ΔΙΑΔΙΚΑΣΙΑΣ";
+    let (_, _, _, _, _, result) =
+        run_language_with_project(source, Language::Glossa, None, &[], true);
+    let errors = result.expect_err("incorrect argument count must be reported");
+    assert!(
+        errors[0]
+            .message
+            .contains("expects 1 argument(s), received 2")
+    );
+    assert_eq!(errors[0].line, 3);
+}

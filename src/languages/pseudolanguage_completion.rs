@@ -4,20 +4,6 @@ use crate::languages::completion::{
 };
 use crate::languages::model::Language;
 
-const GLOSSA_SNIPPETS: &[CompletionSnippet] = &[
-    CompletionSnippet {
-        label: "ΑΝ",
-        text: "ΑΝ ⟪cursor⟫ ΤΟΤΕ\n  \nΤΕΛΟΣ_ΑΝ",
-    },
-    CompletionSnippet {
-        label: "ΓΙΑ",
-        text: "ΓΙΑ ⟪cursor⟫ ΑΠΟ 1 ΜΕΧΡΙ 10 ΕΠΑΝΑΛΑΒΕ\n  \nΤΕΛΟΣ_ΕΠΑΝΑΛΗΨΗΣ",
-    },
-    CompletionSnippet {
-        label: "ΓΡΑΨΕ",
-        text: "ΓΡΑΨΕ ⟪cursor⟫",
-    },
-];
 const CAMBRIDGE_SNIPPETS: &[CompletionSnippet] = &[
     CompletionSnippet {
         label: "IF",
@@ -69,7 +55,7 @@ fn catalog(
 }
 
 fn glossa_catalog() -> CompletionCatalog {
-    catalog(super::glossa::LANGUAGE_KEYWORDS, GLOSSA_SNIPPETS)
+    super::glossa::completion::catalog()
 }
 fn cambridge_catalog() -> CompletionCatalog {
     catalog(super::cambridge::LANGUAGE_KEYWORDS, CAMBRIDGE_SNIPPETS)
@@ -160,13 +146,6 @@ fn identifiers(source: &str, language: Language) -> Vec<String> {
                 }
             }
             Language::AlgoBox if upper.contains(" EST_DU_TYPE ") => add(line),
-            Language::Glossa if line.contains(':') => {
-                if let Some((_, declarations)) = line.split_once(':') {
-                    for name in declarations.split(',') {
-                        add(name);
-                    }
-                }
-            }
             _ => {}
         }
         if let Some((target, _)) = line.split_once('←').or_else(|| line.split_once("<-")) {
@@ -181,7 +160,7 @@ fn identifiers(source: &str, language: Language) -> Vec<String> {
 }
 
 fn glossa_identifiers(s: &str) -> Vec<String> {
-    identifiers(s, Language::Glossa)
+    super::glossa::completion::identifiers_at(s, 0)
 }
 fn cambridge_identifiers(s: &str) -> Vec<String> {
     identifiers(s, Language::Cambridge)
@@ -241,7 +220,10 @@ mod tests {
             ["nombre"]
         );
         assert_eq!(lse_identifiers("10 S <- 0\n20 N <- 1"), ["S", "N"]);
-        assert_eq!(glossa_identifiers("ΑΚΕΡΑΙΕΣ: α, β\nα <- 1"), ["α", "β"]);
+        assert_eq!(
+            glossa_identifiers("ΠΡΟΓΡΑΜΜΑ P\nΜΕΤΑΒΛΗΤΕΣ\nΑΚΕΡΑΙΕΣ: α, β\nΑΡΧΗ\nΤΕΛΟΣ_ΠΡΟΓΡΑΜΜΑΤΟΣ"),
+            ["α", "β"]
+        );
     }
 
     #[test]

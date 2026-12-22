@@ -1,5 +1,32 @@
 pub(super) fn translate(portuguese: &'static str) -> &'static str {
     match portuguese {
+        "Declare a variável no escopo em que é usada e confira a grafia." => {
+            "Declare the variable in the scope where it is used and check its spelling."
+        }
+        "Atribua um valor antes de ler a variável ou o resultado da função." => {
+            "Assign a value before reading the variable or function result."
+        }
+        "Confira as dimensões e use índices entre 1 e o limite declarado." => {
+            "Check the dimensions and use indices between 1 and the declared bound."
+        }
+        "Confira o divisor e evite zero na divisão ou no resto." => {
+            "Check the divisor and avoid zero in division or remainder."
+        }
+        "Confira a quantidade, os tipos e as dimensões dos argumentos declarados." => {
+            "Check the number, types and dimensions of the declared arguments."
+        }
+        "Confira se os tipos dos valores são compatíveis com a operação." => {
+            "Check that value types are compatible with the operation."
+        }
+        "Feche o texto com uma aspa simples." => "Close the text with a single quote.",
+        "Confira a estrutura da instrução e o elemento esperado nesta posição." => {
+            "Check the statement structure and the element expected at this position."
+        }
+        "Use um passo diferente de zero no laço." => "Use a nonzero step in the loop.",
+        "Confira o nome e a declaração do subprograma." => {
+            "Check the subprogram name and declaration."
+        }
+
         "é uma constante" => "is a constant",
         "Informe um valor ou uma expressão nesta posição." => {
             "Enter a value or expression at this position."

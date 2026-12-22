@@ -38,6 +38,25 @@ mod tests {
     use crate::languages::model::Language;
 
     #[test]
+    fn glossa_snippet_uses_character_cursor_and_replaces_greek_prefix() {
+        let source = "αβ\nΓΡΑ";
+        let end = source.chars().count();
+        let result = suggestions(Language::Glossa, source, end, false).unwrap();
+        let item = result
+            .items
+            .iter()
+            .find(|item| item.label == "ΓΡΑΨΕ")
+            .unwrap();
+        assert_eq!(item.kind, CompletionKind::Snippet);
+        assert_eq!(result.replace_range, end - 3..end);
+        assert_eq!(item.insert_text, "ΓΡΑΨΕ x");
+        assert_eq!(item.cursor_offset, Some("ΓΡΑΨΕ ".chars().count()));
+        for source in ["ΓΡΑΨΕ 'ΓΡΑ", "! ΓΡΑ"] {
+            assert!(suggestions(Language::Glossa, source, source.chars().count(), true).is_none());
+        }
+    }
+
+    #[test]
     fn suggests_jerimum_in_potigol_import_and_uses_character_offsets() {
         let source = "escreva \"Olá\"\nuse \"jer";
         let cursor = source.chars().count();

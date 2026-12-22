@@ -5,7 +5,8 @@ pub(crate) fn assignment_operator(language: Language) -> &'static str {
     match language {
         Language::Portugol | Language::Calango => "=",
         Language::Visualg | Language::Mapler | Language::PseInt => "<-",
-        Language::ApCsp | Language::Glossa | Language::Cambridge | Language::Lse => "←",
+        Language::Glossa => "<-",
+        Language::ApCsp | Language::Cambridge | Language::Lse => "←",
         Language::AlgoBox => " PREND_LA_VALEUR ",
         Language::Sl => "=",
         Language::Potigol | Language::GPortugol => ":=",
