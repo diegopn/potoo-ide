@@ -37,10 +37,8 @@ impl MainWindow {
         sender: ComponentSender<Self>,
     ) {
         if language_override.is_none()
-            && path
-                .extension()
-                .and_then(|extension| extension.to_str())
-                .is_some_and(|extension| extension.eq_ignore_ascii_case("txt"))
+            && let Some((language, confirmation)) =
+                crate::languages::integration::legacy_language(&path)
         {
             let sender_for_confirmation = sender.clone();
             let path_for_confirmation = path.clone();
@@ -48,16 +46,18 @@ impl MainWindow {
                 &self.window,
                 self.ui_language,
                 self.dark,
-                "Abrir arquivo Mapler",
-                "Deseja abrir este arquivo .txt como Mapler?",
-                "A IDE original do Mapler usa .txt. O Potoo usa .mapler; arquivos .txt só são abertos como Mapler após esta confirmação.",
-                vec!["Cancelar", "Abrir como Mapler"],
+                confirmation.title,
+                confirmation.question,
+                confirmation.detail,
+                vec!["Cancelar", confirmation.action],
                 Some(1),
                 None,
                 move |response| {
                     if response == 1 {
-                        sender_for_confirmation
-                            .input(MainWindowMsg::OpenMaplerText(path_for_confirmation.clone()));
+                        sender_for_confirmation.input(MainWindowMsg::OpenFileWithLanguage(
+                            path_for_confirmation.clone(),
+                            language,
+                        ));
                     }
                 },
             );
@@ -78,7 +78,7 @@ impl MainWindow {
         }
         if language_override.is_none() && Language::from_path(&path).is_none() {
             self.output_status = self
-                .text("O editor reconhece arquivos das linguagens suportadas; arquivos .txt só são abertos como Mapler após confirmação.")
+                .text("Use a extensão de uma linguagem suportada.")
                 .to_string();
             return;
         }
@@ -167,15 +167,13 @@ impl MainWindow {
                     return false;
                 }
             };
-        if self.documents[index].language == Language::Mapler
-            && self.documents[index].path.as_ref().is_some_and(|source| {
-                source != &path
-                    && source
-                        .extension()
-                        .and_then(|extension| extension.to_str())
-                        .is_some_and(|extension| extension.eq_ignore_ascii_case("txt"))
-                    && path.exists()
-            })
+        if let Some(protect) =
+            crate::languages::integration::for_language(self.documents[index].language)
+                .protect_existing_save
+            && self.documents[index]
+                .path
+                .as_deref()
+                .is_some_and(|source| protect(source, &path))
         {
             self.output_status = self
                 .text("Já existe um arquivo neste caminho; escolha outro nome em Salvar como.")

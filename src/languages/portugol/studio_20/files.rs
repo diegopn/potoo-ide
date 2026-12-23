@@ -10,20 +10,7 @@ pub(crate) const PORTUGOL_FILE_LINE_ENDING: &str = "\r\n";
 #[cfg(not(windows))]
 pub(crate) const PORTUGOL_FILE_LINE_ENDING: &str = "\n";
 
-pub(crate) fn normalize_file_selection_suffixes(suffixes: &str) -> Option<Vec<String>> {
-    let mut normalized = Vec::new();
-    for suffix in suffixes.split(',') {
-        let suffix = suffix.trim();
-        if matches!(suffix, "*" | "*.*") {
-            return None;
-        }
-        let suffix = suffix.trim_start_matches('*').trim_start_matches('.');
-        if !suffix.is_empty() {
-            normalized.push(suffix.to_owned());
-        }
-    }
-    Some(normalized)
-}
+use crate::features::project_paths::normalize_file_selection_suffixes;
 pub(crate) fn portugol_file_selection_matches(
     path: &str,
     formats: &[String],

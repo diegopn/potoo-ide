@@ -35,12 +35,7 @@ pub(in crate::app::window) fn show_open_project_dialog(
 }
 
 fn project_template_selector(template: ProjectTemplate) -> String {
-    let profile = template.profile();
-    if profile.group == ProjectTemplateGroup::Potigol {
-        profile.name.to_owned()
-    } else {
-        format!("{} (.{})", profile.name, profile.language.extension())
-    }
+    template.selector_label()
 }
 
 #[cfg(test)]

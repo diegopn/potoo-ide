@@ -3,13 +3,13 @@ use super::*;
 pub(super) fn constant_condition_problem(
     line: &str,
     line_number: usize,
+    language: Language,
 ) -> Option<LearningProblem> {
-    let condition = extract_condition(line);
+    let condition = extract_condition(line, language);
     let normalized = condition.to_lowercase();
-    if !matches!(
-        normalized.as_str(),
-        "verdadeiro" | "falso" | "true" | "false"
-    ) {
+    let syntax = &language.profile().teaching.syntax;
+    let always_true = syntax.true_literals.contains(&normalized.as_str());
+    if !always_true && !syntax.false_literals.contains(&normalized.as_str()) {
         return None;
     }
     Some(LearningProblem {
@@ -17,10 +17,8 @@ pub(super) fn constant_condition_problem(
         severity: LearningSeverity::Warning,
         line: line_number,
         column: character_column(line, &condition),
-        text: LearningProblemText::ConstantCondition {
-            always_true: matches!(normalized.as_str(), "verdadeiro" | "true"),
-        },
-        message: if matches!(normalized.as_str(), "verdadeiro" | "true") {
+        text: LearningProblemText::ConstantCondition { always_true },
+        message: if always_true {
             "A condição é sempre verdadeira; o ramo alternativo pode nunca ser executado."
                 .to_owned()
         } else {
@@ -38,6 +36,11 @@ pub(super) fn constant_index_problems(
     language: Language,
     is_cancelled: &impl Fn() -> bool,
 ) -> Option<Vec<LearningProblem>> {
+    // No indexed expression can occur without an opening bracket in the statement.
+    // Avoid masking and scanning the entire document for ordinary statements.
+    if !selected_statement.contains('[') {
+        return Some(Vec::new());
+    }
     let source_code = (language.profile().without_literals_and_comments)(source);
     let arrays = declared_array_bounds(source, &source_code, language, is_cancelled)?;
     let code = (language.profile().without_literals_and_comments)(selected_statement);
@@ -164,31 +167,29 @@ fn character_column(line: &str, fragment: &str) -> usize {
         .unwrap_or(1)
 }
 
-pub(super) fn extract_condition(line: &str) -> String {
+pub(super) fn extract_condition(line: &str, language: Language) -> String {
+    let syntax = &language.profile().teaching.syntax;
     let mut condition = line.trim();
     let lowercase = condition.to_lowercase();
-    let keyword_length = if lowercase.starts_with("se ") || lowercase.starts_with("si ") {
-        Some(3)
-    } else if lowercase.starts_with("if ") {
-        Some(3)
-    } else if lowercase.starts_with("escolha ") {
-        Some("escolha ".len())
-    } else {
-        None
-    };
-    if let Some(keyword_length) = keyword_length {
-        condition = condition[keyword_length..].trim();
+    if let Some(keyword) = syntax
+        .condition_starts
+        .iter()
+        .find(|keyword| lowercase.starts_with(**keyword))
+    {
+        condition = condition[keyword.len()..].trim();
     }
-    if let Some(end) = condition
-        .to_lowercase()
-        .find(" então")
-        .or_else(|| condition.to_lowercase().find(" entao"))
-        .or_else(|| condition.to_lowercase().find(" entonces"))
+    if let Some(end) = syntax
+        .condition_ends
+        .iter()
+        .find_map(|ending| condition.to_lowercase().find(ending))
     {
         condition = condition[..end].trim();
     }
-    condition = condition.trim_end_matches(['{', ';']).trim();
-    condition.trim_matches(['(', ')', ' ']).to_owned()
+    condition
+        .trim_end_matches(['{', ';'])
+        .trim()
+        .trim_matches(['(', ')', ' '])
+        .to_owned()
 }
 
 pub(super) fn suggest_condition_change(condition: &str) -> Option<String> {

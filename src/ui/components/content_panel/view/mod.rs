@@ -8,10 +8,13 @@ pub(crate) use diagnostics::{apply_diagnostics, install_diagnostic_markers, show
 pub(crate) use learning::{build_learning_panel, show_learning_problems};
 pub(crate) use output::build_output_panel;
 pub(crate) use syntax::{
-    CursorHighlights, SyntaxEdit, SyntaxRevisionKey, highlight_buffer,
-    highlight_buffer_incrementally, make_syntax_tags, rebase_cursor_highlights, set_syntax_palette,
-    should_rehighlight, update_cursor_highlights,
+    HighlightQueue, SyntaxEdit, SyntaxRevisionKey, highlight_buffer_incrementally,
+    make_syntax_tags, rebase_cursor_highlights, set_syntax_palette, should_rehighlight,
+    update_cursor_highlights,
 };
+
+#[cfg(test)]
+use syntax::{CursorHighlights, highlight_buffer};
 
 use self::learning::{build_debugger_learning, connect_debugger_start};
 use self::robot::build_robot_simulator;

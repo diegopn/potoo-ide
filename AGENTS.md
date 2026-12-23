@@ -45,6 +45,14 @@ Preserve dependency choices unless an approved task demonstrates a concrete bene
 | General translation resources | `data/locales/` |
 | Pedagogical translation resources | Each integration's `messages/` directory |
 
+## Mandatory language ownership
+
+All language and pseudolanguage-specific behavior must live in the corresponding `src/languages/` integration. This includes syntax, diagnostics, translation of interpreter messages, learning, completion, file conventions, templates, and tool capabilities. Shared application, feature, localization, and UI code must not branch on a particular language or import its implementation directly.
+
+Expose only the small contracts actually needed through the profile and integration registry. The registry may map identities to implementations. Tests may name individual languages to verify their behavior. Generic defaults and identity selection belong in the registry or application configuration.
+
+Review this boundary on every change. Add or extend ownership checks and regression tests when introducing integration behavior. A performance optimization must follow the same ownership rule.
+
 Use small contracts with explicit ownership. Contract modules contain platform-independent types and operations. Keep widget state and interpreter-specific value types in their owning modules. Pure source utilities may be used by both integrations and feature coordinators. Integration adapters call host operations through contracts implemented by the IDE.
 
 ## Adding or extending an integration

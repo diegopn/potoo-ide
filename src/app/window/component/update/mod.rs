@@ -43,7 +43,7 @@ impl MainWindow {
             }
             message @ (MainWindowMsg::DocumentReadCompleted { .. }
             | MainWindowMsg::OpenFile(..)
-            | MainWindowMsg::OpenMaplerText(..)
+            | MainWindowMsg::OpenFileWithLanguage(..)
             | MainWindowMsg::ActivateDocument(..)
             | MainWindowMsg::CloseDocument(..)
             | MainWindowMsg::CloseDocumentDecision(..)

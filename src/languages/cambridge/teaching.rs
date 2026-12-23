@@ -31,7 +31,19 @@ fn loop_copy(hint: &LearningHint) -> Option<[&'static str; 3]> {
 }
 
 pub(crate) static RULES: TeachingRules = TeachingRules {
-    assignment_syntax: AssignmentSyntax::Arrow,
+    syntax: crate::features::learning::TeachingSyntax {
+        true_literals: &["true"],
+        false_literals: &["false"],
+        declaration_prefixes: &[],
+        condition_starts: &["if "],
+        condition_ends: &[" then"],
+        loop_starts: &["while"],
+        repeat_starts: &["repeat"],
+        repeat_ends: &["until"],
+        loop_ends: &[" do", " {"],
+        return_starts: &["return"],
+    },
+    assignment_syntax: AssignmentSyntax::Alternatives(&["←", "<-"]),
     prefix_expression: true,
     condition: Some(|line| {
         if line

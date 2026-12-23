@@ -30,54 +30,78 @@ pub(crate) fn profile_adapter(
         };
     }
 
-    let recovered = recover_parse(
-        source,
-        parse,
-        |diagnostic: &Diagnostic| (diagnostic.line, diagnostic.column),
-        crate::languages::portugol::studio_20::syntax_analysis::views::mask_diagnostic_statement,
-        is_cancelled,
-    );
-    let diagnostics = recovered
-        .diagnostics
-        .into_iter()
-        .map(to_source_diagnostic)
-        .collect::<Vec<_>>();
+    let recovered = PreparedProgram::new(source, is_cancelled);
+    recovered.analyze(source, one_based_line)
+}
 
-    match recovered.status {
-        RecoveryStatus::Cancelled => SourceLineAnalysisOutcome::Cancelled,
-        RecoveryStatus::Stalled | RecoveryStatus::LimitReached => {
-            SourceLineAnalysisOutcome::Incomplete { diagnostics }
+/// One recovered program can serve several selected lines of the same revision.
+pub(crate) struct PreparedProgram {
+    recovered: crate::features::source::RecoveryOutcome<Program, Diagnostic>,
+}
+
+impl PreparedProgram {
+    pub(crate) fn new(source: &str, is_cancelled: &dyn Fn() -> bool) -> Self {
+        let recovered = recover_parse(
+            source,
+            parse,
+            |diagnostic: &Diagnostic| (diagnostic.line, diagnostic.column),
+            crate::languages::portugol::studio_20::syntax_analysis::views::mask_diagnostic_statement,
+            is_cancelled,
+        );
+        Self { recovered }
+    }
+
+    pub(crate) fn analyze(&self, source: &str, one_based_line: usize) -> SourceLineAnalysisOutcome {
+        let recovered = &self.recovered;
+        if one_based_line == 0 || one_based_line > source.lines().count() {
+            return SourceLineAnalysisOutcome::Complete {
+                analysis: None,
+                diagnostics: Vec::new(),
+            };
         }
-        RecoveryStatus::Complete => {
-            let Some(program) = recovered.program else {
-                return SourceLineAnalysisOutcome::Incomplete { diagnostics };
-            };
-            let analysis = if diagnostics
-                .iter()
-                .any(|diagnostic| diagnostic.line == one_based_line)
-            {
-                None
-            } else if source
-                .lines()
-                .nth(one_based_line - 1)
-                .is_some_and(|line| line.trim_start().starts_with("programa"))
-            {
-                Some(SourceLineAnalysis {
-                    line: one_based_line,
-                    column: 1,
-                    construct: SourceConstruct::Program,
-                    name: None,
-                    return_type: None,
-                    parameters: Vec::new(),
-                    variables: Vec::new(),
-                    call: None,
-                })
-            } else {
-                analyze_program_line(&program, one_based_line)
-            };
-            SourceLineAnalysisOutcome::Complete {
-                analysis,
-                diagnostics,
+        let diagnostics = recovered
+            .diagnostics
+            .iter()
+            .cloned()
+            .map(to_source_diagnostic)
+            .collect::<Vec<_>>();
+
+        match recovered.status {
+            RecoveryStatus::Cancelled => SourceLineAnalysisOutcome::Cancelled,
+            RecoveryStatus::Stalled | RecoveryStatus::LimitReached => {
+                SourceLineAnalysisOutcome::Incomplete { diagnostics }
+            }
+            RecoveryStatus::Complete => {
+                let Some(program) = recovered.program.as_ref() else {
+                    return SourceLineAnalysisOutcome::Incomplete { diagnostics };
+                };
+                let analysis = if diagnostics
+                    .iter()
+                    .any(|diagnostic| diagnostic.line == one_based_line)
+                {
+                    None
+                } else if source
+                    .lines()
+                    .nth(one_based_line - 1)
+                    .is_some_and(|line| line.trim_start().starts_with("programa"))
+                {
+                    Some(SourceLineAnalysis {
+                        line: one_based_line,
+                        column: 1,
+                        construct: SourceConstruct::Program,
+                        name: None,
+                        return_type: None,
+                        parameters: Vec::new(),
+                        variables: Vec::new(),
+                        call: None,
+                    })
+                } else {
+                    analyze_program_line(program, one_based_line)
+                };
+                SourceLineAnalysisOutcome::Complete {
+                    analysis,
+                    diagnostics,
+                }
             }
         }
     }
@@ -436,4 +460,25 @@ pub(crate) fn profile_declared_array_bounds(
     is_cancelled: &dyn Fn() -> bool,
 ) -> Option<HashMap<String, Vec<SourceDimension>>> {
     declared_array_bounds(masked_source, &|| is_cancelled())
+}
+
+#[cfg(test)]
+mod prepared_tests {
+    use super::*;
+
+    #[test]
+    fn prepared_program_matches_fresh_analysis_for_each_line() {
+        for source in [
+            "programa {\n funcao inicio() {\n inteiro x = 1\n escreva(x)\n }\n}",
+            "programa {\n funcao inicio() {\n inteiro x =\n escreva(2)\n }\n}",
+        ] {
+            let prepared = PreparedProgram::new(source, &|| false);
+            for line in 1..=source.lines().count() + 1 {
+                assert_eq!(
+                    prepared.analyze(source, line),
+                    profile_adapter(source, line, &|| false)
+                );
+            }
+        }
+    }
 }

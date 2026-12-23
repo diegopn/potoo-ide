@@ -65,6 +65,14 @@ Contracts are independent of GTK and interpreter value types. Pure source utilit
 
 The Rust module layout and narrow visibility enforce ownership. Focused checks protect specific dependency boundaries. Introduce a new file or abstraction only when it has a distinct responsibility and active consumers.
 
+## Mandatory integration boundary
+
+Language and pseudolanguage semantics belong exclusively to their integration directories. Shared modules must not inspect a specific language identity to implement behavior or import a concrete integration. The profile and integration registry map identities to contracts and capabilities. Tests may refer to concrete integrations.
+
+`language_api/learning.rs` owns the platform-independent learning data and prepared-analysis contract. Integrations may provide a prepared-analysis factory through `languages/integration.rs`. The application owns cache lifetime and cancellation. The integration owns its parsed representation and interpretation. File conventions, diagnostic adaptations and optional workspace tools follow the same boundary.
+
+Changes that cross this boundary require an ownership review and focused regression checks. Preserve independent interpreter repositories.
+
 ## Integration layout and registry
 
 A language directory contains its profile declaration in `mod.rs`, runtime adapter, diagnostics, completion, learning rules and examples. Larger lexical implementations may use `syntax_analysis/`. Exclusive services such as Studio HTTP or Jerimum audio remain near their integration. Glossa retains its local `debug_vm/` and its equivalence tests.

@@ -32,7 +32,19 @@ fn loop_copy(hint: &LearningHint) -> Option<[&'static str; 3]> {
 }
 
 pub(crate) static RULES: TeachingRules = TeachingRules {
-    assignment_syntax: AssignmentSyntax::AlgoBox,
+    syntax: crate::features::learning::TeachingSyntax {
+        true_literals: &[],
+        false_literals: &[],
+        declaration_prefixes: &[],
+        condition_starts: &[],
+        condition_ends: &[],
+        loop_starts: &[],
+        repeat_starts: &[],
+        repeat_ends: &[],
+        loop_ends: &[],
+        return_starts: &[],
+    },
+    assignment_syntax: AssignmentSyntax::CaseInsensitive(" PREND_LA_VALEUR "),
     prefix_expression: true,
     condition: Some(|line| crate::features::learning::context::profile_clause(line, &["ALORS"])),
     loop_condition: Some(|line| {

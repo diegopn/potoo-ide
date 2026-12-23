@@ -185,11 +185,7 @@ impl MainWindow {
                     return;
                 }
             };
-        let contents = if language == Language::Potigol {
-            template.new_file_sample()
-        } else {
-            ""
-        };
+        let contents = template.new_file_sample();
 
         match OpenOptions::new().write(true).create_new(true).open(&path) {
             Ok(mut file) => {

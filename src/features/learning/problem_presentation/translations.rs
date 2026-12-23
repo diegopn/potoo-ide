@@ -3,7 +3,21 @@ use super::*;
 pub(super) fn translate_interpreter_diagnostic(
     message: &str,
     language: UiLanguage,
+    dialect: crate::language_api::Language,
 ) -> Option<String> {
+    if let Some((english, spanish)) = crate::languages::integration::for_language(dialect)
+        .diagnostic_translation
+        .and_then(|translate| translate(message))
+    {
+        return Some(
+            match language {
+                UiLanguage::English => english,
+                UiLanguage::Spanish => spanish,
+                UiLanguage::Portuguese => message,
+            }
+            .to_owned(),
+        );
+    }
     let translated = match message {
         "divisão por zero" => ("Division by zero", "División por cero"),
         "divisão inteira por zero" => ("Integer division by zero", "División entera por cero"),
@@ -41,12 +55,6 @@ pub(super) fn translate_interpreter_diagnostic(
             "Number is outside the integer range",
             "El número está fuera del rango de enteros",
         ),
-        "A chamada pertence à biblioteca Jerimum, mas ela não foi importada. Adicione `use \"jerimum\"` no início do arquivo." => {
-            (
-                "This call belongs to the Jerimum library, but it has not been imported. Add `use \"jerimum\"` near the start of the file.",
-                "Esta llamada pertenece a la biblioteca Jerimum, pero no se ha importado. Añada `use \"jerimum\"` al inicio del archivo.",
-            )
-        }
         "não é possível comparar estes valores" => (
             "These values cannot be compared",
             "No se pueden comparar estos valores",
@@ -99,26 +107,9 @@ pub(super) fn translate_interpreter_diagnostic(
             "Expected a type: integer, real, character, or logical",
             "Se esperaba un tipo: entero, real, carácter o lógico",
         ),
-        "tipo VisuAlg desconhecido" => ("Unknown VisuAlg type", "Tipo de VisuAlg desconocido"),
         "esperado um limite inteiro constante para o vetor" => (
             "Expected a constant integer bound for the array",
             "Se esperaba un límite entero constante para el vector",
-        ),
-        "o programa deve começar com 'programa'" => (
-            "The program must start with 'programa'",
-            "El programa debe comenzar con 'programa'",
-        ),
-        "esperado ':' ou bloco após o rótulo do caso" => (
-            "Expected ':' or a block after the case label",
-            "Se esperaba ':' o un bloque después de la etiqueta del caso",
-        ),
-        "esperado 'caso', 'outrocaso' ou 'fimescolha'" => (
-            "Expected 'caso', 'outrocaso', or 'fimescolha'",
-            "Se esperaba 'caso', 'outrocaso' o 'fimescolha'",
-        ),
-        "esperado 'var', 'arquivo', uma rotina ou 'inicio'" => (
-            "Expected 'var', 'arquivo', a routine, or 'inicio'",
-            "Se esperaba 'var', 'arquivo', una rutina o 'inicio'",
         ),
         "esperado o fim da linha" => (
             "Expected the end of the line",
@@ -172,14 +163,6 @@ pub(super) fn translate_interpreter_diagnostic(
             "Incomplete escape sequence",
             "Secuencia de escape incompleta",
         ),
-        "a declaração 'arquivo' só pode aparecer uma vez" => (
-            "The 'arquivo' declaration can appear only once",
-            "La declaración 'arquivo' solo puede aparecer una vez",
-        ),
-        "'outrocaso' deve ser o último bloco de 'escolha'" => (
-            "'outrocaso' must be the last block in 'escolha'",
-            "'outrocaso' debe ser el último bloque de 'escolha'",
-        ),
         _ => {
             if let Some(name) = message
                 .strip_prefix("variável '")
@@ -191,7 +174,7 @@ pub(super) fn translate_interpreter_diagnostic(
                     UiLanguage::Portuguese => message.to_owned(),
                 });
             }
-            if let Some(translated) = translate_expected_token(message, language) {
+            if let Some(translated) = translate_expected_token(message, language, dialect) {
                 return Some(translated);
             }
             return None;
@@ -207,8 +190,12 @@ pub(super) fn translate_interpreter_diagnostic(
 pub(super) fn translate_interpreter_suggestion(
     suggestion: &str,
     language: UiLanguage,
+    dialect: crate::language_api::Language,
 ) -> Option<String> {
-    if let Some(key) = crate::languages::glossa::diagnostics::suggestion_key(suggestion) {
+    if let Some(key) = crate::languages::integration::for_language(dialect)
+        .suggestion_key
+        .and_then(|key| key(suggestion))
+    {
         return Some(tr(language, key).to_owned());
     }
     match suggestion {
@@ -222,20 +209,6 @@ pub(super) fn translate_interpreter_suggestion(
         "Adicione `*/` para fechar o comentário de bloco." => {
             Some(tr(language, "Adicione `*/` para fechar o comentário de bloco.").to_owned())
         }
-        "Informe o valor ou a expressão que será exibida após `escreva`." => Some(
-            tr(
-                language,
-                "Informe o valor ou a expressão que será exibida após `escreva`.",
-            )
-            .to_owned(),
-        ),
-        "Informe o valor ou a expressão que será exibida após `imprima`." => Some(
-            tr(
-                language,
-                "Informe o valor ou a expressão que será exibida após `imprima`.",
-            )
-            .to_owned(),
-        ),
         "Informe um valor ou uma expressão nesta posição."
         | "Confira se os parênteses estão fechados."
         | "Confira se os colchetes estão fechados." => Some(
@@ -257,12 +230,15 @@ pub(super) fn translate_interpreter_suggestion(
     }
 }
 
-fn translate_expected_token(message: &str, language: UiLanguage) -> Option<String> {
+fn translate_expected_token(
+    message: &str,
+    language: UiLanguage,
+    dialect: crate::language_api::Language,
+) -> Option<String> {
     let expected = message.strip_prefix("esperado '")?;
     let (token, context) = expected.split_once('\'')?;
     let context_translation = match context {
         "" => ("", ""),
-        " após 'programa'" => (" after 'programa'", " después de 'programa'"),
         " após o nome da função" => (
             " after the function name",
             " después del nombre de la función",
@@ -272,25 +248,6 @@ fn translate_expected_token(message: &str, language: UiLanguage) -> Option<Strin
             " después de la dimensión del parámetro",
         ),
         " após os parâmetros" => (" after the parameters", " después de los parámetros"),
-        " após 'inclua'" => (" after 'inclua'", " después de 'inclua'"),
-        " após o bloco 'faca'" => (" after the 'faca' block", " después del bloque 'faca'"),
-        " após 'para'" => (" after 'para'", " después de 'para'"),
-        " após o início do 'para'" => (
-            " after the start of 'para'",
-            " después del inicio de 'para'",
-        ),
-        " após a condição do 'para'" => (
-            " after the 'para' condition",
-            " después de la condición de 'para'",
-        ),
-        " após o cabeçalho do 'para'" => (
-            " after the 'para' header",
-            " después del encabezado de 'para'",
-        ),
-        " após a expressão de 'escolha'" => (
-            " after the 'escolha' expression",
-            " después de la expresión de 'escolha'",
-        ),
         " após o tamanho do vetor" => (" after the array size", " después del tamaño del vector"),
         " após a condição" => (" after the condition", " después de la condición"),
         " após os argumentos" => (" after the arguments", " después de los argumentos"),
@@ -307,9 +264,10 @@ fn translate_expected_token(message: &str, language: UiLanguage) -> Option<Strin
         ),
         " para fechar o programa" => (" to close the program", " para cerrar el programa"),
         " para fechar o bloco" => (" to close the block", " para cerrar el bloque"),
-        " para fechar 'escolha'" => (" to close 'escolha'", " para cerrar 'escolha'"),
         " para fechar o caso" => (" to close the case", " para cerrar el caso"),
-        _ => return None,
+        _ => crate::languages::integration::for_language(dialect)
+            .expected_context
+            .and_then(|translate| translate(context))?,
     };
     let (context, punctuation) = match language {
         UiLanguage::English => (context_translation.0, "."),

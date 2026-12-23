@@ -40,9 +40,7 @@ use crate::features::diagnostics::{self, AnalysisIdentity, EditorDiagnostic};
 use crate::features::execution::{
     self, ControlAction, DebuggerSnapshot, ExecutionEvent, InputPrompt,
 };
-use crate::features::learning::{
-    LearningHint, LearningTopic, learning_hint_with_runtime_cancellable,
-};
+use crate::features::learning::{LearningHint, LearningTopic, learning_hint_with_adapter};
 use crate::features::robot::RobotWorld;
 use crate::languages::model::{Language, ProjectTemplate};
 use crate::ui::{

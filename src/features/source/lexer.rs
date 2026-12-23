@@ -98,7 +98,13 @@ fn mask_literal_character(character: char) -> char {
 
 pub(crate) fn tokenize(source: &str, config: &LexerConfig<'_>) -> Vec<SourceToken> {
     let mut tokens = Vec::new();
-    scan(source, config, |token| tokens.push(token), |_, _, _| {});
+    scan(
+        source,
+        config,
+        |token| tokens.push(token),
+        |_, _, _| {},
+        &|| false,
+    );
     tokens
 }
 
@@ -115,7 +121,16 @@ pub(crate) fn visit_regions(
     config: &LexerConfig<'_>,
     visit: impl FnMut(Range<usize>, RegionKind, bool),
 ) {
-    scan(source, config, |_| {}, visit);
+    scan(source, config, |_| {}, visit, &|| false);
+}
+
+pub(crate) fn visit_regions_cancellable(
+    source: &str,
+    config: &LexerConfig<'_>,
+    visit: impl FnMut(Range<usize>, RegionKind, bool),
+    cancelled: &dyn Fn() -> bool,
+) -> bool {
+    scan(source, config, |_| {}, visit, cancelled)
 }
 
 fn scan(
@@ -123,7 +138,8 @@ fn scan(
     config: &LexerConfig<'_>,
     mut emit: impl FnMut(SourceToken),
     mut region: impl FnMut(Range<usize>, RegionKind, bool),
-) {
+    cancelled: &dyn Fn() -> bool,
+) -> bool {
     let mut offset = if config.ignore_leading_bom {
         source
             .strip_prefix('\u{feff}')
@@ -133,7 +149,14 @@ fn scan(
     };
     let (mut line, mut column) = (1, 1);
 
+    let mut next_check = 0;
     while offset < source.len() {
+        if offset >= next_check {
+            if cancelled() {
+                return false;
+            }
+            next_check = offset.saturating_add(4096);
+        }
         if config.bare_cr_advances_line_without_separator
             && source[offset..].starts_with('\r')
             && !source[offset..].starts_with("\r\n")
@@ -306,6 +329,7 @@ fn scan(
             column: start_column,
         });
     }
+    !cancelled()
 }
 
 fn scan_literal(

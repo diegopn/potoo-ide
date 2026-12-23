@@ -22,8 +22,8 @@ impl MainWindow {
                 sender.clone(),
             ),
             MainWindowMsg::OpenFile(path) => self.open_document(path, None, sender.clone()),
-            MainWindowMsg::OpenMaplerText(path) => {
-                self.open_document(path, Some(Language::Mapler), sender.clone())
+            MainWindowMsg::OpenFileWithLanguage(path, language) => {
+                self.open_document(path, Some(language), sender.clone())
             }
             MainWindowMsg::ActivateDocument(id) => {
                 if self.documents.iter().any(|doc| doc.id == id) {

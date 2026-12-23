@@ -37,7 +37,7 @@ pub(crate) enum MainWindowMsg {
     DeleteProjectItem(PathBuf),
     DeleteProjectItemConfirmed(PathBuf),
     OpenFile(PathBuf),
-    OpenMaplerText(PathBuf),
+    OpenFileWithLanguage(PathBuf, Language),
     ActivateDocument(u64),
     CloseDocument(u64),
     CloseDocumentDecision(u64, bool),
@@ -108,7 +108,7 @@ pub(crate) fn should_persist_after(message: &MainWindowMsg) -> bool {
             | MainWindowMsg::RenameProjectItemConfirmed(_, _)
             | MainWindowMsg::DeleteProjectItemConfirmed(_)
             | MainWindowMsg::OpenFile(_)
-            | MainWindowMsg::OpenMaplerText(_)
+            | MainWindowMsg::OpenFileWithLanguage(..)
             | MainWindowMsg::ActivateDocument(_)
             | MainWindowMsg::CloseDocument(_)
             | MainWindowMsg::CloseDocumentDecision(_, _)

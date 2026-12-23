@@ -75,6 +75,15 @@ impl ProjectTemplate {
         }
     }
 
+    pub(crate) fn selector_label(self) -> String {
+        let profile = self.profile();
+        if profile.group == ProjectTemplateGroup::Potigol {
+            profile.name.to_owned()
+        } else {
+            format!("{} (.{})", profile.name, profile.language.extension())
+        }
+    }
+
     pub(crate) fn default_for_language(language: Language) -> Self {
         language.profile().default_template
     }

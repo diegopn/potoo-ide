@@ -27,12 +27,36 @@ pub(crate) fn learning_hint_with_runtime(
     .expect("an uncancellable analysis always returns a hint")
 }
 
+#[cfg(test)]
 pub(crate) fn learning_hint_with_runtime_cancellable<F>(
     source: &str,
     one_based_line: usize,
     language: Language,
     runtime_diagnostics: &[ExecutionDiagnostic],
     is_cancelled: F,
+) -> Option<LearningHint>
+where
+    F: Fn() -> bool,
+{
+    learning_hint_with_adapter(
+        source,
+        one_based_line,
+        language,
+        runtime_diagnostics,
+        is_cancelled,
+        None,
+    )
+}
+
+pub(crate) fn learning_hint_with_adapter<F>(
+    source: &str,
+    one_based_line: usize,
+    language: Language,
+    runtime_diagnostics: &[ExecutionDiagnostic],
+    is_cancelled: F,
+    prepared_adapter: Option<
+        &mut dyn FnMut(&str, usize, &dyn Fn() -> bool) -> SourceLineAnalysisOutcome,
+    >,
 ) -> Option<LearningHint>
 where
     F: Fn() -> bool,
@@ -62,7 +86,10 @@ where
     let line = code_line.trim();
     let (facts, column, mut problems) = match language.profile().learning {
         Some(adapter) => {
-            let outcome = adapter(source, one_based_line, &is_cancelled);
+            let outcome = match prepared_adapter {
+                Some(prepared) => prepared(source, one_based_line, &is_cancelled),
+                None => adapter(source, one_based_line, &is_cancelled),
+            };
             let mapped = recovering_learning_result(outcome, language, source, one_based_line)?;
             (mapped.facts, mapped.column, mapped.problems)
         }
@@ -105,11 +132,11 @@ where
     let teaching_statement = prepared.as_deref().unwrap_or(statement);
     let expression = match facts.topic {
         LearningTopic::Decision => Some(rules.condition.map_or_else(
-            || extract_condition(statement),
+            || extract_condition(statement, language),
             |condition| condition(teaching_statement),
         )),
         LearningTopic::Loop => rules.loop_condition.map_or_else(
-            || loop_condition(statement),
+            || loop_condition(statement, language),
             |condition| condition(teaching_statement),
         ),
         LearningTopic::Return if rules.return_assignment => teaching_statement
@@ -147,7 +174,7 @@ where
     );
     if rules.check_constants
         && facts.topic == LearningTopic::Decision
-        && let Some(problem) = constant_condition_problem(statement, one_based_line)
+        && let Some(problem) = constant_condition_problem(statement, one_based_line, language)
     {
         problems.push(problem);
     }

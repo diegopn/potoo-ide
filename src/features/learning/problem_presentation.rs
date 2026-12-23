@@ -66,7 +66,7 @@ pub(crate) fn localize_learning_problem(
                     if language == UiLanguage::Portuguese {
                         Some(text.to_owned())
                     } else {
-                        translate_interpreter_suggestion(text, language)
+                        translate_interpreter_suggestion(text, language, dialect)
                     }
                 });
                 return (message, suggestion);
@@ -79,11 +79,12 @@ pub(crate) fn localize_learning_problem(
                 };
                 return (message, problem.suggestion.clone());
             }
-            let suggestion = problem
-                .suggestion
-                .as_deref()
-                .and_then(|suggestion| translate_interpreter_suggestion(suggestion, language));
-            if let Some(message) = translate_interpreter_diagnostic(&problem.message, language) {
+            let suggestion = problem.suggestion.as_deref().and_then(|suggestion| {
+                translate_interpreter_suggestion(suggestion, language, dialect)
+            });
+            if let Some(message) =
+                translate_interpreter_diagnostic(&problem.message, language, dialect)
+            {
                 return (message, suggestion);
             }
 

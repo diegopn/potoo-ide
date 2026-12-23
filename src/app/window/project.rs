@@ -125,13 +125,10 @@ pub(super) fn supported_save_path(
     default_language: Language,
     ui_language: UiLanguage,
 ) -> Result<(PathBuf, Language), String> {
-    if default_language == Language::Mapler
-        && path
-            .extension()
-            .and_then(|extension| extension.to_str())
-            .is_some_and(|extension| extension.eq_ignore_ascii_case("txt"))
+    if let Some(save_path) = crate::languages::integration::for_language(default_language).save_path
+        && let Some(path) = save_path(&path)
     {
-        return Ok((path.with_extension("mapler"), Language::Mapler));
+        return Ok((path, default_language));
     }
     match path.extension() {
         Some(_) => Language::from_path(&path)

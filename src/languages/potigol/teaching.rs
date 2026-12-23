@@ -23,6 +23,18 @@ fn input_description(command: &str) -> Option<&'static str> {
 }
 
 pub(crate) static RULES: TeachingRules = TeachingRules {
+    syntax: crate::features::learning::TeachingSyntax {
+        true_literals: &["verdadeiro"],
+        false_literals: &["falso"],
+        declaration_prefixes: &["var ", "var\t"],
+        condition_starts: &["se "],
+        condition_ends: &[" então", " entao"],
+        loop_starts: &["enquanto"],
+        repeat_starts: &["repita"],
+        repeat_ends: &["até", "ate"],
+        loop_ends: &[" faça", " faca", " {"],
+        return_starts: &["retorne", "retorna"],
+    },
     assignment_operator: ":=",
     dimensions: DimensionStyle::Default,
     output_line_break,

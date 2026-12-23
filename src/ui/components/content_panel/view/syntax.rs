@@ -1,5 +1,8 @@
+mod queue;
+pub(crate) use queue::HighlightQueue;
+
 use super::*;
-use crate::features::source::{RegionKind, visit_regions};
+use crate::features::source::{RegionKind, visit_regions_cancellable};
 use std::ops::Range;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -343,38 +346,72 @@ fn shift_edit_offset(offset: usize, old_end: usize, offset_delta: isize) -> usiz
     }
 }
 
-fn syntax_regions(source: &str, language: Language) -> Vec<(Range<usize>, RegionKind)> {
+fn syntax_regions(
+    source: &str,
+    language: Language,
+    cancelled: &dyn Fn() -> bool,
+) -> Option<Vec<(Range<usize>, RegionKind)>> {
     let mut regions = Vec::new();
     let (mut byte, mut position) = (0, 0);
-    visit_regions(source, &language.profile().lexer, |range, kind, _| {
-        let first = position + source[byte..range.start].chars().count();
-        byte = range.end;
-        position = first + source[range].chars().count();
-        regions.push((first..position, kind));
-    });
-    regions
+    let complete = visit_regions_cancellable(
+        source,
+        &language.profile().lexer,
+        |range, kind, _| {
+            let first = position + source[byte..range.start].chars().count();
+            byte = range.end;
+            position = first + source[range].chars().count();
+            regions.push((first..position, kind));
+        },
+        cancelled,
+    );
+    complete.then_some(regions)
 }
 
-fn apply_syntax_highlights(
-    buffer: &gtk::TextBuffer,
+#[derive(Clone, Copy)]
+enum HighlightKind {
+    Keyword,
+    String,
+    Number,
+    Comment,
+}
+
+struct HighlightPlan {
+    spans: Vec<(Range<usize>, HighlightKind)>,
+    delimiters: Vec<(usize, usize)>,
+}
+
+fn highlight_plan(
     source: &str,
-    base_offset: usize,
     language: Language,
-    tags: &SyntaxTags,
     pair_delimiters: bool,
-) -> Vec<(usize, usize)> {
+    cancelled: impl Fn() -> bool,
+) -> Option<HighlightPlan> {
     let chars: Vec<char> = source.chars().collect();
-    let regions = syntax_regions(source, language);
+    if cancelled() {
+        return None;
+    }
+    let regions = syntax_regions(source, language, &cancelled)?;
+    if cancelled() {
+        return None;
+    }
     let mut next = regions.iter().peekable();
     let profile = language.profile();
+    let mut spans = Vec::new();
     let mut index = 0;
+    let mut next_check = 0;
     while index < chars.len() {
+        if index >= next_check {
+            if cancelled() {
+                return None;
+            }
+            next_check = index.saturating_add(4096);
+        }
         if let Some((range, kind)) = next.next_if(|(range, _)| range.start == index) {
-            let tag = match kind {
-                RegionKind::Literal => &tags.string,
-                RegionKind::Comment => &tags.comment,
+            let kind = match kind {
+                RegionKind::Literal => HighlightKind::String,
+                RegionKind::Comment => HighlightKind::Comment,
             };
-            apply_tag_range(buffer, tag, base_offset + index, base_offset + range.end);
+            spans.push((range.clone(), kind));
             index = range.end;
             continue;
         }
@@ -395,38 +432,65 @@ fn apply_syntax_highlights(
                 language.keywords().contains(&word.as_str())
             };
             if is_keyword {
-                apply_tag_range(
-                    buffer,
-                    &tags.keyword,
-                    base_offset + first,
-                    base_offset + index,
-                );
+                spans.push((first..index, HighlightKind::Keyword));
             }
             continue;
         }
-
         if chars[index].is_ascii_digit() {
             let first = index;
             index += 1;
             while index < chars.len() && chars[index].is_ascii_digit() {
                 index += 1;
             }
-            apply_tag_range(
-                buffer,
-                &tags.number,
-                base_offset + first,
-                base_offset + index,
-            );
+            spans.push((first..index, HighlightKind::Number));
             continue;
         }
-
         index += 1;
     }
-    if pair_delimiters {
-        matching_delimiters(&chars, &regions)
+    if cancelled() {
+        return None;
+    }
+    let delimiters = if pair_delimiters {
+        matching_delimiters(&chars, &regions, &cancelled)?
     } else {
         Vec::new()
+    };
+    if cancelled() {
+        return None;
     }
+    Some(HighlightPlan { spans, delimiters })
+}
+
+fn apply_highlight_span(
+    buffer: &gtk::TextBuffer,
+    tags: &SyntaxTags,
+    range: Range<usize>,
+    kind: HighlightKind,
+    base: usize,
+) {
+    let tag = match kind {
+        HighlightKind::Keyword => &tags.keyword,
+        HighlightKind::String => &tags.string,
+        HighlightKind::Number => &tags.number,
+        HighlightKind::Comment => &tags.comment,
+    };
+    apply_tag_range(buffer, tag, base + range.start, base + range.end);
+}
+
+fn apply_syntax_highlights(
+    buffer: &gtk::TextBuffer,
+    source: &str,
+    base_offset: usize,
+    language: Language,
+    tags: &SyntaxTags,
+    pair_delimiters: bool,
+) -> Vec<(usize, usize)> {
+    let plan = highlight_plan(source, language, pair_delimiters, || false)
+        .expect("uncancellable highlighting completes");
+    for (range, kind) in plan.spans {
+        apply_highlight_span(buffer, tags, range, kind, base_offset);
+    }
+    plan.delimiters
 }
 
 pub(crate) fn update_cursor_highlights(
@@ -472,13 +536,21 @@ pub(crate) fn update_cursor_highlights(
 fn matching_delimiters(
     chars: &[char],
     regions: &[(Range<usize>, RegionKind)],
-) -> Vec<(usize, usize)> {
+    cancelled: &dyn Fn() -> bool,
+) -> Option<Vec<(usize, usize)>> {
     let mut delimiters = Vec::new();
     let mut open = Vec::<(usize, char)>::new();
     let mut next = regions.iter().peekable();
     let mut index = 0;
 
+    let mut next_check = 0;
     while index < chars.len() {
+        if index >= next_check {
+            if cancelled() {
+                return None;
+            }
+            next_check = index.saturating_add(4096);
+        }
         if let Some((range, _)) = next.next_if(|(range, _)| range.start == index) {
             index = range.end;
             continue;
@@ -502,7 +574,7 @@ fn matching_delimiters(
     }
 
     delimiters.sort_unstable_by_key(|(offset, _)| *offset);
-    delimiters
+    Some(delimiters)
 }
 
 fn matching_delimiter_at_cursor(
@@ -642,7 +714,12 @@ mod syntax_cache_tests {
         let source = "βf(\"(]\") // [\n{ }";
         let chars: Vec<char> = source.chars().collect();
 
-        let delimiters = matching_delimiters(&chars, &syntax_regions(source, Language::GPortugol));
+        let delimiters = matching_delimiters(
+            &chars,
+            &syntax_regions(source, Language::GPortugol, &|| false).unwrap(),
+            &|| false,
+        )
+        .unwrap();
 
         assert_eq!(delimiters, vec![(2, 7), (7, 2), (14, 16), (16, 14)]);
         assert_eq!(matching_delimiter_at_cursor(&delimiters, 3), Some((2, 7)));
@@ -665,7 +742,12 @@ mod syntax_cache_tests {
         for (language, source, expected) in fixtures {
             let chars: Vec<char> = source.chars().collect();
             assert_eq!(
-                matching_delimiters(&chars, &syntax_regions(source, language)),
+                matching_delimiters(
+                    &chars,
+                    &syntax_regions(source, language, &|| false).unwrap(),
+                    &|| false
+                )
+                .unwrap(),
                 expected
             );
         }
@@ -675,7 +757,12 @@ mod syntax_cache_tests {
     fn glossa_delimiters_ignore_escaped_quotes_and_comments_until_line_end() {
         let source = "α('!'' ]') ! (\nβ[1]";
         let chars: Vec<_> = source.chars().collect();
-        let pairs = matching_delimiters(&chars, &syntax_regions(source, Language::Glossa));
+        let pairs = matching_delimiters(
+            &chars,
+            &syntax_regions(source, Language::Glossa, &|| false).unwrap(),
+            &|| false,
+        )
+        .unwrap();
         let opening = chars.iter().position(|c| *c == '(').unwrap();
         let closing = chars.iter().position(|c| *c == ')').unwrap();
         let bracket = chars.iter().rposition(|c| *c == '[').unwrap();

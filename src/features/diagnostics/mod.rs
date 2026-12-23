@@ -1,3 +1,6 @@
+mod positions;
+
+use positions::Positions;
 use std::ops::Range;
 use std::path::PathBuf;
 
@@ -58,6 +61,7 @@ pub(crate) fn is_current_analysis(
         && result.language == language
 }
 
+#[cfg(test)]
 pub(crate) fn byte_offset_to_char_offset(source: &str, byte_offset: usize) -> Option<usize> {
     Some(source.get(..byte_offset)?.chars().count())
 }
@@ -86,23 +90,64 @@ pub(crate) fn analyze(
     language: Language,
     source: &str,
 ) -> Vec<EditorDiagnostic> {
-    let mut diagnostics = language_diagnostics(language, source)
-        .into_iter()
-        .map(|diagnostic| {
-            from_source_diagnostic(
+    analyze_cancellable(
+        document_id,
+        source_name,
+        source_path,
+        language,
+        source,
+        || false,
+    )
+    .unwrap_or_default()
+}
+
+pub(crate) fn analyze_cancellable(
+    document_id: u64,
+    source_name: &str,
+    source_path: Option<&std::path::Path>,
+    language: Language,
+    source: &str,
+    cancelled: impl Fn() -> bool,
+) -> Option<Vec<EditorDiagnostic>> {
+    if cancelled() {
+        return None;
+    }
+    // Interpreter parsers may be synchronous. Check again as soon as they return.
+    let raw = language_diagnostics(language, source);
+    if cancelled() {
+        return None;
+    }
+    let first_syntax = raw
+        .iter()
+        .find(|diagnostic| diagnostic.kind == SourceDiagnosticKind::Syntax)
+        .cloned();
+    let mut diagnostics = Vec::with_capacity(raw.len());
+    if !raw.is_empty() {
+        let positions = Positions::new(source);
+        for diagnostic in raw {
+            if cancelled() {
+                return None;
+            }
+            diagnostics.push(from_source_diagnostic(
                 document_id,
                 source_name,
                 source_path,
                 language,
                 source,
+                &positions,
                 diagnostic,
-            )
-        })
-        .collect::<Vec<_>>();
+            ));
+        }
+    }
+    if cancelled() {
+        return None;
+    }
+    normalize_parser_syntax_location(language, source, &mut diagnostics, first_syntax, &cancelled);
+    if cancelled() {
+        return None;
+    }
 
-    normalize_parser_syntax_location(language, source, &mut diagnostics);
-
-    diagnostics
+    Some(diagnostics)
 }
 
 fn language_diagnostics(language: Language, source: &str) -> Vec<SourceDiagnostic> {
@@ -115,6 +160,7 @@ fn from_source_diagnostic(
     source_path: Option<&std::path::Path>,
     language: Language,
     source: &str,
+    positions: &Positions<'_>,
     diagnostic: SourceDiagnostic,
 ) -> EditorDiagnostic {
     let (severity, category) = match diagnostic.kind {
@@ -129,14 +175,14 @@ fn from_source_diagnostic(
     };
     let span = diagnostic.byte_range.and_then(|range| {
         Some((
-            byte_offset_to_char_offset(source, range.start)?,
-            byte_offset_to_char_offset(source, range.end)?,
+            positions.byte_to_char(range.start)?,
+            positions.byte_to_char(range.end)?,
         ))
     });
     let (offset, range) = match span {
         Some((start, end)) => (start, (end > start).then_some(start..end)),
         None => (
-            line_column_to_char_offset(source, diagnostic.line, diagnostic.column),
+            positions.line_column(diagnostic.line, diagnostic.column),
             None,
         ),
     };
@@ -166,8 +212,10 @@ fn normalize_parser_syntax_location(
     language: Language,
     source: &str,
     diagnostics: &mut [EditorDiagnostic],
+    original: Option<SourceDiagnostic>,
+    cancelled: &dyn Fn() -> bool,
 ) {
-    if language == Language::Glossa {
+    if !crate::languages::integration::for_language(language).normalize_syntax {
         return;
     }
     if !diagnostics
@@ -176,7 +224,7 @@ fn normalize_parser_syntax_location(
     {
         return;
     }
-    let Some(original) = first_parser_syntax_diagnostic(language, source) else {
+    let Some(original) = original else {
         return;
     };
     let Some(editor_diagnostic) = diagnostics.iter_mut().find(|diagnostic| {
@@ -196,6 +244,9 @@ fn normalize_parser_syntax_location(
 
     let mut prefix = lines[..line_count].join("\n");
     prefix.push('\n');
+    if cancelled() {
+        return;
+    }
     let Some(prefix_error) = first_parser_syntax_diagnostic(language, &prefix) else {
         return;
     };
@@ -232,15 +283,9 @@ fn last_code_location(
     language: Language,
     line_count: usize,
 ) -> Option<(usize, usize)> {
-    if language == Language::Visualg {
-        // The VisuAlg line adapter scans the complete source. Reuse that view
-        // while searching past trailing blank or comment-only lines.
-        let view =
-            crate::languages::portugol::visualg::syntax_analysis::lexer::source_code_view(source);
-        let index = crate::features::source::SourceIndex::new(&view);
-        return (1..=line_count)
-            .rev()
-            .find_map(|line| code_column(index.line_text(line)?).map(|column| (line, column)));
+    if let Some(location) = crate::languages::integration::for_language(language).last_code_location
+    {
+        return location(source, line_count);
     }
     (1..=line_count).rev().find_map(|line| {
         code_column(&(language.profile().source_line_code)(source, line))
@@ -262,6 +307,10 @@ pub(crate) fn from_execution(
     source: &str,
     diagnostics: &[crate::features::execution::ExecutionDiagnostic],
 ) -> Vec<EditorDiagnostic> {
+    if diagnostics.is_empty() {
+        return Vec::new();
+    }
+    let positions = Positions::new(source);
     diagnostics
         .iter()
         .filter_map(|diagnostic| {
@@ -278,6 +327,7 @@ pub(crate) fn from_execution(
                 source_path,
                 language,
                 source,
+                &positions,
                 category,
                 diagnostic.message.clone(),
                 line,
@@ -326,6 +376,7 @@ fn from_line_column(
     source_path: Option<&std::path::Path>,
     language: Language,
     source: &str,
+    positions: &Positions<'_>,
     category: DiagnosticCategory,
     message: String,
     line: usize,
@@ -339,7 +390,7 @@ fn from_line_column(
         severity: DiagnosticSeverity::Error,
         category,
         message: adapt_diagnostic_message(language, source, category, &message, line, column),
-        offset: line_column_to_char_offset(source, line, column),
+        offset: positions.line_column(line, column),
         range: None,
         line,
         column,

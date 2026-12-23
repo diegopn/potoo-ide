@@ -13,13 +13,27 @@ pub(crate) enum DimensionStyle {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum AssignmentSyntax {
     Operator,
-    Arrow,
-    Lse,
-    AlgoBox,
+    Alternatives(&'static [&'static str]),
+    CaseInsensitive(&'static str),
+}
+
+#[derive(Debug, Default)]
+pub(crate) struct TeachingSyntax {
+    pub(crate) true_literals: &'static [&'static str],
+    pub(crate) false_literals: &'static [&'static str],
+    pub(crate) declaration_prefixes: &'static [&'static str],
+    pub(crate) condition_starts: &'static [&'static str],
+    pub(crate) condition_ends: &'static [&'static str],
+    pub(crate) loop_starts: &'static [&'static str],
+    pub(crate) repeat_starts: &'static [&'static str],
+    pub(crate) repeat_ends: &'static [&'static str],
+    pub(crate) loop_ends: &'static [&'static str],
+    pub(crate) return_starts: &'static [&'static str],
 }
 
 #[derive(Debug)]
 pub(crate) struct TeachingRules {
+    pub(crate) syntax: TeachingSyntax,
     pub(crate) assignment_syntax: AssignmentSyntax,
     pub(crate) prefix_expression: bool,
     pub(crate) prepare_statement: Option<fn(&str, usize, &str) -> Option<String>>,
@@ -41,6 +55,18 @@ pub(crate) struct TeachingRules {
 
 impl TeachingRules {
     pub(crate) const DEFAULT: Self = Self {
+        syntax: TeachingSyntax {
+            true_literals: &[],
+            false_literals: &[],
+            declaration_prefixes: &[],
+            condition_starts: &[],
+            condition_ends: &[],
+            loop_starts: &[],
+            repeat_starts: &[],
+            repeat_ends: &[],
+            loop_ends: &[],
+            return_starts: &[],
+        },
         assignment_syntax: AssignmentSyntax::Operator,
         prefix_expression: false,
         prepare_statement: None,

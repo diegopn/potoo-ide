@@ -229,6 +229,7 @@ impl MainWindow {
                 let edit = self.last_syntax_edit.take();
                 let incrementally_rehighlighted = if !active_document_changed
                     && same_document_language
+                    && !workspace.highlight_queue.is_pending()
                     && buffer_changed
                     && self.source_buffer_revision == buffer_revision
                 {
@@ -237,12 +238,14 @@ impl MainWindow {
                             &workspace.code_buffer,
                             syntax_language,
                             &workspace.syntax_tags,
-                            &mut workspace.syntax_delimiters,
+                            &mut workspace.highlight_queue.delimiters.borrow_mut(),
                             edit,
                         ) {
-                            workspace.cursor_highlights = content_panel::rebase_cursor_highlights(
-                                workspace.cursor_highlights,
-                                edit,
+                            workspace.highlight_queue.cursor.set(
+                                content_panel::rebase_cursor_highlights(
+                                    workspace.highlight_queue.cursor.get(),
+                                    edit,
+                                ),
                             );
                             true
                         } else {
@@ -256,22 +259,22 @@ impl MainWindow {
                 if !incrementally_rehighlighted
                     && (buffer_changed || !same_document_language || active_document_changed)
                 {
-                    workspace.syntax_delimiters = content_panel::highlight_buffer(
+                    workspace.highlight_queue.start(
                         &workspace.code_buffer,
                         syntax_language,
                         &workspace.syntax_tags,
                     );
-                    workspace.cursor_highlights = content_panel::CursorHighlights::default();
                 }
                 workspace.syntax_buffer_revision = buffer_revision;
                 workspace.syntax_revision = syntax_revision;
             }
-            workspace.cursor_highlights = content_panel::update_cursor_highlights(
+            let cursor = content_panel::update_cursor_highlights(
                 &workspace.code_buffer,
                 &workspace.syntax_tags,
-                &workspace.syntax_delimiters,
-                workspace.cursor_highlights,
+                &workspace.highlight_queue.delimiters.borrow(),
+                workspace.highlight_queue.cursor.get(),
             );
+            workspace.highlight_queue.cursor.set(cursor);
         }
         if active_document_changed || diagnostics_changed {
             let active_diagnostics = editor_diagnostics

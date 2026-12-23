@@ -25,8 +25,12 @@ impl<'a> ViewContext<'a> {
             active_language.map_or(true, crate::features::learning::is_available);
         let debugger_available =
             active_language.map_or(true, crate::features::debugging::is_available);
-        let game_preview_available = active_language == Some(Language::Potigol);
-        let robot_simulator_available = active_language == Some(Language::ApCsp);
+        use crate::languages::integration::{WorkspaceTool, for_language};
+        let tool = active_language
+            .map(|language| for_language(language).tool)
+            .unwrap_or_default();
+        let game_preview_available = tool == WorkspaceTool::GamePreview;
+        let robot_simulator_available = tool == WorkspaceTool::RobotSimulator;
 
         Self {
             active_document,

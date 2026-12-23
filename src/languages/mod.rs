@@ -6,6 +6,7 @@ pub(crate) mod cambridge;
 pub(crate) mod completion;
 pub(crate) mod glossa;
 mod host_values;
+pub(crate) mod integration;
 pub(crate) mod lse;
 pub(crate) mod model;
 pub(crate) mod portugol;
@@ -155,3 +156,6 @@ mod syntax_analysis_tests {
 
 #[cfg(test)]
 mod contract_tests;
+
+#[cfg(test)]
+mod ownership_tests;

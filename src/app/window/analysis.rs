@@ -220,6 +220,8 @@ impl LearningAnalysisWorker {
         let state_for_worker = Arc::clone(&state);
         let generation_for_worker = Arc::clone(&generation);
         std::thread::spawn(move || {
+            use crate::language_api::PreparedLearning;
+            let mut prepared: Option<(Arc<String>, Language, Box<dyn PreparedLearning>)> = None;
             loop {
                 let request = {
                     let (state_lock, wake) = &*state_for_worker;
@@ -227,9 +229,19 @@ impl LearningAnalysisWorker {
                         .lock()
                         .unwrap_or_else(std::sync::PoisonError::into_inner);
                     while state.latest_request.is_none() && !state.shutdown {
-                        state = wake
-                            .wait(state)
-                            .unwrap_or_else(std::sync::PoisonError::into_inner);
+                        if prepared.is_some() {
+                            let (next, timeout) = wake
+                                .wait_timeout(state, std::time::Duration::from_secs(2))
+                                .unwrap_or_else(std::sync::PoisonError::into_inner);
+                            state = next;
+                            if timeout.timed_out() {
+                                prepared = None;
+                            }
+                        } else {
+                            state = wake
+                                .wait(state)
+                                .unwrap_or_else(std::sync::PoisonError::into_inner);
+                        }
                     }
                     if state.shutdown {
                         return;
@@ -241,12 +253,46 @@ impl LearningAnalysisWorker {
                 }
 
                 let request_generation = request.generation;
-                let hint = learning_hint_with_runtime_cancellable(
+                if prepared.as_ref().is_some_and(|(source, language, _)| {
+                    *language != request.language || !Arc::ptr_eq(source, &request.contents)
+                }) {
+                    prepared = None;
+                }
+                let cancelled =
+                    || generation_for_worker.load(Ordering::Acquire) != request_generation;
+                let factory =
+                    crate::languages::integration::for_language(request.language).prepare_learning;
+                let mut adapter = |source: &str, line: usize, is_cancelled: &dyn Fn() -> bool| {
+                    if prepared.is_none() {
+                        let program =
+                            factory.expect("prepared adapter is registered")(source, is_cancelled);
+                        if is_cancelled() {
+                            return crate::language_api::SourceLineAnalysisOutcome::Cancelled;
+                        }
+                        prepared = Some((Arc::clone(&request.contents), request.language, program));
+                    }
+                    prepared
+                        .as_ref()
+                        .expect("program was prepared")
+                        .2
+                        .analyze(source, line)
+                };
+                let adapter = factory.map(|_| {
+                    &mut adapter
+                        as &mut dyn FnMut(
+                            &str,
+                            usize,
+                            &dyn Fn() -> bool,
+                        )
+                            -> crate::language_api::SourceLineAnalysisOutcome
+                });
+                let hint = learning_hint_with_adapter(
                     &request.contents,
                     request.line,
                     request.language,
                     request.runtime_diagnostics.as_deref().unwrap_or_default(),
-                    || generation_for_worker.load(Ordering::Acquire) != request_generation,
+                    cancelled,
+                    adapter,
                 )
                 .map(|mut hint| {
                     merge_editor_diagnostics(
@@ -351,14 +397,17 @@ impl DiagnosticsAnalysisWorker {
                     continue;
                 }
 
-                let diagnostics = diagnostics::analyze(
+                let diagnostics = diagnostics::analyze_cancellable(
                     request.identity.document_id,
                     &request.source_name,
                     request.source_path.as_deref(),
                     request.identity.language,
                     &request.contents,
+                    || generation_for_worker.load(Ordering::Acquire) != request.identity.generation,
                 );
-                if generation_for_worker.load(Ordering::Acquire) == request.identity.generation {
+                if let Some(diagnostics) = diagnostics
+                    && generation_for_worker.load(Ordering::Acquire) == request.identity.generation
+                {
                     sender.input(MainWindowMsg::DiagnosticsAnalysisReady {
                         identity: request.identity,
                         diagnostics,

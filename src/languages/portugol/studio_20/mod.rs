@@ -1,3 +1,4 @@
+pub(crate) mod ide;
 use crate::languages::model::{Language, ProjectTemplate};
 use crate::languages::profile::LanguageProfile;
 

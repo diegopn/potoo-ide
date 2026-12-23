@@ -8,7 +8,7 @@ mod presentation;
 mod problem_presentation;
 pub(crate) use problem_presentation::localize_learning_problem;
 mod teaching;
-pub(crate) use teaching::{AssignmentSyntax, DimensionStyle, TeachingRules};
+pub(crate) use teaching::{AssignmentSyntax, DimensionStyle, TeachingRules, TeachingSyntax};
 mod problems;
 pub(crate) use presentation::format_learning_symbol;
 pub(crate) use presentation::learning_copy;
@@ -19,7 +19,7 @@ mod tests;
 pub(crate) use crate::languages::model::{
     SourceCall, SourceConstruct, SourceLineAnalysis, SourceLineAnalysisOutcome, SourceSymbol,
 };
-pub(crate) use analysis::learning_hint_with_runtime_cancellable;
+pub(crate) use analysis::learning_hint_with_adapter;
 #[cfg(test)]
 pub(crate) use analysis::{learning_hint, learning_hint_with_runtime};
 pub(crate) use context::assignment_operator;

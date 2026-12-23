@@ -57,7 +57,7 @@ impl MainWindow {
                     }
                     let cancellable = gtk::gio::Cancellable::new();
                     self.file_selection_cancellable = Some((execution_id, cancellable.clone()));
-                    show_portugol_file_selection_dialog(
+                    show_program_file_selection_dialog(
                         &self.window,
                         self.ui_language,
                         execution_id,
@@ -230,7 +230,9 @@ impl MainWindow {
         self.debugger_learning_hint = None;
         self.debugging_active = debugging;
         self.execution_line = None;
-        if document.language == Language::ApCsp {
+        if crate::languages::integration::for_language(document.language).tool
+            == crate::languages::integration::WorkspaceTool::RobotSimulator
+        {
             self.robot_world.reset();
             self.right_panel_section = RightPanelSection::RobotSimulator;
             self.right_panel_collapsed = false;

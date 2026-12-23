@@ -109,3 +109,18 @@ mod tests {
         fs::remove_dir(root).unwrap();
     }
 }
+
+pub(crate) fn normalize_file_selection_suffixes(suffixes: &str) -> Option<Vec<String>> {
+    let mut normalized = Vec::new();
+    for suffix in suffixes.split(',') {
+        let suffix = suffix.trim();
+        if matches!(suffix, "*" | "*.*") {
+            return None;
+        }
+        let suffix = suffix.trim_start_matches('*').trim_start_matches('.');
+        if !suffix.is_empty() {
+            normalized.push(suffix.to_owned());
+        }
+    }
+    Some(normalized)
+}

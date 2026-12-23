@@ -41,32 +41,32 @@ pub(super) fn input_target(
         .or_else(|| command.and_then(|command| instruction_payload(line, command)))
 }
 
-pub(super) fn loop_condition(line: &str) -> Option<String> {
+pub(super) fn loop_condition(line: &str, language: Language) -> Option<String> {
+    let syntax = &language.profile().teaching.syntax;
     let trimmed = line.trim();
     let lowercase = trimmed.to_lowercase();
-    let mut condition = if let Some(rest) =
-        ["enquanto", "mientras", "while"]
-            .iter()
-            .find_map(|keyword| {
-                lowercase
-                    .starts_with(keyword)
-                    .then(|| trimmed[keyword.len()..].trim_start())
-            }) {
+    let mut condition = if let Some(rest) = syntax.loop_starts.iter().find_map(|keyword| {
+        lowercase
+            .starts_with(keyword)
+            .then(|| trimmed[keyword.len()..].trim_start())
+    }) {
         rest
-    } else if ["repetir", "repeat"]
+    } else if syntax
+        .repeat_starts
         .iter()
         .any(|keyword| lowercase.starts_with(keyword))
     {
-        let marker = lowercase
-            .find("hasta")
-            .map(|offset| offset + "hasta".len())
-            .or_else(|| lowercase.find("until").map(|offset| offset + "until".len()))?;
+        let marker = syntax
+            .repeat_ends
+            .iter()
+            .find_map(|ending| lowercase.find(ending).map(|offset| offset + ending.len()))?;
         trimmed[marker..].trim_start()
     } else {
         return None;
     };
     let lowercase = condition.to_lowercase();
-    let boundary = [" faça", " faca", " hacer", " do", " {"]
+    let boundary = syntax
+        .loop_ends
         .iter()
         .filter_map(|marker| lowercase.find(marker))
         .min();
@@ -103,9 +103,13 @@ fn assignment_expression(line: &str, language: Language) -> Option<String> {
 fn assignment_target(line: &str, language: Language) -> Option<String> {
     let (target, _) = split_assignment(line, language)?;
     let target = target.trim();
-    let target = target
-        .strip_prefix("var ")
-        .or_else(|| target.strip_prefix("var\t"))
+    let target = language
+        .profile()
+        .teaching
+        .syntax
+        .declaration_prefixes
+        .iter()
+        .find_map(|prefix| target.strip_prefix(prefix))
         .unwrap_or(target)
         .trim();
     nonempty(target)
@@ -115,15 +119,12 @@ fn split_assignment(line: &str, language: Language) -> Option<(&str, &str)> {
     use super::AssignmentSyntax;
     match language.profile().teaching.assignment_syntax {
         AssignmentSyntax::Operator => {}
-        AssignmentSyntax::Arrow => return line.split_once('←').or_else(|| line.split_once("<-")),
-        AssignmentSyntax::Lse => {
-            return line
-                .split_once('←')
-                .or_else(|| line.split_once("<-"))
-                .or_else(|| line.split_once('_'));
+        AssignmentSyntax::Alternatives(operators) => {
+            return operators
+                .iter()
+                .find_map(|operator| line.split_once(operator));
         }
-        AssignmentSyntax::AlgoBox => {
-            let operator = " PREND_LA_VALEUR ";
+        AssignmentSyntax::CaseInsensitive(operator) => {
             let position = line.to_ascii_uppercase().find(operator)?;
             return Some((&line[..position], &line[position + operator.len()..]));
         }
@@ -140,7 +141,11 @@ fn return_expression(line: &str, language: Language) -> Option<String> {
             .and_then(nonempty);
     }
     let lowercase = trimmed.to_lowercase();
-    ["retorne", "retorna", "return"]
+    language
+        .profile()
+        .teaching
+        .syntax
+        .return_starts
         .iter()
         .find_map(|keyword| {
             lowercase

@@ -12,8 +12,7 @@ pub(in crate::app::window) struct WorkspaceUi {
     pub(super) syntax_buffer_revision: u64,
     pub(super) buffer_revision: Rc<Cell<u64>>,
     pub(super) suppress_source_changes: Rc<Cell<bool>>,
-    pub(super) syntax_delimiters: Vec<(usize, usize)>,
-    pub(super) cursor_highlights: content_panel::CursorHighlights,
+    pub(super) highlight_queue: content_panel::HighlightQueue,
     pub(super) output_buffer: gtk::TextBuffer,
     pub(super) output_view: gtk::TextView,
     pub(super) problems_tab: gtk::Button,
@@ -115,14 +114,8 @@ pub(super) fn build_workspace_ui(
     ));
     let syntax_tags = content_panel::make_syntax_tags(&code_buffer);
     content_panel::set_syntax_palette(&syntax_tags, model.dark);
-    let syntax_delimiters =
-        content_panel::highlight_buffer(&code_buffer, initial_language, &syntax_tags);
-    let cursor_highlights = content_panel::update_cursor_highlights(
-        &code_buffer,
-        &syntax_tags,
-        &syntax_delimiters,
-        content_panel::CursorHighlights::default(),
-    );
+    let highlight_queue = content_panel::HighlightQueue::default();
+    highlight_queue.start(&code_buffer, initial_language, &syntax_tags);
     let syntax_revision = content_panel::SyntaxRevisionKey::new(
         active_document.map(|document| document.id),
         active_document.map(|document| document.revision),
@@ -400,6 +393,7 @@ pub(super) fn build_workspace_ui(
     let pending_edit_for_source = pending_syntax_edit;
     let pending_source_for_change = pending_source_edit;
     let buffer_revision_for_source = buffer_revision.clone();
+    let highlight_queue_for_source = highlight_queue.clone();
     let suppress_source_for_change = suppress_source_changes.clone();
     code_buffer.connect_changed(move |buffer| {
         if suppress_source_for_change.get() {
@@ -407,6 +401,7 @@ pub(super) fn build_workspace_ui(
             pending_edit_for_source.take();
             return;
         }
+        highlight_queue_for_source.invalidate();
         let source_edit = pending_source_for_change.take().unwrap_or_else(|| {
             content_panel::SourceEdit::snapshot(
                 buffer
@@ -440,8 +435,7 @@ pub(super) fn build_workspace_ui(
         syntax_buffer_revision: buffer_revision.get(),
         buffer_revision,
         suppress_source_changes,
-        syntax_delimiters,
-        cursor_highlights,
+        highlight_queue,
         output_buffer,
         output_view,
         problems_tab,
