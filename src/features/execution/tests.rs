@@ -75,6 +75,8 @@ fn worker_io(
             pending_action: None,
             debugging: false,
             project_root,
+            document_path: None,
+            robot_world: crate::features::robot::RobotWorld::default(),
             cancellable: cancellable.clone(),
             output_bytes: 0,
             output_pending: String::new(),
@@ -543,6 +545,8 @@ fn cancelling_a_portugol_wait_stops_without_waiting_for_its_deadline() {
         pending_action: None,
         debugging: false,
         project_root: None,
+        document_path: None,
+        robot_world: crate::features::robot::RobotWorld::default(),
         cancellable: gtk::gio::Cancellable::new(),
         output_bytes: 0,
         output_pending: String::new(),
@@ -572,6 +576,8 @@ fn output_fragments_are_batched_until_a_flush_boundary() {
         pending_action: None,
         debugging: false,
         project_root: None,
+        document_path: None,
+        robot_world: crate::features::robot::RobotWorld::default(),
         cancellable: gtk::gio::Cancellable::new(),
         output_bytes: 0,
         output_pending: String::new(),
@@ -615,6 +621,8 @@ fn visualg_data_file_append_respects_the_one_mib_limit() {
         pending_action: None,
         debugging: false,
         project_root: Some(root.clone()),
+        document_path: None,
+        robot_world: crate::features::robot::RobotWorld::default(),
         cancellable: gtk::gio::Cancellable::new(),
         output_bytes: 0,
         output_pending: String::new(),
@@ -647,6 +655,8 @@ fn visualg_wait_observes_stop_during_a_long_wait() {
         pending_action: None,
         debugging: false,
         project_root: None,
+        document_path: None,
+        robot_world: crate::features::robot::RobotWorld::default(),
         cancellable: gtk::gio::Cancellable::new(),
         output_bytes: 0,
         output_pending: String::new(),
@@ -1495,6 +1505,8 @@ fn stopping_interrupts_a_pending_audio_host_request() {
             pending_action: None,
             debugging: false,
             project_root: None,
+            document_path: None,
+            robot_world: crate::features::robot::RobotWorld::default(),
             cancellable: gtk::gio::Cancellable::new(),
             output_bytes: 0,
             output_pending: String::new(),
@@ -3057,11 +3069,9 @@ fn hostless_loops_reach_interpreter_step_limits_without_a_host_callback() {
     }
 
     let source = "DECLARE i : INTEGER\ni <- 0\nWHILE i < 1000000 DO\n i <- i + 1\nENDWHILE\n";
-    let program = potoo_cambridge_pseudocode_interpreter::parse(
-        source,
-        potoo_cambridge_pseudocode_interpreter::Edition::Cambridge2026,
-    )
-    .expect("Cambridge loop parses");
+    let program =
+        potoo_cambridge_pseudocode_interpreter::parse(source, crate::languages::cambridge::EDITION)
+            .expect("Cambridge loop parses");
     let start = Instant::now();
     let error = potoo_cambridge_pseudocode_interpreter::Interpreter::new(NoIo)
         .with_step_limit(10_000)
@@ -3521,4 +3531,202 @@ fn portugol_file_library_rejects_paths_that_leave_the_project() {
     assert_eq!(fs::read_to_string(&outside).unwrap(), "unchanged");
     let _ = fs::remove_file(outside);
     let _ = fs::remove_dir_all(root);
+}
+
+#[test]
+fn expanded_debug_traces_preserve_routines_and_compound_values() {
+    use crate::languages::model::Language;
+    use std::time::Duration;
+
+    let cases = [
+        (
+            Language::Cambridge,
+            "DECLARE values : ARRAY[1:3] OF INTEGER\nDECLARE total : INTEGER\nPROCEDURE Add(BYREF amount : INTEGER)\n  DECLARE delta : INTEGER\n  delta <- 2\n  amount <- amount + delta\nENDPROCEDURE\nFUNCTION Factorial(n : INTEGER) RETURNS INTEGER\n  IF n = 0 THEN\n    RETURN 1\n  ELSE\n    RETURN n * Factorial(n - 1)\n  ENDIF\nENDFUNCTION\nvalues[1] <- 3\ntotal <- values[1]\nCALL Add(total)\nCASE OF total\n  5: OUTPUT Factorial(total)\n  OTHERWISE: OUTPUT 0\nENDCASE",
+        ),
+        (
+            Language::Cambridge,
+            "CLASS Counter\n  DECLARE value : INTEGER\n  PRIVATE PROCEDURE SetValue(BYVAL n : INTEGER)\n    value <- n\n  ENDPROCEDURE\n  PROCEDURE Change(BYVAL n : INTEGER)\n    value <- n\n  ENDPROCEDURE\nENDCLASS\nDECLARE counter : Counter\ncounter <- NEW Counter()\ncounter.Change(4)\nOUTPUT counter.value",
+        ),
+        (
+            Language::Cambridge,
+            "CONSTANT limit = 2\nIF FALSE THEN\n  DECLARE missing : INTEGER\n  OUTPUT missing\nELSE\n  DECLARE value : INTEGER\n  value <- limit\n  OUTPUT value\nENDIF\nOUTPUT limit",
+        ),
+        (
+            Language::Cambridge,
+            "TYPE Address\n  DECLARE zip : INTEGER\nENDTYPE\nTYPE Person\n  DECLARE addr : Address\n  DECLARE age : INTEGER\nENDTYPE\nDECLARE p : Person\np.age <- 42\np.addr.zip <- 123\nOUTPUT p.age",
+        ),
+        (
+            Language::AlgoBox,
+            "FONCTION doubler(value)\nVARIABLES_FONCTION\nlocal EST_DU_TYPE NOMBRE\nDEBUT_FONCTION\nlocal PREND_LA_VALEUR value * 2\nRENVOYER local\nFIN_FONCTION\nVARIABLES\nvalues EST_DU_TYPE LISTE\nresult EST_DU_TYPE NOMBRE\nDEBUT_ALGORITHME\nvalues[1] PREND_LA_VALEUR 1:2:3\nresult PREND_LA_VALEUR doubler(values[2])\nAFFICHER* result\nFIN_ALGORITHME",
+        ),
+        (
+            Language::Lse,
+            "10 TABLEAU N[3]\n20 N[1] <- 3\n30 AFFICHER N[1]\n40 TERMINER",
+        ),
+        (
+            Language::Lse,
+            "10 TABLEAU N[2]\n20 N[1] <- 3\n30 &INC(N)\n40 AFFICHER N[1]\n50 TERMINER\n100 PROCEDURE &INC(A)\n110 A[1] <- A[1] + 1\n120 RETOUR",
+        ),
+        (
+            Language::Lse,
+            "10 TABLEAU N[2]\n20 X <- &DOUB(3)\n30 AFFICHER X\n40 TERMINER\n100 PROCEDURE &DOUB(P) LOCAL P\n110 RESULTAT P * 2\n120 RETOUR",
+        ),
+        (Language::Lse, "? 20 AFFICHER X\n10 X <- 4\n30 TERMINER"),
+        (
+            Language::Lse,
+            "10 X <- 0; TABLEAU N[2]\n20 N[1] <- 3\n30 &INC(N)\n40 AFFICHER N[1]\n50 TERMINER\n100 PROCEDURE &INC(A)\n110 A[1] <- A[1] + 1\n120 RETOUR",
+        ),
+        (
+            Language::Lse,
+            "10 X <- 1\n20 SI X = 1 ALORS ALLER EN 40\n30 Y <- 2\n40 AFFICHER X\n50 LIBERER X\n60 Z <- 3\n70 AFFICHER Z\n80 TERMINER",
+        ),
+        (
+            Language::Lse,
+            "10 N <- 3\n20 TABLEAU T[N]\n30 T[2] <- 8\n40 AFFICHER T[2]\n50 TERMINER",
+        ),
+        (
+            Language::Lse,
+            "10 X <- &FACT(5)\n20 AFFICHER X\n30 TERMINER\n100 PROCEDURE &FACT(N) LOCAL N\n110 SI N = 0 ALORS RESULTAT 1 SINON RESULTAT N * &FACT(N - 1)\n120 RETOUR",
+        ),
+    ];
+    for (language, source) in cases {
+        let mut results = Vec::new();
+        let mut debug_snapshots = Vec::new();
+        for debugging in [false, true] {
+            let program = start(source.to_owned(), language, None, None, debugging);
+            let mut output = String::new();
+            loop {
+                match program.events.recv_timeout(Duration::from_secs(5)).unwrap() {
+                    ExecutionEvent::Output(text) => output.push_str(&text),
+                    ExecutionEvent::Debugger(snapshot) => {
+                        debug_snapshots.push(snapshot);
+                        program.control.send(ControlAction::Step).unwrap();
+                    }
+                    ExecutionEvent::Finished { result, stopped } => {
+                        assert!(!stopped, "{language:?}");
+                        result.unwrap_or_else(|errors| panic!("{language:?}: {errors:?}"));
+                        break;
+                    }
+                    event => panic!("{language:?}: unexpected {event:?}"),
+                }
+            }
+            results.push(output);
+        }
+        assert_eq!(results[0], results[1], "{language:?}");
+        assert!(!debug_snapshots.is_empty(), "{language:?}");
+        if language == Language::Cambridge && source.contains("Factorial") {
+            assert!(
+                debug_snapshots
+                    .iter()
+                    .any(|s| s.line == 6
+                        && s.variables.iter().any(|(n, v)| n == "delta" && v == "2"))
+            );
+            assert!(debug_snapshots.iter().any(|s| {
+                s.variables
+                    .iter()
+                    .any(|(n, v)| n == "values" && v.contains('3'))
+            }));
+        }
+        if language == Language::Cambridge && source.contains("TYPE Address") {
+            assert!(debug_snapshots.iter().any(|s| {
+                s.variables
+                    .iter()
+                    .any(|(n, v)| n == "p.addr.zip" && v == "123")
+            }));
+        }
+        if language == Language::Lse && source.starts_with("10 TABLEAU N") {
+            assert!(
+                debug_snapshots
+                    .iter()
+                    .any(|s| s.variables.iter().any(|(n, _)| n == "N[1]"))
+            );
+            if source.contains("&INC") {
+                assert!(debug_snapshots.iter().any(|s| {
+                    s.variables
+                        .iter()
+                        .any(|(n, v)| n == "a[1]" && v.trim() == "3")
+                }));
+            }
+            if source.contains("DOUB") {
+                assert!(
+                    debug_snapshots
+                        .iter()
+                        .any(|s| s.variables.iter().any(|(n, v)| n == "P" && v.trim() == "3"))
+                );
+            }
+        }
+        if source.contains("T[2] <- 8") {
+            assert!(debug_snapshots.iter().any(|s| {
+                s.variables
+                    .iter()
+                    .any(|(n, v)| n == "T[2]" && v.trim() == "8")
+            }));
+        }
+        if language == Language::AlgoBox {
+            assert!(
+                debug_snapshots
+                    .iter()
+                    .any(|s| s.variables.iter().any(|(n, v)| n == "local" && v == "4"))
+            );
+        }
+    }
+}
+
+#[test]
+fn expanded_debug_traces_support_continue_and_stop_inside_routines() {
+    use crate::languages::model::Language;
+    use std::time::Duration;
+
+    let cases = [
+        (
+            Language::Cambridge,
+            "DECLARE x : INTEGER\nPROCEDURE Inc(BYREF n : INTEGER)\n n <- n + 1\nENDPROCEDURE\nx <- 1\nCALL Inc(x)\nOUTPUT x",
+            3,
+        ),
+        (
+            Language::AlgoBox,
+            "FONCTION doubler(n)\nVARIABLES_FONCTION\nlocal EST_DU_TYPE NOMBRE\nDEBUT_FONCTION\nlocal PREND_LA_VALEUR n * 2\nRENVOYER local\nFIN_FONCTION\nVARIABLES\nx EST_DU_TYPE NOMBRE\nDEBUT_ALGORITHME\nx PREND_LA_VALEUR doubler(2)\nAFFICHER* x\nFIN_ALGORITHME",
+            5,
+        ),
+        (
+            Language::Lse,
+            "10 X <- &DOUB(2)\n20 AFFICHER X\n30 TERMINER\n100 PROCEDURE &DOUB(N) LOCAL N\n110 RESULTAT N * 2\n120 RETOUR",
+            5,
+        ),
+    ];
+    for (language, source, routine_line) in cases {
+        for action in [ControlAction::Continue, ControlAction::Stop] {
+            let program = start(source.to_owned(), language, None, None, true);
+            let mut reached = false;
+            let mut output = String::new();
+            loop {
+                match program.events.recv_timeout(Duration::from_secs(5)).unwrap() {
+                    ExecutionEvent::Debugger(snapshot) => {
+                        if snapshot.line == routine_line {
+                            reached = true;
+                            program.control.send(action.clone()).unwrap();
+                        } else {
+                            assert!(!reached, "{language:?}: unexpected pause after command");
+                            program.control.send(ControlAction::Step).unwrap();
+                        }
+                    }
+                    ExecutionEvent::Output(text) => output.push_str(&text),
+                    ExecutionEvent::Finished { result, stopped } => {
+                        assert!(reached, "{language:?}");
+                        result.unwrap();
+                        assert_eq!(
+                            stopped,
+                            matches!(action, ControlAction::Stop),
+                            "{language:?}"
+                        );
+                        if !stopped {
+                            assert!(!output.is_empty(), "{language:?}");
+                        }
+                        break;
+                    }
+                    event => panic!("{language:?}: unexpected {event:?}"),
+                }
+            }
+        }
+    }
 }

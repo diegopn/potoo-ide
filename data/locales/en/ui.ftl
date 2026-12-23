@@ -609,3 +609,7 @@ m-485f4d0615b7525b = AlgoBox
 m-25a4b119b91c0937 = LSE
 m-7f6208b15224178a = Calango
 m-c84cf61aea26f6a9 = Cambridge
+m-a83d79734eb60ee3 = Apply
+m-bbcc083b87fff272 = Starting position
+m-fbefca94b3fb39bc = Obstacles (row,column separated by spaces)
+m-cb707d839e5472e3 = Check the dimensions and obstacle positions.

@@ -22,6 +22,9 @@ impl MainWindow {
         ui.workspace_ui()
             .robot_reset_button
             .set_sensitive(self.active_execution_id.is_none());
+        ui.workspace_ui()
+            .robot_configure_button
+            .set_sensitive(self.active_execution_id.is_none());
         if ui.workspace_ui().robot_world.get() != self.robot_world {
             ui.workspace_ui().robot_world.set(self.robot_world);
             ui.workspace_ui().robot_drawing_area.queue_draw();

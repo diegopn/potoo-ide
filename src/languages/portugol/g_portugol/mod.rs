@@ -6,6 +6,7 @@ pub(crate) mod diagnostics;
 pub(crate) mod examples;
 pub(crate) mod learning;
 mod messages;
+mod project_sources;
 pub(crate) mod runtime;
 pub(crate) mod syntax_analysis;
 mod teaching;

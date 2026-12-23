@@ -11,7 +11,7 @@ pub(crate) static RULES: TeachingRules = TeachingRules {
         repeat_starts: &["repetir"],
         repeat_ends: &["hasta"],
         loop_ends: &[" hacer", " {"],
-        return_starts: &["retornar"],
+        return_starts: &[],
     },
     assignment_operator: "<-",
     dimensions: DimensionStyle::Count,

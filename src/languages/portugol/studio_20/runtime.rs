@@ -1,6 +1,6 @@
 use gtk::gio::prelude::CancellableExt;
 use std::collections::HashMap;
-use std::fs::{self, File, OpenOptions};
+use std::fs;
 use std::io::{Cursor, Read, Write};
 use std::ops::{Deref, DerefMut};
 use std::sync::mpsc::RecvTimeoutError;
@@ -13,7 +13,7 @@ use super::files::{
 use super::http::MAX_HTTP_BODY_BYTES;
 use crate::features::execution::{
     ControlAction, DiagnosticKind, ExecutionDiagnostic, ExecutionEvent, HostRequest, HostValue,
-    InputPrompt, MAX_FILE_BYTES, STOP_SENTINEL, WorkerIo,
+    InputPrompt, MAX_FILE_BYTES, STOP_SENTINEL, WorkerIo, open_regular_read, open_regular_write,
 };
 use potoo_portugol_interpreter as portugol;
 
@@ -29,6 +29,26 @@ impl<'a> StudioHost<'a> {
             open_portugol_files: HashMap::new(),
         }
     }
+}
+
+fn graphics_arguments(
+    function: &str,
+    arguments: &[portugol::HostValue],
+) -> Result<Vec<HostValue>, String> {
+    if function == "definir_opacidade" {
+        return match arguments {
+            [portugol::HostValue::Real(value)]
+                if value.is_finite() && value.fract() == 0.0 && (0.0..=255.0).contains(value) =>
+            {
+                Ok(vec![HostValue::Integer(*value as i64)])
+            }
+            [portugol::HostValue::Integer(value)] if (0..=255).contains(value) => {
+                Ok(vec![HostValue::Integer(*value)])
+            }
+            _ => Err("a opacidade deve ser um número inteiro entre 0 e 255".to_owned()),
+        };
+    }
+    Ok(arguments.iter().cloned().map(Into::into).collect())
 }
 
 impl Deref for StudioHost<'_> {
@@ -136,7 +156,7 @@ impl portugol::RuntimeIo for StudioHost<'_> {
             .ok_or_else(|| "não há um endereço livre para o arquivo".to_owned())?;
         let open_file = match mode {
             portugol::FileAccessMode::Read => {
-                let file = File::open(&path)
+                let file = open_regular_read(&path)
                     .map_err(|error| format!("não foi possível abrir o arquivo: {error}"))?;
                 let metadata = file
                     .metadata()
@@ -168,11 +188,7 @@ impl portugol::RuntimeIo for StudioHost<'_> {
                         format!("não foi possível criar a pasta do arquivo: {error}")
                     })?;
                 }
-                let file = OpenOptions::new()
-                    .write(true)
-                    .create(true)
-                    .truncate(true)
-                    .open(&path)
+                let file = open_regular_write(&path, false)
                     .map_err(|error| format!("não foi possível abrir para escrita: {error}"))?;
                 OpenPortugolFile::Write {
                     path,
@@ -189,10 +205,7 @@ impl portugol::RuntimeIo for StudioHost<'_> {
                         format!("não foi possível criar a pasta do arquivo: {error}")
                     })?;
                 }
-                let file = OpenOptions::new()
-                    .append(true)
-                    .create(true)
-                    .open(&path)
+                let file = open_regular_write(&path, true)
                     .map_err(|error| format!("não foi possível abrir para acrescentar: {error}"))?;
                 OpenPortugolFile::Append {
                     path,
@@ -291,8 +304,10 @@ impl portugol::RuntimeIo for StudioHost<'_> {
         {
             return Err("feche o arquivo antes de substituir o texto".to_owned());
         }
-        let bytes =
-            fs::read(&path).map_err(|error| format!("não foi possível ler o arquivo: {error}"))?;
+        let mut bytes = Vec::new();
+        open_regular_read(&path)
+            .and_then(|file| file.take(MAX_FILE_BYTES + 1).read_to_end(&mut bytes))
+            .map_err(|error| format!("não foi possível ler o arquivo: {error}"))?;
         if bytes.len() as u64 > MAX_FILE_BYTES {
             return Err("arquivo excede o limite de 1 MiB".to_owned());
         }
@@ -305,7 +320,8 @@ impl portugol::RuntimeIo for StudioHost<'_> {
                     .map_err(|_| "o texto não pode ser representado em ISO-8859-1".to_owned())
             })
             .collect::<Result<Vec<_>, _>>()?;
-        fs::write(path, output)
+        open_regular_write(&path, false)
+            .and_then(|mut file| file.write_all(&output))
             .map_err(|error| format!("não foi possível gravar o arquivo: {error}"))
     }
 
@@ -334,7 +350,8 @@ impl portugol::RuntimeIo for StudioHost<'_> {
         {
             return Err("feche o arquivo antes de gravar os dados baixados".to_owned());
         }
-        fs::write(path, bytes)
+        open_regular_write(&path, false)
+            .and_then(|mut file| file.write_all(bytes))
             .map_err(|error| format!("não foi possível gravar o arquivo baixado: {error}"))
     }
 
@@ -357,8 +374,11 @@ impl portugol::RuntimeIo for StudioHost<'_> {
         }
         let pixbuf = gtk::gdk_pixbuf::Pixbuf::from_read(Cursor::new(bytes.to_vec()))
             .map_err(|error| format!("não foi possível decodificar a imagem: {error}"))?;
-        pixbuf
-            .savev(&path, format, &[])
+        let encoded = pixbuf
+            .save_to_bufferv(format, &[])
+            .map_err(|error| format!("não foi possível codificar a imagem: {error}"))?;
+        open_regular_write(&path, false)
+            .and_then(|mut file| file.write_all(&encoded))
             .map_err(|error| format!("não foi possível salvar a imagem: {error}"))
     }
 
@@ -428,7 +448,7 @@ impl portugol::RuntimeIo for StudioHost<'_> {
     ) -> Result<portugol::HostValue, String> {
         self.request_host(HostRequest::Graphics {
             function: function.to_owned(),
-            arguments: arguments.iter().cloned().map(Into::into).collect(),
+            arguments: graphics_arguments(function, arguments)?,
         })
         .map(Into::into)
     }
@@ -618,4 +638,126 @@ fn convert_portugol_diagnostics(
 pub(crate) fn execute(source: &str, io: &mut WorkerIo) -> Result<(), Vec<ExecutionDiagnostic>> {
     let mut host = StudioHost::new(io);
     portugol::execute(source, &mut host).map_err(convert_portugol_diagnostics)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn opacity_is_converted_at_the_integration_boundary() {
+        for value in [0.0, 128.0, 255.0] {
+            assert!(matches!(
+                graphics_arguments("definir_opacidade", &[portugol::HostValue::Real(value)]).unwrap().as_slice(),
+                [HostValue::Integer(n)] if *n == value as i64
+            ));
+        }
+        for value in [-1.0, 0.5, 256.0, f64::NAN] {
+            assert!(
+                graphics_arguments("definir_opacidade", &[portugol::HostValue::Real(value)])
+                    .is_err()
+            );
+        }
+    }
+    use std::sync::mpsc;
+
+    fn worker_io(root: Option<std::path::PathBuf>) -> (WorkerIo, mpsc::Receiver<ExecutionEvent>) {
+        let (events, receiver) = mpsc::sync_channel(32);
+        let (_, input) = mpsc::channel();
+        let (_, control) = mpsc::channel();
+        (
+            WorkerIo {
+                events,
+                input,
+                control,
+                pending_action: None,
+                debugging: false,
+                project_root: root,
+                document_path: None,
+                robot_world: crate::features::robot::RobotWorld::default(),
+                cancellable: gtk::gio::Cancellable::new(),
+                output_bytes: 0,
+                output_pending: String::new(),
+                output_truncated: false,
+                stopped: false,
+            },
+            receiver,
+        )
+    }
+
+    #[test]
+    fn studio_libraries_execute_with_project_file_limits() {
+        let root = std::env::temp_dir().join(format!(
+            "potoo-studio-libraries-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        fs::create_dir_all(&root).unwrap();
+        let (mut io, _events) = worker_io(Some(root.clone()));
+        let source = r#"programa {
+          inclua biblioteca Arquivos --> a
+          inclua biblioteca Matematica --> m
+          inclua biblioteca Texto --> t
+          inclua biblioteca Tipos --> p
+          inclua biblioteca Util --> u
+          funcao inicio() {
+            inteiro f = a.abrir_arquivo("dados.txt", a.MODO_ESCRITA)
+            a.escrever_linha(t.caixa_alta("ola"), f)
+            a.fechar_arquivo(f)
+            f = a.abrir_arquivo("dados.txt", a.MODO_LEITURA)
+            escreva(a.ler_linha(f), "|", p.inteiro_para_cadeia(4, 10), "|", m.potencia(2, 3))
+            a.fechar_arquivo(f)
+            escreva("|", u.sorteia(1, 2) >= 1)
+          }
+        }"#;
+        execute(source, &mut io).unwrap();
+        assert!(io.output_pending.starts_with("OLA|4|8"));
+        assert!(io.output_pending.ends_with("|verdadeiro"));
+        assert!(root.join("dados.txt").is_file());
+        let forbidden = r#"programa {
+          inclua biblioteca Arquivos --> a
+          funcao inicio() { a.abrir_arquivo("../fora.txt", a.MODO_ESCRITA) }
+        }"#;
+        assert!(execute(forbidden, &mut io).is_err());
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn studio_graphics_and_audio_report_host_failures() {
+        for (library, call, audio) in [
+            ("Graficos", "g.largura_janela()", false),
+            ("Sons", "g.carregar_som(\"som.wav\")", true),
+        ] {
+            let source = format!(
+                "programa {{\n inclua biblioteca {library} --> g\n funcao inicio() {{ escreva({call}) }}\n}}"
+            );
+            let (events, receiver) = mpsc::sync_channel(32);
+            let worker = std::thread::spawn(move || {
+                let (mut io, _) = worker_io(None);
+                io.events = events;
+                execute(&source, &mut io)
+            });
+            match receiver.recv_timeout(Duration::from_secs(5)).unwrap() {
+                ExecutionEvent::AudioRequest { response, .. } if audio => {
+                    response.send(Err("áudio indisponível".to_owned())).unwrap();
+                }
+                ExecutionEvent::HostRequest { response, .. } if !audio => {
+                    response
+                        .send(Err("gráficos indisponíveis".to_owned()))
+                        .unwrap();
+                }
+                event => panic!("solicitação inesperada: {event:?}"),
+            }
+            let errors = worker.join().unwrap().unwrap_err();
+            let expected = if audio {
+                "áudio indisponível"
+            } else {
+                "gráficos indisponíveis"
+            };
+            assert!(errors[0].message.contains(expected), "{errors:?}");
+        }
+    }
 }

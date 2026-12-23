@@ -690,6 +690,7 @@ version = "0.5.0"
 dependencies = [
  "fluent-bundle",
  "gtk4",
+ "libc",
  "potoo-algobox-interpreter",
  "potoo-ap-csp-pseudocode-interpreter",
  "potoo-calango-interpreter",

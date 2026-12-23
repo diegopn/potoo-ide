@@ -34,6 +34,9 @@ potoo-cambridge-pseudocode-interpreter = { git = "https://github.com/diegopn/pot
 potoo-algobox-interpreter = { git = "https://github.com/diegopn/potoo-algobox-interpreter.git", branch = "main" }
 potoo-lse-interpreter = { git = "https://github.com/diegopn/potoo-lse-interpreter.git", branch = "main" }
 
+[target.'cfg(unix)'.dependencies]
+libc = "=0.2.191"
+
 [profile.release]
 lto = "thin"
 codegen-units = 1

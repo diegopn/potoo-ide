@@ -19,6 +19,7 @@ pub(crate) struct LegacyOpen {
 }
 
 pub(crate) struct Integration {
+    pub(crate) contextual_sample: Option<fn(&str, crate::features::robot::RobotWorld) -> String>,
     pub(crate) prepare_learning: Option<PrepareLearning>,
     pub(crate) normalize_syntax: bool,
     pub(crate) expected_context: Option<fn(&str) -> Option<(&'static str, &'static str)>>,
@@ -33,6 +34,7 @@ pub(crate) struct Integration {
 }
 
 pub(crate) const DEFAULT: Integration = Integration {
+    contextual_sample: None,
     prepare_learning: None,
     normalize_syntax: true,
     expected_context: None,

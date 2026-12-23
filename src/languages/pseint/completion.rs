@@ -28,57 +28,7 @@ const SNIPPETS: &[CompletionSnippet] = &[
 
 fn catalog() -> CompletionCatalog {
     CompletionCatalog {
-        keywords: &[
-            "Algoritmo",
-            "FinAlgoritmo",
-            "Proceso",
-            "FinProceso",
-            "Definir",
-            "Como",
-            "Entero",
-            "Enteros",
-            "Real",
-            "Reales",
-            "Logico",
-            "Caracter",
-            "Cadena",
-            "Texto",
-            "Escribir",
-            "Imprimir",
-            "Mostrar",
-            "Informar",
-            "Leer",
-            "Si",
-            "Entonces",
-            "Sino",
-            "FinSi",
-            "Mientras",
-            "Hacer",
-            "FinMientras",
-            "Para",
-            "Desde",
-            "Hasta",
-            "Con",
-            "Paso",
-            "FinPara",
-            "Repetir",
-            "Que",
-            "Segun",
-            "FinSegun",
-            "Caso",
-            "Dimension",
-            "Funcion",
-            "FinFuncion",
-            "SubProceso",
-            "FinSubProceso",
-            "SubAlgoritmo",
-            "FinSubAlgoritmo",
-            "Por",
-            "Valor",
-            "Referencia",
-            "Verdadero",
-            "Falso",
-        ],
+        keywords: super::LANGUAGE_KEYWORDS,
         functions: &[
             "RC",
             "RAIZ",
@@ -98,6 +48,15 @@ fn catalog() -> CompletionCatalog {
             "MAYUSCULAS",
             "MINUSCULAS",
             "CONVERTIRANUMERO",
+            "CONVERTIRANÚMERO",
+            "CONVERTIRATEXTO",
+            "CONCATENAR",
+            "MAYÚSCULAS",
+            "MINÚSCULAS",
+            "AZAR",
+            "ALEATORIO",
+            "PI",
+            "EULER",
         ],
         snippets: SNIPPETS,
     }
@@ -105,11 +64,12 @@ fn catalog() -> CompletionCatalog {
 
 fn identifiers(source: &str, _: usize) -> Vec<String> {
     collect_identifiers(
-        &crate::languages::support::without_literals_and_comments(source),
+        &super::without_literals_and_comments(source),
         |line, add| {
             let word = identifier_at_start(line);
             let rest = &line[word.len()..];
-            if word.eq_ignore_ascii_case("Definir") {
+            let keyword = word.to_uppercase();
+            if keyword == "DEFINIR" {
                 if let Some(como) = rest.char_indices().find_map(|(index, _)| {
                     let suffix = &rest[index..];
                     let token = suffix.split_whitespace().next()?;
@@ -122,14 +82,14 @@ fn identifiers(source: &str, _: usize) -> Vec<String> {
                         add(name);
                     }
                 }
-            } else if word.eq_ignore_ascii_case("Dimension") {
+            } else if matches!(keyword.as_str(), "DIMENSION" | "DIMENSIÓN") {
                 for name in rest.split(',') {
                     add(name);
                 }
-            } else if ["Funcion", "Función", "SubProceso", "SubAlgoritmo"]
-                .iter()
-                .any(|keyword| word.eq_ignore_ascii_case(keyword))
-            {
+            } else if matches!(
+                keyword.as_str(),
+                "FUNCION" | "FUNCIÓN" | "SUBPROCESO" | "SUBALGORITMO"
+            ) {
                 let header = rest.trim();
                 let routine = if let Some((result, routine)) =
                     header.split_once("<-").or_else(|| header.split_once('='))
@@ -146,3 +106,18 @@ fn identifiers(source: &str, _: usize) -> Vec<String> {
 }
 
 pub(crate) static ADAPTER: CompletionAdapter = CompletionAdapter::new(catalog, identifiers);
+
+#[cfg(test)]
+mod tests {
+    use super::identifiers;
+
+    #[test]
+    fn recognizes_accented_and_mixed_case_declarations() {
+        let source = "DiMeNsIóN datos[3]\nFUNCIÓN resultado <- sumar(valor)\n// Definir oculto Como Entero\nEscribir 'Definir falso Como Entero'";
+        let names = identifiers(source, 0);
+        for name in ["datos", "resultado", "sumar", "valor"] {
+            assert!(names.iter().any(|item| item == name), "{names:?}");
+        }
+        assert!(!names.iter().any(|item| item == "oculto"));
+    }
+}

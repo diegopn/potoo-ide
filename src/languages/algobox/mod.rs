@@ -2,8 +2,10 @@ use crate::languages::model::{Language, ProjectTemplate};
 use crate::languages::profile::LanguageProfile;
 
 pub(crate) mod completion;
+mod debug_trace;
 pub(crate) mod diagnostics;
 pub(crate) mod examples;
+mod formulas;
 pub(crate) mod learning;
 mod messages;
 pub(crate) mod runtime;
@@ -35,6 +37,7 @@ pub(crate) const LANGUAGE_KEYWORDS: &[&str] = &[
     "DEBUT_POUR",
     "FIN_POUR",
     "TANT_QUE",
+    "FAIRE",
     "DEBUT_TANT_QUE",
     "FIN_TANT_QUE",
     "FONCTION",
@@ -79,7 +82,7 @@ pub(crate) static PROFILE: LanguageProfile = LanguageProfile {
     case_sensitive_identifiers: false,
     declared_array_bounds: None,
     debugger_prefix: None,
-    step_debugging: None,
+    step_debugging: Some(runtime::execute),
     completion: Some(&completion::ADAPTER),
     execution: runtime::execute,
     learning: Some(learning::profile_adapter),

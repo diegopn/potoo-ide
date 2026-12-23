@@ -3,11 +3,19 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use crate::features::execution::{
     DiagnosticKind, ExecutionDiagnostic, InputPrompt, STOP_SENTINEL, WorkerIo,
 };
-use potoo_lse_interpreter::{Host, Interpreter, StoredValue, parse};
+use potoo_lse_interpreter::{
+    GraphicType, GraphicValue, GraphicsArgument, GraphicsResult, Host, Interpreter, StoredValue,
+    SystemArgument, parse,
+};
 
 struct LseHost<'a> {
     io: &'a mut WorkerIo,
     random_state: u64,
+    trace: Option<super::debug_trace::Trace>,
+    external: super::external_trace::ExternalTraces,
+    graphics: super::graphics::Graphics,
+    checkpoint: Option<String>,
+    checkpoint_newline: bool,
 }
 
 impl LseHost<'_> {
@@ -34,12 +42,35 @@ impl Host for LseHost<'_> {
 
     fn output(&mut self, text: &str) -> Result<(), String> {
         self.check_stop()?;
+        if self.checkpoint.as_deref() == Some(text) {
+            self.checkpoint_newline = true;
+            return Ok(());
+        }
+        if self.external.output(text, self.io)? {
+            return Ok(());
+        }
+        if let Some(trace) = &mut self.trace
+            && trace.output(text, self.io)?
+        {
+            return Ok(());
+        }
         self.io.write_limited(text);
         Ok(())
     }
 
     fn newline(&mut self, count: usize) -> Result<(), String> {
         self.check_stop()?;
+        if std::mem::take(&mut self.checkpoint_newline) {
+            return Ok(());
+        }
+        if self.external.take_newline() {
+            return Ok(());
+        }
+        if let Some(trace) = &mut self.trace
+            && std::mem::take(&mut trace.skip_newline)
+        {
+            return Ok(());
+        }
         let mut remaining = count;
         while remaining > 0 {
             let n = remaining.min(1024);
@@ -71,8 +102,29 @@ impl Host for LseHost<'_> {
             .clamp(f64::MIN_POSITIVE, 1.0 - f64::EPSILON))
     }
 
+    fn system_function(&mut self, name: &str, arguments: &[SystemArgument]) -> Result<f64, String> {
+        self.check_stop()?;
+        super::system::query(name, arguments, super::system::local_seconds)
+    }
+
+    fn execute_program(&mut self, _program: &str, _argument: f64) -> Result<i64, String> {
+        self.check_stop()?;
+        Err(
+            "EXECUTER está indisponível na IDE. A execução de programas externos não é permitida."
+                .to_owned(),
+        )
+    }
+
     fn store_record(&mut self, file: &str, key: f64, value: StoredValue) -> Result<i64, String> {
         self.check_stop()?;
+        if let Some(trace) = &mut self.trace
+            && trace.store(file, key, &value)?
+        {
+            return Ok(0);
+        }
+        if self.external.store(file, key, &value)? {
+            return Ok(0);
+        }
         super::records::store(self.io, file, key, value)
     }
 
@@ -86,13 +138,67 @@ impl Host for LseHost<'_> {
         super::records::delete(self.io, file, key)
     }
 
+    fn declare_graphic(&mut self, _name: &str, kind: GraphicType) -> Result<GraphicValue, String> {
+        self.check_stop()?;
+        self.graphics.declare(kind)
+    }
+
+    fn define_motif(&mut self, code: &str, form: &GraphicValue) -> Result<(), String> {
+        self.check_stop()?;
+        self.graphics.define_motif(code, form)
+    }
+
+    fn graphics_function(
+        &mut self,
+        name: &str,
+        arguments: &[GraphicsArgument],
+    ) -> Result<GraphicsResult, String> {
+        self.check_stop()?;
+        self.graphics.function(name, arguments)
+    }
+
+    fn graphics_operator(
+        &mut self,
+        operator: char,
+        _left: &GraphicValue,
+        _right: &GraphicValue,
+    ) -> Result<GraphicValue, String> {
+        self.check_stop()?;
+        Err(super::graphics::unavailable(&operator.to_string()))
+    }
+
+    fn graphics_command(
+        &mut self,
+        name: &str,
+        _arguments: &[GraphicsArgument],
+    ) -> Result<(), String> {
+        self.check_stop()?;
+        Err(super::graphics::unavailable(name))
+    }
+
     fn load_procedure_source(&mut self, name: &str) -> Result<Option<String>, String> {
         self.check_stop()?;
         let path = format!("{name}.lse");
         if self.io.project_root.is_none() {
             return Ok(None);
         }
-        Ok(self.io.read_data_file(&path)?.map(|lines| lines.join("\n")))
+        let Some(lines) = self.io.read_data_file(&path)? else {
+            return Ok(None);
+        };
+        let source = lines.join("\n");
+        if self.io.debugging {
+            let path = self.io.safe_data_path(&path)?;
+            return self.external.instrument(path, source).map(Some);
+        }
+        if let Some(marker) = &self.checkpoint
+            && let Some(prepared) = super::checkpoints::instrument_with_marker(&source, marker)
+            // The public parser requires a main program, while an external
+            // source normally contains procedure definitions only.
+            && parse(&format!("1 TERMINER\n{prepared}")).is_ok()
+        {
+            return Ok(Some(prepared));
+        }
+        Ok(Some(source))
     }
 }
 
@@ -107,14 +213,49 @@ pub(crate) fn execute(source: &str, io: &mut WorkerIo) -> Result<(), Vec<Executi
             })
             .collect::<Vec<_>>()
     })?;
+    let (program, trace, checkpoint) = if io.debugging {
+        let (instrumented, trace) =
+            super::debug_trace::Trace::instrument(source).map_err(|message| {
+                vec![ExecutionDiagnostic {
+                    kind: DiagnosticKind::Runtime,
+                    message,
+                    location: None,
+                }]
+            })?;
+        let program = parse(&instrumented).map_err(|_| {
+            vec![ExecutionDiagnostic {
+                kind: DiagnosticKind::Runtime,
+                message: "Não foi possível preparar a depuração LSE.".to_owned(),
+                location: None,
+            }]
+        })?;
+        (program, Some(trace), None)
+    } else {
+        let prepared = super::checkpoints::instrument(source)
+            .and_then(|(source, marker)| Some((parse(&source).ok()?, marker)));
+        match prepared {
+            Some((program, marker)) => (program, None, Some(marker)),
+            None => (program, None, None),
+        }
+    };
     let seed = SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map(|duration| duration.as_nanos() as u64)
         .unwrap_or(0x9e37_79b9_7f4a_7c15)
         | 1;
+    let external = if io.debugging {
+        super::external_trace::ExternalTraces::new(source)
+    } else {
+        Default::default()
+    };
     let mut interpreter = Interpreter::new(LseHost {
         io,
         random_state: seed,
+        trace,
+        external,
+        graphics: Default::default(),
+        checkpoint,
+        checkpoint_newline: false,
     });
     let result = interpreter.run(&program).map(|_| ());
     result.map_err(|error| {
@@ -127,4 +268,192 @@ pub(crate) fn execute(source: &str, io: &mut WorkerIo) -> Result<(), Vec<Executi
             location: None,
         }]
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::mpsc;
+
+    use super::*;
+    use crate::features::execution::ControlAction;
+
+    #[test]
+    fn external_procedure_source_receives_checkpoints() {
+        let root = std::env::temp_dir().join(format!(
+            "potoo-lse-checkpoints-{}-{}",
+            std::process::id(),
+            SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        std::fs::create_dir(&root).unwrap();
+        std::fs::write(
+            root.join("loop.lse"),
+            "100 PROCEDURE &LOOP()\n110 ALLER EN 110\n120 RETOUR\n",
+        )
+        .unwrap();
+        let (events, _events_rx) = mpsc::sync_channel(1);
+        let (_input_tx, input) = mpsc::channel();
+        let (control_tx, control) = mpsc::channel();
+        let mut io = WorkerIo {
+            events,
+            input,
+            control,
+            pending_action: None,
+            debugging: false,
+            project_root: Some(root.clone()),
+            document_path: None,
+            robot_world: Default::default(),
+            cancellable: gtk::gio::Cancellable::new(),
+            output_bytes: 0,
+            output_pending: String::new(),
+            output_truncated: false,
+            stopped: false,
+        };
+        let marker = "__potoo_lse_test_checkpoint__".to_owned();
+        let mut host = LseHost {
+            io: &mut io,
+            random_state: 1,
+            trace: None,
+            external: Default::default(),
+            graphics: Default::default(),
+            checkpoint: Some(marker.clone()),
+            checkpoint_newline: false,
+        };
+        let prepared = host.load_procedure_source("loop").unwrap().unwrap();
+        assert!(prepared.contains(&marker));
+        let program = parse(&format!("10 X <- &LOOP()\n20 TERMINER\n{prepared}")).unwrap();
+        control_tx.send(ControlAction::Stop).unwrap();
+        let error = Interpreter::new(host).run(&program).unwrap_err();
+        assert_eq!(error.message, STOP_SENTINEL);
+        assert!(io.stopped);
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn jump_checkpoints_observe_stop_without_publishing_output() {
+        let (prepared, marker) =
+            super::super::checkpoints::instrument("10 X <- 1\n20 ALLER EN 20").unwrap();
+        let program = parse(&prepared).unwrap();
+        let (events, events_rx) = mpsc::sync_channel(1);
+        let (_input_tx, input) = mpsc::channel();
+        let (control_tx, control) = mpsc::channel();
+        control_tx.send(ControlAction::Stop).unwrap();
+        let mut io = WorkerIo {
+            events,
+            input,
+            control,
+            pending_action: None,
+            debugging: false,
+            project_root: None,
+            document_path: None,
+            robot_world: Default::default(),
+            cancellable: gtk::gio::Cancellable::new(),
+            output_bytes: 0,
+            output_pending: String::new(),
+            output_truncated: false,
+            stopped: false,
+        };
+        let host = LseHost {
+            io: &mut io,
+            random_state: 1,
+            trace: None,
+            external: Default::default(),
+            graphics: Default::default(),
+            checkpoint: Some(marker),
+            checkpoint_newline: false,
+        };
+        let error = Interpreter::new(host).run(&program).unwrap_err();
+        assert_eq!(error.message, STOP_SENTINEL);
+        assert!(io.stopped);
+        io.flush_output();
+        assert!(events_rx.try_recv().is_err());
+    }
+
+    #[test]
+    fn lse_graphics_observe_stop_before_reporting_unavailability() {
+        let (events, _events_rx) = mpsc::sync_channel(1);
+        let (_input_tx, input) = mpsc::channel();
+        let (control_tx, control) = mpsc::channel();
+        control_tx.send(ControlAction::Stop).unwrap();
+        let mut io = WorkerIo {
+            events,
+            input,
+            control,
+            pending_action: None,
+            debugging: false,
+            project_root: None,
+            document_path: None,
+            robot_world: Default::default(),
+            cancellable: gtk::gio::Cancellable::new(),
+            output_bytes: 0,
+            output_pending: String::new(),
+            output_truncated: false,
+            stopped: false,
+        };
+        let mut host = LseHost {
+            io: &mut io,
+            random_state: 1,
+            trace: None,
+            external: Default::default(),
+            graphics: Default::default(),
+            checkpoint: None,
+            checkpoint_newline: false,
+        };
+        assert_eq!(
+            host.declare_graphic("F", GraphicType::Form),
+            Err(STOP_SENTINEL.to_owned())
+        );
+        control_tx.send(ControlAction::Stop).unwrap();
+        assert_eq!(
+            host.system_function("TEM", &[]),
+            Err(STOP_SENTINEL.to_owned())
+        );
+        control_tx.send(ControlAction::Stop).unwrap();
+        assert_eq!(
+            host.execute_program("programa", 1.0),
+            Err(STOP_SENTINEL.to_owned())
+        );
+        assert!(host.io.stopped);
+    }
+
+    #[test]
+    fn external_programs_are_blocked_and_a_new_session_can_run() {
+        use crate::features::execution::{ExecutionEvent, start};
+        use crate::languages::model::Language;
+        use std::time::Duration;
+
+        for (source, expected_error, expected_output) in [
+            (
+                "10 AFFICHER 'antes'\n20 EXECUTER 'programa', 1, S\n30 AFFICHER 'depois'",
+                true,
+                "antes",
+            ),
+            ("10 AFFICHER 'continua'", false, "continua"),
+        ] {
+            let program = start(source.to_owned(), Language::Lse, None, None, false);
+            let mut output = String::new();
+            loop {
+                match program.events.recv_timeout(Duration::from_secs(5)).unwrap() {
+                    ExecutionEvent::Output(text) => output.push_str(&text),
+                    ExecutionEvent::ReplaceOutput(text) => output = text,
+                    ExecutionEvent::Finished { result, stopped } => {
+                        assert!(!stopped);
+                        if expected_error {
+                            let diagnostics = result.unwrap_err();
+                            assert!(diagnostics[0].message.contains("EXECUTER"));
+                            assert!(diagnostics[0].message.contains("indisponível"));
+                            assert!(!output.contains("depois"));
+                        } else {
+                            result.unwrap();
+                        }
+                        assert!(output.contains(expected_output), "{output}");
+                        break;
+                    }
+                    _ => {}
+                }
+            }
+        }
+    }
 }

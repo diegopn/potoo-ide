@@ -275,6 +275,7 @@ impl MainWindow {
             document.path,
             execution_root,
             debugging,
+            self.robot_world,
         );
         self.execution_input = Some(running.input);
         self.execution_control = Some(running.control);

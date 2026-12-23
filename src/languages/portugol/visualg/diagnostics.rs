@@ -18,3 +18,46 @@ pub(crate) fn analyze(source: &str) -> Vec<SourceDiagnostic> {
         })
         .collect()
 }
+
+#[cfg(test)]
+mod tests {
+    use super::analyze;
+    use crate::languages::model::SourceDiagnosticKind;
+
+    #[test]
+    fn visualg_rejects_nested_routine_declarations() {
+        let source = r#"algoritmo "aninhamento"
+procedimento externo()
+procedimento interno()
+inicio
+fimprocedimento
+inicio
+fimprocedimento
+inicio
+externo()
+fimalgoritmo
+"#;
+        let diagnostics = analyze(source);
+        assert_eq!(diagnostics.len(), 1);
+        assert_eq!(diagnostics[0].kind, SourceDiagnosticKind::Syntax);
+        assert_eq!(diagnostics[0].line, 3);
+    }
+
+    #[test]
+    fn visualg_accepts_calls_between_top_level_routines() {
+        let source = r#"algoritmo "chamadas"
+procedimento interno()
+inicio
+  escreva("ok")
+fimprocedimento
+procedimento externo()
+inicio
+  interno()
+fimprocedimento
+inicio
+  externo()
+fimalgoritmo
+"#;
+        assert!(analyze(source).is_empty());
+    }
+}

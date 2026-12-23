@@ -12,11 +12,13 @@ struct Sound {
     path: PathBuf,
     media: gtk::MediaFile,
     volume: f64,
+    source: Option<i64>,
 }
 
 pub(crate) struct AudioHost {
     sounds: HashMap<i64, Sound>,
     handles_by_path: HashMap<PathBuf, i64>,
+    latest_playback: HashMap<i64, i64>,
     next_handle: i64,
     master_volume: i64,
 }
@@ -26,6 +28,7 @@ impl Default for AudioHost {
         Self {
             sounds: HashMap::new(),
             handles_by_path: HashMap::new(),
+            latest_playback: HashMap::new(),
             next_handle: 1,
             master_volume: 100,
         }
@@ -33,6 +36,30 @@ impl Default for AudioHost {
 }
 
 impl AudioHost {
+    fn allocate_handle(&mut self) -> Result<i64, String> {
+        let handle = self.next_handle;
+        self.next_handle = handle
+            .checked_add(1)
+            .ok_or_else(|| "não há mais identificadores de som disponíveis".to_owned())?;
+        Ok(handle)
+    }
+
+    fn playback_handle(&self, handle: i64) -> i64 {
+        self.latest_playback.get(&handle).copied().unwrap_or(handle)
+    }
+
+    fn remove_sound(&mut self, handle: i64) {
+        if let Some(sound) = self.sounds.remove(&handle) {
+            sound.media.pause();
+            sound.media.seek(0);
+            if self.handles_by_path.get(&sound.path) == Some(&handle) {
+                self.handles_by_path.remove(&sound.path);
+            }
+        }
+        self.latest_playback
+            .retain(|source, playback| *source != handle && *playback != handle);
+    }
+
     pub(crate) fn handle(
         &mut self,
         root: Option<&Path>,
@@ -52,11 +79,7 @@ impl AudioHost {
                 let media = gtk::MediaFile::for_filename(&path);
                 media.set_volume(1.0);
                 wait_until_prepared(&media)?;
-                let handle = self.next_handle;
-                self.next_handle = self
-                    .next_handle
-                    .checked_add(1)
-                    .ok_or_else(|| "não há mais identificadores de som disponíveis".to_owned())?;
+                let handle = self.allocate_handle()?;
                 if cache_by_path {
                     self.handles_by_path.insert(path.clone(), handle);
                 }
@@ -66,40 +89,86 @@ impl AudioHost {
                         path,
                         media,
                         volume: 1.0,
+                        source: None,
                     },
                 );
                 Ok(AudioResponse::Handle(handle))
             }
             AudioCommand::Release { handle } => {
-                if let Some(sound) = self.sounds.remove(&handle) {
-                    sound.media.pause();
-                    sound.media.seek(0);
-                    if self.handles_by_path.get(&sound.path) == Some(&handle) {
-                        self.handles_by_path.remove(&sound.path);
-                    }
+                let children: Vec<_> = self
+                    .sounds
+                    .iter()
+                    .filter_map(|(&id, sound)| (sound.source == Some(handle)).then_some(id))
+                    .collect();
+                for child in children {
+                    self.remove_sound(child);
                 }
+                self.remove_sound(handle);
                 Ok(AudioResponse::Unit)
             }
             AudioCommand::Play { handle, repeat } => {
-                let sound = self
+                let source = self
                     .sounds
                     .get(&handle)
                     .ok_or_else(|| format!("endereço de som inválido ({handle})"))?;
-                if sound.media.is_playing() {
-                    sound.media.pause();
-                    sound.media.seek(0);
+                let path = source.path.clone();
+                let volume = source.volume;
+                let source_handle = source.source.unwrap_or(handle);
+                const MAX_PLAYBACKS: usize = 256;
+                if self
+                    .sounds
+                    .values()
+                    .filter(|sound| sound.source.is_some())
+                    .count()
+                    >= MAX_PLAYBACKS
+                {
+                    let ended: Vec<_> = self
+                        .sounds
+                        .iter()
+                        .filter_map(|(&id, sound)| {
+                            (sound.source.is_some() && sound.media.is_ended()).then_some(id)
+                        })
+                        .collect();
+                    for id in ended {
+                        self.remove_sound(id);
+                    }
+                    if self
+                        .sounds
+                        .values()
+                        .filter(|sound| sound.source.is_some())
+                        .count()
+                        >= MAX_PLAYBACKS
+                    {
+                        return Err("o limite de reproduções simultâneas foi atingido".to_owned());
+                    }
                 }
-                sound.media.set_loop(repeat);
-                sound.media.play();
-                Ok(AudioResponse::Handle(handle))
+                let media = gtk::MediaFile::for_filename(&path);
+                wait_until_prepared(&media)?;
+                media.set_volume(volume * self.master_volume as f64 / 100.0);
+                media.set_loop(repeat);
+                let playback = self.allocate_handle()?;
+                media.play();
+                self.sounds.insert(
+                    playback,
+                    Sound {
+                        path,
+                        media,
+                        volume,
+                        source: Some(source_handle),
+                    },
+                );
+                self.latest_playback.insert(source_handle, playback);
+                Ok(AudioResponse::Handle(playback))
             }
             AudioCommand::Pause { handle } => {
+                let handle = self.playback_handle(handle);
                 if let Some(sound) = self.sounds.get(&handle) {
                     sound.media.pause();
                 }
                 Ok(AudioResponse::Unit)
             }
             AudioCommand::Resume { handle } => {
+                let handle = self.playback_handle(handle);
                 if let Some(sound) = self.sounds.get(&handle) {
                     sound.media.play();
                 }
@@ -107,17 +176,20 @@ impl AudioHost {
             }
             AudioCommand::IsPlaying { handle } => Ok(AudioResponse::Logical(
                 self.sounds
-                    .get(&handle)
+                    .get(&self.playback_handle(handle))
                     .is_some_and(|sound| sound.media.is_playing()),
             )),
             AudioCommand::IsPaused { handle } => Ok(AudioResponse::Logical(
-                self.sounds.get(&handle).is_some_and(|sound| {
-                    let position = sound.media.timestamp();
-                    let duration = sound.media.duration();
-                    !sound.media.is_playing() && position > 0 && position < duration
-                }),
+                self.sounds
+                    .get(&self.playback_handle(handle))
+                    .is_some_and(|sound| {
+                        let position = sound.media.timestamp();
+                        let duration = sound.media.duration();
+                        !sound.media.is_playing() && position > 0 && position < duration
+                    }),
             )),
             AudioCommand::Stop { handle } => {
+                let handle = self.playback_handle(handle);
                 if let Some(sound) = self.sounds.get(&handle) {
                     sound.media.pause();
                     sound.media.seek(0);
@@ -126,12 +198,12 @@ impl AudioHost {
             }
             AudioCommand::Duration { handle } => Ok(AudioResponse::Integer(
                 self.sounds
-                    .get(&handle)
+                    .get(&self.playback_handle(handle))
                     .map_or(0, |sound| sound.media.duration() / 1000),
             )),
             AudioCommand::Position { handle } => Ok(AudioResponse::Integer(
                 self.sounds
-                    .get(&handle)
+                    .get(&self.playback_handle(handle))
                     .map_or(0, |sound| sound.media.timestamp() / 1000)
                     .max(0),
             )),
@@ -139,6 +211,7 @@ impl AudioHost {
                 handle,
                 milliseconds,
             } => {
+                let handle = self.playback_handle(handle);
                 let microseconds = milliseconds
                     .checked_mul(1000)
                     .filter(|value| *value >= 0)
@@ -149,6 +222,7 @@ impl AudioHost {
                 Ok(AudioResponse::Unit)
             }
             AudioCommand::SetPlaybackVolume { handle, percent } => {
+                let handle = self.playback_handle(handle);
                 if let Some(sound) = self.sounds.get_mut(&handle) {
                     sound.volume = percent.clamp(0, 100) as f64 / 100.0;
                     sound
@@ -169,7 +243,7 @@ impl AudioHost {
             AudioCommand::GetMasterVolume => Ok(AudioResponse::Integer(self.master_volume)),
             AudioCommand::GetPlaybackVolume { handle } => Ok(AudioResponse::Integer(
                 self.sounds
-                    .get(&handle)
+                    .get(&self.playback_handle(handle))
                     .map_or(-1, |sound| (sound.volume * 100.0) as i64),
             )),
         }
@@ -182,6 +256,7 @@ impl AudioHost {
         }
         self.sounds.clear();
         self.handles_by_path.clear();
+        self.latest_playback.clear();
         self.next_handle = 1;
         self.master_volume = 100;
     }

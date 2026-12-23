@@ -1,3 +1,4 @@
+mod files;
 mod io;
 mod protocol;
 mod worker;
@@ -17,6 +18,7 @@ use potoo_potigol_interpreter as potigol;
 #[cfg(test)]
 use potoo_visualg_interpreter as visualg;
 
+pub(crate) use files::{open_regular_read, open_regular_write};
 pub(crate) use io::WorkerIo;
 pub(crate) use protocol::{
     ControlAction, DebugPauseReason, DebuggerSnapshot, DiagnosticKind, ExecutionDiagnostic,

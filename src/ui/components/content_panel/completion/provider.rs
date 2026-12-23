@@ -107,7 +107,13 @@ pub(crate) mod provider_imp {
                     Ok(gio::ListStore::new::<Proposal>().upcast::<gio::ListModel>())
                 });
             };
-            if buffer.selection_bounds().is_some() {
+            let manual = context.activation() == CompletionActivation::UserRequested;
+            let selected = buffer.selection_bounds().is_some();
+            let can_wrap = language
+                .profile()
+                .completion
+                .is_some_and(|adapter| adapter.wrap_selection);
+            if selected && !(manual && can_wrap) {
                 return Box::pin(async {
                     Ok(gio::ListStore::new::<Proposal>().upcast::<gio::ListModel>())
                 });
@@ -116,19 +122,29 @@ pub(crate) mod provider_imp {
                 .text(&buffer.start_iter(), &buffer.end_iter(), true)
                 .to_string();
             let cursor = buffer.cursor_position().max(0) as usize;
-            let manual = context.activation() == CompletionActivation::UserRequested;
-
             Box::pin(async move {
-                let result =
-                    gio::spawn_blocking(move || suggestions(language, &source, cursor, manual))
-                        .await
-                        .unwrap_or(None);
+                let result = gio::spawn_blocking(move || {
+                    if selected {
+                        suggestions(language, "", 0, true)
+                    } else {
+                        suggestions(language, &source, cursor, manual)
+                    }
+                })
+                .await
+                .unwrap_or(None);
                 let proposals = gio::ListStore::new::<Proposal>();
                 if let Some(result) = result {
                     for item in result.items {
+                        if selected && item.kind != CompletionKind::Snippet {
+                            continue;
+                        }
                         proposals.append(&Proposal::new(ProposalData {
                             item,
-                            replace_start: result.replace_range.start,
+                            replace_start: if selected {
+                                cursor
+                            } else {
+                                result.replace_range.start
+                            },
                             append_closing_quote: result.append_closing_quote,
                         }));
                     }
@@ -138,6 +154,12 @@ pub(crate) mod provider_imp {
         }
 
         fn refilter(&self, context: &CompletionContext, model: &gio::ListModel) {
+            if context
+                .buffer()
+                .is_some_and(|buffer| buffer.selection_bounds().is_some())
+            {
+                return;
+            }
             let Some(proposals) = model.downcast_ref::<gio::ListStore>() else {
                 return;
             };
@@ -222,21 +244,117 @@ pub(crate) mod provider_imp {
             {
                 insert_text.push('"');
             }
-            let mut start = buffer.iter_at_offset(data.replace_start as i32);
-            let mut end = buffer.iter_at_offset(replace_end as i32);
-            buffer.begin_user_action();
-            buffer.delete(&mut start, &mut end);
-            let mut insertion = start;
-            buffer.insert(&mut insertion, &insert_text);
-            let cursor = buffer.iter_at_offset((data.replace_start + cursor_offset) as i32);
-            buffer.place_cursor(&cursor);
-            buffer.end_user_action();
+            let wrap_selection = data.item.kind == CompletionKind::Snippet
+                && self
+                    .language
+                    .get()
+                    .and_then(|language| language.profile().completion)
+                    .is_some_and(|adapter| adapter.wrap_selection);
+            if wrap_selection && let Some((start, end)) = buffer.selection_bounds() {
+                let selected = buffer.text(&start, &end, true);
+                let (text, selection) = wrap_selected_text(&insert_text, cursor_offset, &selected);
+                replace_buffer_range(
+                    buffer.upcast_ref(),
+                    start.offset(),
+                    end.offset(),
+                    &text,
+                    selection,
+                );
+                return;
+            }
+            replace_buffer_range(
+                buffer.upcast_ref(),
+                data.replace_start as i32,
+                replace_end as i32,
+                &insert_text,
+                cursor_offset..cursor_offset,
+            );
         }
     }
 }
 
 glib::wrapper! {
     pub(crate) struct Provider(ObjectSubclass<provider_imp::Provider>) @implements CompletionProvider;
+}
+
+fn wrap_selected_text(
+    template: &str,
+    cursor: usize,
+    selected: &str,
+) -> (String, std::ops::Range<usize>) {
+    let byte = template
+        .char_indices()
+        .nth(cursor)
+        .map_or(template.len(), |(byte, _)| byte);
+    let mut text = String::with_capacity(template.len() + selected.len());
+    text.push_str(&template[..byte]);
+    text.push_str(selected);
+    text.push_str(&template[byte..]);
+    let start = template[..byte].chars().count();
+    (text, start..start + selected.chars().count())
+}
+
+fn replace_buffer_range(
+    buffer: &gtk::TextBuffer,
+    start: i32,
+    end: i32,
+    text: &str,
+    selection: std::ops::Range<usize>,
+) {
+    let mut start_iter = buffer.iter_at_offset(start);
+    let mut end_iter = buffer.iter_at_offset(end);
+    buffer.begin_user_action();
+    buffer.delete(&mut start_iter, &mut end_iter);
+    buffer.insert(&mut start_iter, text);
+    let first = buffer.iter_at_offset(start + selection.start as i32);
+    let last = buffer.iter_at_offset(start + selection.end as i32);
+    buffer.select_range(&last, &first);
+    buffer.end_user_action();
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{replace_buffer_range, wrap_selected_text};
+    use gtk::prelude::*;
+
+    #[test]
+    fn wraps_selected_unicode_at_the_snippet_cursor() {
+        let (text, selection) = wrap_selected_text("SI (VRAI)\n  \nFIN_SI", 12, "ação");
+        assert_eq!(
+            text.chars()
+                .skip(selection.start)
+                .take(selection.len())
+                .collect::<String>(),
+            "ação"
+        );
+        assert!(text.contains("ação"));
+    }
+
+    #[test]
+    #[ignore = "requires a GTK display; run with xvfb-run"]
+    fn structured_insertion_selects_text_and_undoes_as_one_action() {
+        gtk::init().expect("GTK should initialize under Xvfb");
+        let buffer = gtk::TextBuffer::new(None);
+        buffer.set_enable_undo(true);
+        buffer.set_text("antes\nação\ndepois");
+        buffer.select_range(&buffer.iter_at_offset(10), &buffer.iter_at_offset(6));
+        let (start, end) = buffer.selection_bounds().unwrap();
+        let selected = buffer.text(&start, &end, true);
+        let (text, selection) = wrap_selected_text("SI (VRAI)\n  \nFIN_SI", 12, &selected);
+        replace_buffer_range(&buffer, start.offset(), end.offset(), &text, selection);
+        let (start, end) = buffer
+            .selection_bounds()
+            .expect("wrapped text stays selected");
+        assert_eq!(buffer.text(&start, &end, true).as_str(), "ação");
+        assert!(buffer.can_undo());
+        buffer.undo();
+        assert_eq!(
+            buffer
+                .text(&buffer.start_iter(), &buffer.end_iter(), true)
+                .as_str(),
+            "antes\nação\ndepois"
+        );
+    }
 }
 
 impl Provider {

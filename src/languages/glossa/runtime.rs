@@ -607,6 +607,78 @@ mod debug_tests {
     }
 
     #[test]
+    fn selection_boundaries_and_expression_conventions_match_in_debug() {
+        let source = r#"ΠΡΟΓΡΑΜΜΑ Συμβάσεις
+ΜΕΤΑΒΛΗΤΕΣ
+ΑΚΕΡΑΙΕΣ: x
+ΑΡΧΗ
+ΔΙΑΒΑΣΕ x
+ΕΠΙΛΕΞΕ x
+ΠΕΡΙΠΤΩΣΗ ΑΠΟ 2 ΜΕΧΡΙ 4
+  ΓΡΑΨΕ 'first'
+ΠΕΡΙΠΤΩΣΗ 5..7
+  ΓΡΑΨΕ 'second'
+ΠΕΡΙΠΤΩΣΗ ΑΛΛΙΩΣ
+  ΓΡΑΨΕ 'outside'
+ΤΕΛΟΣ_ΕΠΙΛΟΓΩΝ
+ΓΡΑΨΕ 2 ^ 3 ^ 2
+ΓΡΑΨΕ ΗΜ(90), ΣΥΝ(0), ΕΦ(0), ΛΟΓ(1)
+ΤΕΛΟΣ_ΠΡΟΓΡΑΜΜΑΤΟΣ
+"#;
+        for (input, expected) in [
+            ("1", "outside"),
+            ("2", "first"),
+            ("4", "first"),
+            ("5", "second"),
+            ("7", "second"),
+            ("8", "outside"),
+        ] {
+            let mut regular = Capture {
+                input: [input.to_owned()].into(),
+                ..Default::default()
+            };
+            let mut debug = Capture {
+                input: [input.to_owned()].into(),
+                ..Default::default()
+            };
+            potoo_glossa_interpreter::run(source, &mut regular).unwrap();
+            debug_vm::run(source, &mut debug).unwrap();
+            assert_eq!(regular.output, debug.output);
+            assert!(!debug.steps.is_empty());
+            assert_eq!(regular.output[0], expected);
+            assert_eq!(regular.output[1], "64");
+            let values: Vec<f64> = regular.output[2]
+                .split_whitespace()
+                .map(|value| value.parse().unwrap())
+                .collect();
+            assert!((values[0] - 90.0_f64.sin()).abs() < 1e-12);
+            assert_eq!(&values[1..], &[1.0, 0.0, 0.0]);
+        }
+    }
+
+    #[test]
+    fn invalid_typed_input_matches_in_debug() {
+        let source =
+            "ΠΡΟΓΡΑΜΜΑ P\nΜΕΤΑΒΛΗΤΕΣ\nΑΚΕΡΑΙΕΣ: x\nΑΡΧΗ\nΔΙΑΒΑΣΕ x\nΓΡΑΨΕ x\nΤΕΛΟΣ_ΠΡΟΓΡΑΜΜΑΤΟΣ";
+        let mut regular = Capture {
+            input: ["invalid".to_owned()].into(),
+            ..Default::default()
+        };
+        let mut debug = Capture {
+            input: ["invalid".to_owned()].into(),
+            ..Default::default()
+        };
+        let normal = potoo_glossa_interpreter::run(source, &mut regular);
+        let stepped = debug_vm::run(source, &mut debug);
+        assert!(normal.is_err());
+        assert_eq!(
+            normal.map_err(|e| e.to_string()),
+            stepped.map_err(|e| e.to_string())
+        );
+        assert_eq!(regular.output, debug.output);
+    }
+
+    #[test]
     fn snapshots_include_callers_when_debugging_is_enabled_inside_a_call() {
         struct LateDebug {
             enabled: bool,

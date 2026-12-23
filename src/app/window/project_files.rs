@@ -449,7 +449,11 @@ impl MainWindow {
         }
 
         let source_path = root.join(template.file_name());
-        if let Err(error) = fs::write(&source_path, template.sample()) {
+        let sample = crate::languages::integration::for_language(template.language())
+            .contextual_sample
+            .map(|render| render(template.sample(), self.robot_world))
+            .unwrap_or_else(|| template.sample().to_owned());
+        if let Err(error) = fs::write(&source_path, sample) {
             let _ = fs::remove_file(&source_path);
             let cleanup_error = fs::remove_dir(&root).err();
             self.output_status = match cleanup_error {

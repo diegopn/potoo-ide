@@ -24,6 +24,7 @@ pub(crate) fn start(
         document_path,
         project_root,
         debugging,
+        crate::features::robot::RobotWorld::default(),
     )
 }
 
@@ -33,6 +34,7 @@ pub(crate) fn start_shared(
     document_path: Option<PathBuf>,
     project_root: Option<PathBuf>,
     debugging: bool,
+    robot_world: crate::features::robot::RobotWorld,
 ) -> RunningProgram {
     let (event_sender, events) = mpsc::sync_channel(MAX_EVENTS_PER_UI_TICK * 2);
     let (input, input_receiver) = mpsc::channel();
@@ -54,6 +56,8 @@ pub(crate) fn start_shared(
             pending_action: None,
             debugging,
             project_root: root,
+            document_path,
+            robot_world,
             cancellable: worker_cancellable,
             output_bytes: 0,
             output_pending: String::new(),

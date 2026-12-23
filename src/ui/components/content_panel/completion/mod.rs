@@ -1,6 +1,9 @@
 mod provider;
 mod suggestions;
 
+#[cfg(test)]
+mod performance_tests;
+
 use std::ops::Range;
 
 use crate::languages::completion::{CompletionItem, CompletionKind};

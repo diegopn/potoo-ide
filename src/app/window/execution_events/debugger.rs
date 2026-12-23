@@ -11,7 +11,7 @@ impl MainWindow {
         self.right_panel_section = RightPanelSection::Debugger;
         self.right_panel_collapsed = false;
         self.output_status = format!("{} {}", self.text("Pausado na linha"), snapshot.line);
-        if self.execution_document_id == self.active_document_id {
+        if snapshot.source.is_none() && self.execution_document_id == self.active_document_id {
             self.debugger_learning_hint = self
                 .learning_hint
                 .as_ref()

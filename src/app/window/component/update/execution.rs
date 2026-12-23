@@ -101,6 +101,13 @@ impl MainWindow {
                     self.robot_world.reset();
                 }
             }
+            MainWindowMsg::ConfigureRobotWorld(world) => {
+                if self.active_execution_id.is_none() {
+                    self.robot_world = world;
+                    self.robot_world.reset();
+                    self.save_preferences();
+                }
+            }
             _ => unreachable!("update message routed to the wrong domain"),
         }
     }

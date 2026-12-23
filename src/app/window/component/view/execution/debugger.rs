@@ -58,12 +58,18 @@ impl MainWindow {
                     }
                     None => self.text("depuração"),
                 };
-                ui.workspace_ui().debugger_position.set_text(&format!(
-                    "{} {} · {reason}",
-                    self.text("Linha"),
-                    snapshot.line
-                ));
-                let variables = if snapshot.variables.is_empty() {
+                let source_name = snapshot
+                    .source
+                    .as_ref()
+                    .and_then(|source| source.path.file_name().map(|name| name.to_string_lossy()));
+                let position = format!("{} {} · {reason}", self.text("Linha"), snapshot.line);
+                ui.workspace_ui()
+                    .debugger_position
+                    .set_text(&match source_name {
+                        Some(name) => format!("{name} · {position}"),
+                        None => position,
+                    });
+                let mut variables = if snapshot.variables.is_empty() {
                     self.text("Nenhuma variável visível.").to_owned()
                 } else {
                     snapshot
@@ -73,8 +79,12 @@ impl MainWindow {
                         .collect::<Vec<_>>()
                         .join("\n")
                 };
+                if let Some(source) = &snapshot.source {
+                    variables = format!("{}\n\n{variables}", source.excerpt(snapshot.line));
+                }
                 ui.workspace_ui().debugger_variables.set_text(&variables);
-                if self.execution_document_id == self.active_document_id
+                if snapshot.source.is_none()
+                    && self.execution_document_id == self.active_document_id
                     && let Some(iter) = ui
                         .workspace_ui()
                         .code_buffer

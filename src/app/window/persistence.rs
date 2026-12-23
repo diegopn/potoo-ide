@@ -61,6 +61,7 @@ pub(super) struct Preferences {
     pub(super) indent_width: u32,
     pub(super) default_language: Language,
     pub(super) ui_language: UiLanguage,
+    pub(super) robot_world: RobotWorld,
 }
 
 impl Default for Preferences {
@@ -73,6 +74,7 @@ impl Default for Preferences {
             indent_width: 4,
             default_language: Language::GPortugol,
             ui_language: UiLanguage::from_system(),
+            robot_world: RobotWorld::default(),
         }
     }
 }
@@ -107,6 +109,7 @@ impl MainWindow {
             indent_width: self.indent_width,
             default_language: self.new_file_language,
             ui_language,
+            robot_world: self.robot_world,
         }
     }
 
@@ -387,6 +390,11 @@ pub(super) fn load_preferences() -> Preferences {
             key_file.string("interface", "language").ok().as_deref(),
             gtk::glib::language_names(),
         ),
+        robot_world: key_file
+            .string("simulator", "configuration")
+            .ok()
+            .and_then(|value| RobotWorld::from_configuration(&value))
+            .unwrap_or(defaults.robot_world),
     }
 }
 
@@ -404,6 +412,11 @@ pub(super) fn persist_preferences(preferences: Preferences) -> Result<(), String
         preferences.default_language.key(),
     );
     key_file.set_string("interface", "language", preferences.ui_language.key());
+    key_file.set_string(
+        "simulator",
+        "configuration",
+        &preferences.robot_world.configuration(),
+    );
     save_key_file(&key_file, &preference_file())
 }
 

@@ -63,6 +63,7 @@ pub(crate) enum MainWindowMsg {
     StopDebug,
     OpenGamePreviewWindow,
     ResetRobotWorld,
+    ConfigureRobotWorld(crate::features::robot::RobotWorld),
     ExecutionEvent(u64, ExecutionEvent),
     ExecutionLost(u64),
     FileSelectionResolved(u64, Result<String, String>),

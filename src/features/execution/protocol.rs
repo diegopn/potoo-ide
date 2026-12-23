@@ -1,4 +1,5 @@
 use std::sync::mpsc::{Receiver, Sender};
+use std::{path::PathBuf, sync::Arc};
 
 use crate::features::media::audio::{AudioCommand, AudioResponse};
 use crate::features::robot::RobotWorld;
@@ -43,6 +44,38 @@ pub(crate) struct DebuggerSnapshot {
     pub(crate) column: usize,
     pub(crate) variables: Vec<(String, String)>,
     pub(crate) pause_reason: Option<DebugPauseReason>,
+    pub(crate) source: Option<DebugSource>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct DebugSource {
+    pub(crate) path: PathBuf,
+    pub(crate) text: Arc<str>,
+}
+
+impl DebugSource {
+    pub(crate) fn excerpt(&self, line: usize) -> String {
+        let start = line.saturating_sub(3);
+        self.text
+            .lines()
+            .enumerate()
+            .skip(start)
+            .take(5)
+            .map(|(index, text)| {
+                let marker = if index + 1 == line { '▶' } else { ' ' };
+                let text: String = text.chars().take(240).collect();
+                format!("{marker} {}  {text}", index + 1)
+            })
+            .collect::<Vec<_>>()
+            .join("\n")
+    }
+}
+
+impl DebuggerSnapshot {
+    pub(crate) fn with_source(mut self, path: PathBuf, text: Arc<str>) -> Self {
+        self.source = Some(DebugSource { path, text });
+        self
+    }
 }
 
 #[derive(Debug)]

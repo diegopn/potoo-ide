@@ -1,12 +1,12 @@
 use crate::features::execution::{
     ControlAction, DebugPauseReason, DiagnosticKind, ExecutionDiagnostic, InputPrompt,
-    MAX_FILE_BYTES, STOP_SENTINEL, WorkerIo,
+    MAX_FILE_BYTES, STOP_SENTINEL, WorkerIo, open_regular_write,
 };
 use crate::languages::sl::console::SlConsole;
 use potoo_sl_interpreter as sl;
 use std::{
     collections::VecDeque,
-    fs::{File, OpenOptions},
+    fs::File,
     io::Write,
     time::{Duration, Instant},
 };
@@ -25,6 +25,7 @@ struct SlHost<'a> {
     next_pause_reason: Option<DebugPauseReason>,
     last_location: (usize, usize),
     stdin_lines: Option<VecDeque<String>>,
+    stdin_eof: bool,
     stdout_file: Option<SlOutputFile>,
     console: SlConsole,
     last_screen_update: Option<Instant>,
@@ -79,7 +80,7 @@ impl SlHost<'_> {
         if duration > MAX_BEEP_DURATION {
             return Err("a duração de `beep` não pode exceder 60 segundos".to_owned());
         }
-        if frequency != 0.0 {
+        if frequency != 0.0 && self.stdout_file.is_none() {
             self.io.system_beep();
         }
         let started = Instant::now();
@@ -99,6 +100,9 @@ impl SlHost<'_> {
 
     fn environment_readkey(&mut self, arguments: &[sl::Value]) -> Result<sl::HostResponse, String> {
         self.flush_screen_update();
+        if self.stdin_lines.is_some() {
+            return Ok(value_response(sl::Value::Number(0.0)));
+        }
         let timeout = arguments.first().map(|argument| match argument {
             sl::Value::Number(milliseconds) => {
                 Duration::from_millis(milliseconds.max(0.0).round() as u64)
@@ -173,9 +177,13 @@ impl sl::Host for SlHost<'_> {
             return Err(STOP_SENTINEL.to_owned());
         }
         if let Some(lines) = &mut self.stdin_lines {
-            return lines
-                .pop_front()
-                .ok_or_else(|| "fim do arquivo de entrada do SL".to_owned());
+            return Ok(match lines.pop_front() {
+                Some(line) => line,
+                None => {
+                    self.stdin_eof = true;
+                    String::new()
+                }
+            });
         }
         self.io.send_input_prompt(InputPrompt {
             variable_name: None,
@@ -230,13 +238,16 @@ impl sl::Host for SlHost<'_> {
                 Ok(sl::HostResponse::default())
             }
             "eof" => Ok(value_response(sl::Value::Boolean(
-                self.stdin_lines.as_ref().is_some_and(VecDeque::is_empty),
+                self.stdin_lines.is_some() && self.stdin_eof,
             ))),
             "get_color" => {
                 let (foreground, background) = self.console.color();
                 Ok(out_response(foreground, background))
             }
             "get_curpos" => {
+                if self.stdout_file.is_some() {
+                    return Ok(out_response(0, 0));
+                }
                 let (row, column) = self.console.position();
                 Ok(out_response(row as i64, column as i64))
             }
@@ -272,11 +283,13 @@ impl sl::Host for SlHost<'_> {
                 let path = string_argument(arguments, 0)?;
                 if path.is_empty() {
                     self.stdin_lines = None;
+                    self.stdin_eof = false;
                     return Ok(value_response(sl::Value::Boolean(true)));
                 }
                 match self.io.read_data_file(path)? {
                     Some(lines) => {
                         self.stdin_lines = Some(lines.into());
+                        self.stdin_eof = false;
                         Ok(value_response(sl::Value::Boolean(true)))
                     }
                     None => Ok(value_response(sl::Value::Boolean(false))),
@@ -296,12 +309,7 @@ impl sl::Host for SlHost<'_> {
                 }
                 let path = self.io.safe_data_path(path)?;
                 let append = mode == "at";
-                let mut options = OpenOptions::new();
-                options.write(true).create(true).append(append);
-                if !append {
-                    options.truncate(true);
-                }
-                match options.open(path) {
+                match open_regular_write(&path, append) {
                     Ok(file) => {
                         let written_bytes = if append {
                             file.metadata()
@@ -388,6 +396,7 @@ pub(crate) fn execute(source: &str, io: &mut WorkerIo) -> Result<(), Vec<Executi
         next_pause_reason: None,
         last_location: (1, 1),
         stdin_lines: None,
+        stdin_eof: false,
         stdout_file: None,
         console: SlConsole::default(),
         last_screen_update: None,
@@ -411,4 +420,111 @@ pub(crate) fn execute(source: &str, io: &mut WorkerIo) -> Result<(), Vec<Executi
             location: Some((location.0, location.1)),
         }]
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::features::execution::ExecutionEvent;
+    use std::sync::mpsc;
+
+    fn worker_io(
+        root: Option<std::path::PathBuf>,
+    ) -> (
+        WorkerIo,
+        mpsc::Receiver<ExecutionEvent>,
+        mpsc::Sender<ControlAction>,
+    ) {
+        let (events, receiver) = mpsc::sync_channel(32);
+        let (_, input) = mpsc::channel();
+        let (sender, control) = mpsc::channel();
+        (
+            WorkerIo {
+                events,
+                input,
+                control,
+                pending_action: None,
+                debugging: false,
+                project_root: root,
+                document_path: None,
+                robot_world: crate::features::robot::RobotWorld::default(),
+                cancellable: gtk::gio::Cancellable::new(),
+                output_bytes: 0,
+                output_pending: String::new(),
+                output_truncated: false,
+                stopped: false,
+            },
+            receiver,
+            sender,
+        )
+    }
+
+    #[test]
+    fn sl_file_redirection_preserves_last_line_and_disables_keyboard_and_beep() {
+        let root = std::env::temp_dir().join(format!(
+            "potoo-sl-environment-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        std::fs::create_dir_all(&root).unwrap();
+        std::fs::write(root.join("entrada.txt"), "primeira\nsegunda\n").unwrap();
+        let (mut io, events, _) = worker_io(Some(root.clone()));
+        let source = r#"programa ambiente
+var
+linha: cadena
+ok: logico
+linha_atual, coluna: numerico
+inicio
+ok = set_stdin("entrada.txt")
+ok = set_stdout("saida.txt")
+leer(linha)
+imprimir(linha, "|", eof(), "|")
+leer(linha)
+imprimir(linha, "|", eof(), "|")
+leer(linha)
+imprimir(linha, "|", eof(), "|", readkey(), "|")
+get_curpos(linha_atual, coluna)
+imprimir(linha_atual, "|", coluna)
+beep(440, 0)
+fin"#;
+        execute(source, &mut io).unwrap();
+        assert_eq!(
+            std::fs::read_to_string(root.join("saida.txt")).unwrap(),
+            "primeira|FALSE|segunda|FALSE||TRUE|0|0|0"
+        );
+        assert!(!events.try_iter().any(|event| matches!(
+            event,
+            ExecutionEvent::InputRequested(_) | ExecutionEvent::SystemBeep
+        )));
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn sl_readkey_wait_can_be_cancelled() {
+        let (events, receiver) = mpsc::sync_channel(32);
+        let (control, stop) = mpsc::channel();
+        let worker = std::thread::spawn(move || {
+            let (mut io, _, _) = worker_io(None);
+            let (_input_sender, input) = mpsc::channel();
+            io.input = input;
+            io.events = events;
+            io.control = stop;
+            let result = execute(
+                "programa teclado\ninicio\nimprimir(readkey())\nfin",
+                &mut io,
+            );
+            (result, io.stopped)
+        });
+        assert!(matches!(
+            receiver.recv_timeout(Duration::from_secs(5)).unwrap(),
+            ExecutionEvent::InputRequested(_)
+        ));
+        control.send(ControlAction::Stop).unwrap();
+        let (result, stopped) = worker.join().unwrap();
+        assert!(stopped);
+        assert!(result.unwrap_err()[0].message.contains(STOP_SENTINEL));
+    }
 }

@@ -109,3 +109,87 @@ fn convert_calango_diagnostics(diagnostics: Vec<calango::Diagnostic>) -> Vec<Exe
 pub(crate) fn execute(source: &str, io: &mut WorkerIo) -> Result<(), Vec<ExecutionDiagnostic>> {
     calango::execute(source, io).map_err(convert_calango_diagnostics)
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::sync::mpsc;
+
+    fn worker_io() -> (WorkerIo, mpsc::Sender<String>, mpsc::Sender<ControlAction>) {
+        let (events, _) = mpsc::sync_channel(32);
+        let (input_sender, input) = mpsc::channel();
+        let (control_sender, control) = mpsc::channel();
+        (
+            WorkerIo {
+                events,
+                input,
+                control,
+                pending_action: None,
+                debugging: false,
+                project_root: None,
+                document_path: None,
+                robot_world: crate::features::robot::RobotWorld::default(),
+                cancellable: gtk::gio::Cancellable::new(),
+                output_bytes: 0,
+                output_pending: String::new(),
+                output_truncated: false,
+                stopped: false,
+            },
+            input_sender,
+            control_sender,
+        )
+    }
+
+    #[test]
+    fn calango_routines_arrays_and_control_flow_execute_together() {
+        let (mut io, _, _) = worker_io();
+        let source = r#"algoritmo teste;
+funcao inteiro dobro(inteiro valor)
+    retorna valor * 2;
+fimFuncao
+procedimento acrescentar(ref inteiro total, inteiro valor)
+    total = total + valor;
+fimProcedimento
+principal
+    inteiro i, soma;
+    inteiro matriz[2][2];
+    soma = 0;
+    para i de 0 ate 1 passo 1 faca
+        matriz[i][0] = dobro(i + 1);
+        acrescentar(soma, matriz[i][0]);
+    fimPara
+    escolha soma
+        caso 6
+            escreva("seis");
+        outroCaso
+            escreva("outro");
+    fimEscolha
+    faca
+        soma = soma - 1;
+    enquanto (soma > 4);
+    se (soma == 4) entao
+        escreva("|", absoluto(-3), "|", 7 mod 2);
+    fimSe
+fimPrincipal"#;
+        execute(source, &mut io).unwrap();
+        assert_eq!(io.output_pending, "seis|3|1");
+    }
+
+    #[test]
+    fn calango_reports_limits_and_observes_cancellation() {
+        let source =
+            "algoritmo teste;\nprincipal\nenquanto verdadeiro faca\nfimEnquanto\nfimPrincipal";
+        let (mut io, _, _) = worker_io();
+        let options = calango::ExecutionOptions {
+            max_steps: 5,
+            ..Default::default()
+        };
+        let errors = calango::execute_with_options(source, &mut io, options).unwrap_err();
+        assert!(errors[0].message.contains("limite"), "{errors:?}");
+
+        let (mut io, _, control) = worker_io();
+        control.send(ControlAction::Stop).unwrap();
+        let _ = execute(source, &mut io);
+        assert!(io.stopped);
+    }
+}

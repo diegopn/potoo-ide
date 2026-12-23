@@ -21,16 +21,21 @@ fn classify_line(code: &str) -> (SourceConstruct, Option<String>) {
         ("algoritmo", SourceConstruct::Program),
         ("proceso", SourceConstruct::Program),
         ("funcion", SourceConstruct::Function),
+        ("función", SourceConstruct::Function),
         ("subproceso", SourceConstruct::Procedure),
         ("definir", SourceConstruct::VariableDeclaration),
         ("dimension", SourceConstruct::VariableDeclaration),
         ("escribir", SourceConstruct::Output),
+        ("imprimir", SourceConstruct::Output),
+        ("mostrar", SourceConstruct::Output),
+        ("informar", SourceConstruct::Output),
         ("leer", SourceConstruct::Input),
         ("si ", SourceConstruct::Decision),
+        ("segun ", SourceConstruct::Decision),
+        ("según ", SourceConstruct::Decision),
         ("mientras ", SourceConstruct::Loop),
         ("para ", SourceConstruct::Loop),
         ("repetir", SourceConstruct::Loop),
-        ("retornar", SourceConstruct::Return),
     ] {
         if lower == prefix.trim_end() || lower.starts_with(prefix) {
             return (construct, Some(prefix.trim().to_owned()));
@@ -52,4 +57,22 @@ fn classify_line(code: &str) -> (SourceConstruct, Option<String>) {
         }
     }
     (SourceConstruct::Unrecognized, None)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn recognizes_output_selection_and_accented_functions() {
+        for (line, expected) in [
+            ("MoStRaR x", SourceConstruct::Output),
+            ("Informar x", SourceConstruct::Output),
+            ("Según x Hacer", SourceConstruct::Decision),
+            ("Función resultado <- sumar(x)", SourceConstruct::Function),
+        ] {
+            assert_eq!(classify_line(line).0, expected, "{line}");
+        }
+        assert_eq!(classify_line("Retornar x").0, SourceConstruct::Unrecognized);
+    }
 }

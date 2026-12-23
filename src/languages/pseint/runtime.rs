@@ -173,3 +173,36 @@ pub(crate) fn execute(source: &str, io: &mut WorkerIo) -> Result<(), Vec<Executi
         }]
     })
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::sync::mpsc;
+
+    #[test]
+    fn stopping_a_loop_reaches_the_host() {
+        let (events, _receiver) = mpsc::sync_channel(32);
+        let (_, input) = mpsc::channel();
+        let (control, control_receiver) = mpsc::channel();
+        control.send(ControlAction::Stop).unwrap();
+        let mut io = WorkerIo {
+            events,
+            input,
+            control: control_receiver,
+            pending_action: None,
+            debugging: false,
+            project_root: None,
+            document_path: None,
+            robot_world: crate::features::robot::RobotWorld::default(),
+            cancellable: gtk::gio::Cancellable::new(),
+            output_bytes: 0,
+            output_pending: String::new(),
+            output_truncated: false,
+            stopped: false,
+        };
+        let source = "Algoritmo Bucle\nMientras Verdadero Hacer\nFinMientras\nFinAlgoritmo";
+        let errors = execute(source, &mut io).unwrap_err();
+        assert!(io.stopped);
+        assert_eq!(errors[0].message, STOP_SENTINEL);
+    }
+}

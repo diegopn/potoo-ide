@@ -113,6 +113,7 @@ pub(crate) struct ToolPanelUi {
     pub(crate) robot_world: Rc<Cell<RobotWorld>>,
     pub(crate) robot_position_label: gtk::Label,
     pub(crate) robot_reset_button: gtk::Button,
+    pub(crate) robot_configure_button: gtk::Button,
 }
 
 pub(crate) fn rebuild_editor_tabs(
@@ -344,6 +345,7 @@ pub(crate) fn build_tool_panel(
         robot_world: simulator.world,
         robot_position_label: simulator.position_label,
         robot_reset_button: simulator.reset_button,
+        robot_configure_button: simulator.configure_button,
     }
 }
 

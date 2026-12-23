@@ -192,7 +192,7 @@ mod language_profile_tests {
                 "clg",
                 crate::languages::calango::examples::SAMPLE,
                 crate::languages::calango::completion::LANGUAGE_KEYWORDS,
-                38,
+                42,
                 "fimPrincipal",
                 ProjectTemplate::Calango,
             ),

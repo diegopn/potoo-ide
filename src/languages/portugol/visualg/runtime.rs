@@ -58,11 +58,8 @@ impl visualg::RuntimeIo for VisualgHost<'_> {
     }
 
     fn clear_output(&mut self) {
-        self.output_pending.clear();
-        let _ = self.events.send(ExecutionEvent::ClearOutput);
+        self.io.clear_output();
     }
-
-    fn clear_screen(&mut self) {}
 
     fn on_line_changed(&mut self, line: usize) {
         if self.last_line != Some(line) {
@@ -203,4 +200,117 @@ fn convert_visualg_diagnostics(diagnostics: Vec<visualg::Diagnostic>) -> Vec<Exe
 pub(crate) fn execute(source: &str, io: &mut WorkerIo) -> Result<(), Vec<ExecutionDiagnostic>> {
     let mut host = VisualgHost::new(io);
     visualg::execute(source, &mut host).map_err(convert_visualg_diagnostics)
+}
+
+#[cfg(test)]
+mod tests {
+    use std::time::Duration;
+
+    use crate::features::execution::{ControlAction, ExecutionEvent, start};
+    use crate::languages::model::Language;
+
+    const SOURCE: &str = r#"algoritmo "limpeza"
+var
+  x: inteiro
+inicio
+  escreva("antes")
+  leia(x)
+  limpatela
+  limpatela
+  escreva("depois")
+fimalgoritmo
+"#;
+
+    #[test]
+    fn visualg_clears_output_repeatedly_in_normal_and_debug_execution() {
+        for debugging in [false, true] {
+            let program = start(SOURCE.into(), Language::Visualg, None, None, debugging);
+            let mut visible = String::new();
+            let mut clears = 0;
+            let mut saw_before = false;
+            loop {
+                match program.events.recv_timeout(Duration::from_secs(5)).unwrap() {
+                    ExecutionEvent::Output(text) => visible.push_str(&text),
+                    ExecutionEvent::ClearOutput => {
+                        if clears == 0 {
+                            assert_eq!(visible, "antes");
+                            saw_before = true;
+                        } else {
+                            assert!(visible.is_empty());
+                        }
+                        visible.clear();
+                        clears += 1;
+                    }
+                    ExecutionEvent::InputRequested(_) => program.input.send("1".into()).unwrap(),
+                    ExecutionEvent::Debugger(_) => {
+                        program.control.send(ControlAction::Step).unwrap()
+                    }
+                    ExecutionEvent::LineChanged(_) => {}
+                    ExecutionEvent::Finished { result, stopped } => {
+                        result.unwrap();
+                        assert!(!stopped);
+                        break;
+                    }
+                    event => panic!("unexpected event: {event:?}"),
+                }
+            }
+            assert!(saw_before);
+            assert_eq!(clears, 2);
+            assert_eq!(visible, "depois");
+        }
+    }
+
+    #[test]
+    fn visualg_cancellation_before_clear_preserves_prior_output() {
+        let program = start(SOURCE.into(), Language::Visualg, None, None, false);
+        let mut visible = String::new();
+        loop {
+            match program.events.recv_timeout(Duration::from_secs(5)).unwrap() {
+                ExecutionEvent::Output(text) => visible.push_str(&text),
+                ExecutionEvent::InputRequested(_) => {
+                    program.control.send(ControlAction::Stop).unwrap();
+                }
+                ExecutionEvent::LineChanged(_) => {}
+                ExecutionEvent::Finished { result, stopped } => {
+                    result.unwrap();
+                    assert!(stopped);
+                    break;
+                }
+                event => panic!("unexpected event after cancellation: {event:?}"),
+            }
+        }
+        assert_eq!(visible, "antes");
+    }
+
+    #[test]
+    fn visualg_clear_discards_buffered_output() {
+        let source = r#"algoritmo "buffer"
+inicio
+  escreva("temporário")
+  limpatela
+  escreva("final")
+fimalgoritmo
+"#;
+        let program = start(source.into(), Language::Visualg, None, None, false);
+        let mut visible = String::new();
+        let mut clears = 0;
+        loop {
+            match program.events.recv_timeout(Duration::from_secs(5)).unwrap() {
+                ExecutionEvent::Output(text) => visible.push_str(&text),
+                ExecutionEvent::ClearOutput => {
+                    visible.clear();
+                    clears += 1;
+                }
+                ExecutionEvent::LineChanged(_) => {}
+                ExecutionEvent::Finished { result, stopped } => {
+                    result.unwrap();
+                    assert!(!stopped);
+                    break;
+                }
+                event => panic!("unexpected event: {event:?}"),
+            }
+        }
+        assert_eq!(clears, 1);
+        assert_eq!(visible, "final");
+    }
 }

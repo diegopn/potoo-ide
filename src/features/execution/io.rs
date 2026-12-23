@@ -1,4 +1,3 @@
-use std::fs;
 use std::io::Read;
 use std::path::PathBuf;
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender, SyncSender};
@@ -24,6 +23,8 @@ pub(crate) struct WorkerIo {
     pub(crate) pending_action: Option<ControlAction>,
     pub(crate) debugging: bool,
     pub(crate) project_root: Option<PathBuf>,
+    pub(crate) document_path: Option<PathBuf>,
+    pub(crate) robot_world: RobotWorld,
     pub(crate) cancellable: gtk::gio::Cancellable,
     pub(crate) output_bytes: usize,
     pub(crate) output_pending: String,
@@ -244,24 +245,23 @@ impl WorkerIo {
             column,
             variables: variables.into_iter().collect(),
             pause_reason,
+            source: None,
         }
     }
 
     pub(crate) fn read_data_file(&mut self, path: &str) -> Result<Option<Vec<String>>, String> {
         let path = self.safe_data_path(path)?;
-        if !path.exists() {
-            return Ok(None);
-        }
-        let metadata = fs::metadata(&path)
+        let file = match super::open_regular_read(&path) {
+            Ok(file) => file,
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+            Err(error) => return Err(format!("não foi possível abrir o arquivo: {error}")),
+        };
+        let metadata = file
+            .metadata()
             .map_err(|error| format!("não foi possível consultar o arquivo: {error}"))?;
-        if !metadata.is_file() {
-            return Err("o arquivo de dados precisa ser um arquivo regular".to_owned());
-        }
         if metadata.len() > MAX_FILE_BYTES {
             return Err("arquivo de dados excede o limite de 1 MiB".to_owned());
         }
-        let file = fs::File::open(path)
-            .map_err(|error| format!("não foi possível abrir o arquivo: {error}"))?;
         let mut contents = String::new();
         file.take(MAX_FILE_BYTES + 1)
             .read_to_string(&mut contents)
@@ -305,6 +305,8 @@ mod tests {
                 pending_action: None,
                 debugging: false,
                 project_root: None,
+                document_path: None,
+                robot_world: crate::features::robot::RobotWorld::default(),
                 cancellable: gtk::gio::Cancellable::new(),
                 output_bytes: 0,
                 output_pending: String::new(),

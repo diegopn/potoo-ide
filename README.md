@@ -49,16 +49,40 @@ Pseudolanguages use educational notation to express algorithms. They run in Poto
 | Pseudolanguage or notation | File extension |
 | --- | --- |
 | [Calango](https://github.com/diegopn/potoo-calango-interpreter) | `.clg` |
-| [PSeInt (Spanish pseudolanguage)](https://github.com/diegopn/potoo-pseint-interpreter) | `.psc` |
+| [PSeInt (Spanish pseudolanguage, default profile)](https://github.com/diegopn/potoo-pseint-interpreter) | `.psc` |
 | [AP CSP pseudocode (exam notation, not a standalone programming language)](https://github.com/diegopn/potoo-ap-csp-pseudocode-interpreter) | `.apcsp` |
 | [Glossa (Greek curriculum pseudolanguage)](https://github.com/diegopn/potoo-glossa-interpreter) | `.glossa` |
 | [Cambridge pseudocode (Cambridge 9618 exam notation)](https://github.com/diegopn/potoo-cambridge-pseudocode-interpreter) | `.cpseudo` |
 | [AlgoBox (French algorithm-building notation)](https://github.com/diegopn/potoo-algobox-interpreter) | `.algobox` |
 | [LSE (historical French teaching language)](https://github.com/diegopn/potoo-lse-interpreter) | `.lse` |
 
-All listed profiles support execution, diagnostics, completion and learning guidance. Glossa supports step debugging. Cambridge, AlgoBox and LSE currently lack step debugging. Cambridge uses the shared core of the 2026 and 2027–2029 guides, with the latter selected by default. Its random-record files and compound input are unavailable. LSE graphics, system functions and external program execution are unavailable. AlgoBox supports point and segment plotting.
+All listed profiles support execution, diagnostics, completion and learning guidance. Glossa supports step debugging. Cambridge, AlgoBox and LSE currently lack step debugging. Cambridge uses the 2027–2029 guide profile. Its text and random-record files are supported, while compound input is unavailable. LSE graphics remain unavailable. The IDE provides the documented local-time query where supported and rejects external program execution. AlgoBox supports point and segment plotting.
 
-AP CSP robot commands use the IDE's robot simulator.
+AP CSP robot commands use the IDE's robot simulator. The grid, starting position and obstacles can be configured before execution.
+
+### Project resources
+
+G-Portugol can use function-only `.gpt` files within the project. The active file is the main program. Additional files are discovered within the project, and errors in those files include their path and position. Step debugging with additional files is currently unavailable.
+
+AlgoBox can load native formulas from `algobox-formulas.algobox` at the project root. Define `formuleF1` and `formuleF2` as functions and leave the main block empty. Programs can then call `F1(x)` and `F2(x, y)`.
+
+```text
+FONCTION formuleF1(x)
+VARIABLES_FONCTION
+DEBUT_FONCTION
+RENVOYER x * x
+FIN_FONCTION
+FONCTION formuleF2(x, y)
+VARIABLES_FONCTION
+DEBUT_FONCTION
+RENVOYER x + y
+FIN_FONCTION
+VARIABLES
+DEBUT_ALGORITHME
+FIN_ALGORITHME
+```
+
+Formula files are read at execution start. Formulas accept and return finite numbers. Input, output, drawing, pauses and randomness are unavailable during formula evaluation.
 
 ### Educational languages
 

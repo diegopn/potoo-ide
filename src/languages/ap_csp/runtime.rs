@@ -165,15 +165,17 @@ pub(crate) fn execute(source: &str, io: &mut WorkerIo) -> Result<(), Vec<Executi
         .map(|duration| duration.as_nanos() as u64)
         .unwrap_or(0x9e37_79b9_7f4a_7c15)
         | 1;
+    let mut robot_world = io.robot_world;
+    robot_world.reset();
     let mut interpreter = ap_csp::Interpreter::new(ApCspHost {
         io,
         random_state: seed,
         next_pause_reason: None,
         last_location: (1, 1),
-        robot_world: RobotWorld::default(),
+        robot_world,
         last_robot_world_update: None,
         robot_updates_since_publish: 0,
-        last_published_robot_world: RobotWorld::default(),
+        last_published_robot_world: robot_world,
     });
     let result = interpreter.run(&checked).map(|_| ());
     let (location, final_world, final_world_needs_publish) = {
@@ -218,4 +220,95 @@ fn convert_diagnostics(
             location: Some((diagnostic.span.line, diagnostic.span.column)),
         })
         .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use std::{sync::Arc, time::Duration};
+
+    use crate::features::execution::{ControlAction, ExecutionEvent, start_shared};
+    use crate::features::robot::{RobotFacing, RobotWorld};
+    use crate::languages::model::Language;
+
+    fn configured_world() -> RobotWorld {
+        RobotWorld::new(2, 3, 1, 0, RobotFacing::North, &[(0, 1)]).unwrap()
+    }
+
+    #[test]
+    fn configured_world_matches_in_normal_and_step_execution() {
+        let initial = configured_world();
+        let source = "MOVE_FORWARD()\nROTATE_RIGHT()\nDISPLAY(CAN_MOVE(\"forward\"))";
+        let run = |debugging| {
+            let program = start_shared(
+                Arc::new(source.to_owned()),
+                Language::ApCsp,
+                None,
+                None,
+                debugging,
+                initial,
+            );
+            let mut world = initial;
+            let mut output = String::new();
+            let mut steps = 0;
+            let mut updates = Vec::new();
+            loop {
+                match program.events.recv_timeout(Duration::from_secs(5)).unwrap() {
+                    ExecutionEvent::Debugger(_) => {
+                        steps += 1;
+                        program.control.send(ControlAction::Step).unwrap();
+                    }
+                    ExecutionEvent::RobotWorldChanged(updated) => {
+                        world = updated;
+                        updates.push(updated);
+                    }
+                    ExecutionEvent::Output(text) => output.push_str(&text),
+                    ExecutionEvent::ReplaceOutput(text) => output = text,
+                    ExecutionEvent::Finished { result, stopped } => {
+                        result.unwrap();
+                        assert!(!stopped);
+                        break;
+                    }
+                    _ => {}
+                }
+            }
+            (world, output, steps, updates)
+        };
+        let normal = run(false);
+        let debug = run(true);
+        assert_eq!(normal.0, debug.0);
+        assert_eq!(normal.1.trim(), "false");
+        assert_eq!(normal.1, debug.1);
+        assert_eq!(debug.2, 3);
+        assert_eq!(debug.3.len(), 2);
+        assert_eq!((debug.3[0].row(), debug.3[0].column()), (0, 0));
+        assert_eq!(debug.3[1].facing(), RobotFacing::East);
+        assert!(debug.0.is_obstacle(0, 1));
+        assert_eq!(initial, configured_world());
+    }
+
+    #[test]
+    fn stopping_debug_execution_preserves_the_configured_start() {
+        let initial = configured_world();
+        let program = start_shared(
+            Arc::new("MOVE_FORWARD()".to_owned()),
+            Language::ApCsp,
+            None,
+            None,
+            true,
+            initial,
+        );
+        loop {
+            match program.events.recv_timeout(Duration::from_secs(5)).unwrap() {
+                ExecutionEvent::Debugger(_) => {
+                    program.control.send(ControlAction::Stop).unwrap();
+                }
+                ExecutionEvent::RobotWorldChanged(_) => panic!("stopped before the first move"),
+                ExecutionEvent::Finished { stopped, .. } => {
+                    assert!(stopped);
+                    break;
+                }
+                _ => {}
+            }
+        }
+    }
 }

@@ -69,7 +69,10 @@ impl MainWindow {
             | MainWindowMsg::SubmitProgramInput(..)
             | MainWindowMsg::ProgramInputChanged(..)
             | MainWindowMsg::OpenGamePreviewWindow
-            | MainWindowMsg::ResetRobotWorld) => self.handle_execution(message, sender.clone()),
+            | MainWindowMsg::ResetRobotWorld
+            | MainWindowMsg::ConfigureRobotWorld(..)) => {
+                self.handle_execution(message, sender.clone())
+            }
             message @ (MainWindowMsg::CursorMoved(..)
             | MainWindowMsg::LearningDebounceElapsed(..)
             | MainWindowMsg::LearningAnalysisReady { .. }

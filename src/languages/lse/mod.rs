@@ -1,13 +1,21 @@
 use crate::languages::model::{Language, ProjectTemplate};
 use crate::languages::profile::LanguageProfile;
 
+mod checkpoints;
 pub(crate) mod completion;
+mod debug_flow;
+#[cfg(test)]
+mod debug_tests;
+mod debug_trace;
 pub(crate) mod diagnostics;
 pub(crate) mod examples;
+mod external_trace;
+mod graphics;
 pub(crate) mod learning;
 mod messages;
 mod records;
 pub(crate) mod runtime;
+mod system;
 mod teaching;
 pub(crate) mod views;
 
@@ -105,7 +113,7 @@ pub(crate) static PROFILE: LanguageProfile = LanguageProfile {
     case_sensitive_identifiers: false,
     declared_array_bounds: None,
     debugger_prefix: None,
-    step_debugging: None,
+    step_debugging: Some(runtime::execute),
     completion: Some(&completion::ADAPTER),
     execution: runtime::execute,
     learning: Some(learning::profile_adapter),

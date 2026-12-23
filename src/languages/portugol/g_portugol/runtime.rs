@@ -99,7 +99,39 @@ fn convert_gportugol_diagnostics(
 }
 
 pub(crate) fn execute(source: &str, io: &mut WorkerIo) -> Result<(), Vec<ExecutionDiagnostic>> {
-    gportugol::execute(source, io)
+    let root = io.project_root.clone();
+    let document = io.document_path.clone();
+    let sources =
+        super::project_sources::load(root.as_deref(), document.as_deref(), &mut || io.poll_stop())
+            .map_err(|message| {
+                vec![ExecutionDiagnostic {
+                    kind: DiagnosticKind::Runtime,
+                    message,
+                    location: None,
+                }]
+            })?;
+    if sources.is_empty() {
+        return gportugol::execute(source, io)
+            .map(|_| ())
+            .map_err(convert_gportugol_diagnostics);
+    }
+    if io.debugging {
+        return Err(vec![ExecutionDiagnostic {
+            kind: DiagnosticKind::Runtime,
+            message: "A depuração de arquivos GPT adicionais não está disponível.".to_owned(),
+            location: None,
+        }]);
+    }
+    let modules = sources
+        .iter()
+        .map(|file| file.text.as_str())
+        .collect::<Vec<_>>();
+    gportugol::execute_with_sources(source, &modules, io)
         .map(|_| ())
-        .map_err(convert_gportugol_diagnostics)
+        .map_err(|diagnostics| {
+            diagnostics
+                .into_iter()
+                .map(|diagnostic| super::project_sources::source_diagnostic(diagnostic, &sources))
+                .collect()
+        })
 }
