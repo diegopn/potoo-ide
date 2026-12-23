@@ -3,14 +3,36 @@ pub(crate) enum UiLanguage {
     Portuguese,
     English,
     Spanish,
+    French,
+    Russian,
+    Arabic,
+    German,
+    Greek,
 }
 
 impl UiLanguage {
+    #[cfg(test)]
+    pub(crate) const ALL: [Self; 8] = [
+        Self::Portuguese,
+        Self::English,
+        Self::Spanish,
+        Self::French,
+        Self::Russian,
+        Self::Arabic,
+        Self::German,
+        Self::Greek,
+    ];
+
     pub(crate) fn key(self) -> &'static str {
         match self {
             Self::Portuguese => "pt-BR",
             Self::English => "en",
             Self::Spanish => "es",
+            Self::French => "fr",
+            Self::Russian => "ru",
+            Self::Arabic => "ar",
+            Self::German => "de",
+            Self::Greek => "el",
         }
     }
 
@@ -19,6 +41,11 @@ impl UiLanguage {
             "pt" | "pt-BR" => Some(Self::Portuguese),
             "en" => Some(Self::English),
             "es" => Some(Self::Spanish),
+            "fr" => Some(Self::French),
+            "ru" => Some(Self::Russian),
+            "ar" => Some(Self::Arabic),
+            "de" => Some(Self::German),
+            "el" => Some(Self::Greek),
             _ => None,
         }
     }
@@ -32,6 +59,11 @@ impl UiLanguage {
             "pt" => Some(Self::Portuguese),
             "en" => Some(Self::English),
             "es" => Some(Self::Spanish),
+            "fr" => Some(Self::French),
+            "ru" => Some(Self::Russian),
+            "ar" => Some(Self::Arabic),
+            "de" => Some(Self::German),
+            "el" => Some(Self::Greek),
             _ => None,
         }
     }
@@ -62,6 +94,11 @@ impl UiLanguage {
             Self::Portuguese => 0,
             Self::English => 1,
             Self::Spanish => 2,
+            Self::French => 3,
+            Self::Russian => 4,
+            Self::Arabic => 5,
+            Self::German => 6,
+            Self::Greek => 7,
         }
     }
 
@@ -69,6 +106,11 @@ impl UiLanguage {
         match index {
             1 => Self::English,
             2 => Self::Spanish,
+            3 => Self::French,
+            4 => Self::Russian,
+            5 => Self::Arabic,
+            6 => Self::German,
+            7 => Self::Greek,
             _ => Self::Portuguese,
         }
     }

@@ -524,7 +524,7 @@ pub(in crate::app::window) fn translate_known_text(
 #[test]
 fn external_interface_messages_cover_known_keys() {
     for key in UI_TRANSLATION_KEYS {
-        for locale in ["en", "pt-BR", "es"] {
+        for locale in ["en", "pt-BR", "es", "fr", "ru", "ar", "de", "el"] {
             assert!(
                 crate::localization::interface_text(locale, key).is_some(),
                 "{locale}: {key}"
@@ -537,7 +537,7 @@ fn external_interface_messages_cover_known_keys() {
 fn project_template_names_have_interface_translations() {
     for template in crate::languages::project_templates::ProjectTemplate::ALL {
         let name = template.profile().name;
-        for locale in ["en", "pt-BR", "es"] {
+        for locale in ["en", "pt-BR", "es", "fr", "ru", "ar", "de", "el"] {
             assert!(
                 crate::localization::interface_text(locale, name).is_some(),
                 "{locale}: {name}"

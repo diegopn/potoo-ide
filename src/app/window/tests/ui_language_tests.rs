@@ -193,17 +193,31 @@ fn detects_supported_system_locales() {
         UiLanguage::from_locale_name("en_GB"),
         Some(UiLanguage::English)
     );
-    assert_eq!(UiLanguage::from_locale_name("fr_FR"), None);
+    for (locale, language) in [
+        ("fr_FR", UiLanguage::French),
+        ("ru_RU.UTF-8", UiLanguage::Russian),
+        ("ar_EG", UiLanguage::Arabic),
+        ("de_DE", UiLanguage::German),
+        ("el_GR", UiLanguage::Greek),
+    ] {
+        assert_eq!(UiLanguage::from_locale_name(locale), Some(language));
+        assert_eq!(UiLanguage::from_key(language.key()), Some(language));
+        assert_eq!(
+            UiLanguage::from_selected_index(language.selected_index()),
+            language
+        );
+    }
+    assert_eq!(UiLanguage::from_locale_name("ja_JP"), None);
 }
 
 #[test]
 fn uses_first_supported_system_language_or_english() {
     assert_eq!(
-        UiLanguage::from_language_names(["fr_FR", "es_MX", "pt_BR"]),
+        UiLanguage::from_language_names(["ja_JP", "es_MX", "pt_BR"]),
         UiLanguage::Spanish
     );
     assert_eq!(
-        UiLanguage::from_language_names(["fr_FR", "C"]),
+        UiLanguage::from_language_names(["ja_JP", "C"]),
         UiLanguage::English
     );
 }
@@ -223,7 +237,7 @@ fn saved_language_preference_takes_precedence_over_system_language() {
         UiLanguage::Spanish
     );
     assert_eq!(
-        UiLanguage::from_preference(Some("invalid"), ["fr_FR"]),
+        UiLanguage::from_preference(Some("invalid"), ["ja_JP"]),
         UiLanguage::English
     );
 }
@@ -231,16 +245,8 @@ fn saved_language_preference_takes_precedence_over_system_language() {
 #[test]
 fn translates_existing_interface_copy_between_supported_languages() {
     for key in UI_TRANSLATION_KEYS {
-        for from in [
-            UiLanguage::Portuguese,
-            UiLanguage::English,
-            UiLanguage::Spanish,
-        ] {
-            for to in [
-                UiLanguage::Portuguese,
-                UiLanguage::English,
-                UiLanguage::Spanish,
-            ] {
+        for from in UiLanguage::ALL {
+            for to in UiLanguage::ALL {
                 let source_text = tr(from, key);
                 let canonical_key = UI_TRANSLATION_KEYS
                     .iter()

@@ -121,4 +121,5 @@ pub(crate) fn localize_learning_problem(
 }
 
 mod translations;
-use translations::{translate_interpreter_diagnostic, translate_interpreter_suggestion};
+pub(crate) use translations::translate_interpreter_diagnostic;
+use translations::translate_interpreter_suggestion;

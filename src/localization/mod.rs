@@ -96,7 +96,12 @@ struct InterfaceMessage {
 }
 
 fn interface_catalog(index: usize) -> &'static InterfaceCatalog {
-    static CATALOGS: [std::sync::OnceLock<InterfaceCatalog>; 3] = [
+    static CATALOGS: [std::sync::OnceLock<InterfaceCatalog>; 8] = [
+        std::sync::OnceLock::new(),
+        std::sync::OnceLock::new(),
+        std::sync::OnceLock::new(),
+        std::sync::OnceLock::new(),
+        std::sync::OnceLock::new(),
         std::sync::OnceLock::new(),
         std::sync::OnceLock::new(),
         std::sync::OnceLock::new(),
@@ -106,6 +111,11 @@ fn interface_catalog(index: usize) -> &'static InterfaceCatalog {
             ("en", include_str!("../../data/locales/en/ui.ftl")),
             ("pt-BR", include_str!("../../data/locales/pt-BR/ui.ftl")),
             ("es", include_str!("../../data/locales/es/ui.ftl")),
+            ("fr", include_str!("../../data/locales/fr/ui.ftl")),
+            ("ru", include_str!("../../data/locales/ru/ui.ftl")),
+            ("ar", include_str!("../../data/locales/ar/ui.ftl")),
+            ("de", include_str!("../../data/locales/de/ui.ftl")),
+            ("el", include_str!("../../data/locales/el/ui.ftl")),
         ][index];
         let mut messages = std::collections::HashMap::new();
         for line in source.lines().filter(|line| !line.is_empty()) {
@@ -160,6 +170,11 @@ pub(crate) fn interface_text(locale: &str, source_key: &str) -> Option<&'static 
     let index = match locale {
         "pt-BR" => 1,
         "es" => 2,
+        "fr" => 3,
+        "ru" => 4,
+        "ar" => 5,
+        "de" => 6,
+        "el" => 7,
         _ => 0,
     };
     let number = message_number(source_key);
@@ -167,6 +182,48 @@ pub(crate) fn interface_text(locale: &str, source_key: &str) -> Option<&'static 
         .format(number)
         .or_else(|_| interface_catalog(0).format(number))
         .ok()
+}
+
+pub(crate) fn diagnostic_text(locale: &str, english: &str) -> Option<String> {
+    static CATALOGS: [std::sync::OnceLock<Catalog>; 5] = [const { std::sync::OnceLock::new() }; 5];
+    let (index, name, source) = match locale {
+        "fr" => (
+            0,
+            "fr",
+            include_str!("../../data/locales/fr/diagnostics.ftl"),
+        ),
+        "ru" => (
+            1,
+            "ru",
+            include_str!("../../data/locales/ru/diagnostics.ftl"),
+        ),
+        "ar" => (
+            2,
+            "ar",
+            include_str!("../../data/locales/ar/diagnostics.ftl"),
+        ),
+        "de" => (
+            3,
+            "de",
+            include_str!("../../data/locales/de/diagnostics.ftl"),
+        ),
+        "el" => (
+            4,
+            "el",
+            include_str!("../../data/locales/el/diagnostics.ftl"),
+        ),
+        _ => return None,
+    };
+    let catalog = CATALOGS[index]
+        .get_or_init(|| Catalog::new(name, source).expect("valid diagnostic catalog"));
+    let id = format!("d-{:016x}", message_number(english));
+    let translated = catalog.format(&id, None).ok()?;
+    // Context fragments are appended to a quoted token.
+    Some(if english.starts_with(' ') {
+        format!(" {}", translated.trim())
+    } else {
+        translated
+    })
 }
 
 #[cfg(test)]
@@ -187,9 +244,17 @@ mod interface_tests {
             include_str!("../../data/locales/en/ui.ftl"),
             include_str!("../../data/locales/pt-BR/ui.ftl"),
             include_str!("../../data/locales/es/ui.ftl"),
+            include_str!("../../data/locales/fr/ui.ftl"),
+            include_str!("../../data/locales/ru/ui.ftl"),
+            include_str!("../../data/locales/ar/ui.ftl"),
+            include_str!("../../data/locales/de/ui.ftl"),
+            include_str!("../../data/locales/el/ui.ftl"),
         ];
         let expected = ids(sources[0]);
-        for (index, (locale, source)) in ["en", "pt-BR", "es"].into_iter().zip(sources).enumerate()
+        for (index, (locale, source)) in ["en", "pt-BR", "es", "fr", "ru", "ar", "de", "el"]
+            .into_iter()
+            .zip(sources)
+            .enumerate()
         {
             assert_eq!(ids(source), expected, "{locale}");
             let catalog = Catalog::new(locale, source).unwrap();
@@ -212,12 +277,46 @@ mod interface_tests {
     }
 
     #[test]
+    fn diagnostic_catalogs_cover_reference_messages() {
+        let reference = include_str!("../../data/locales/en/diagnostics.ftl");
+        let expected = ids(reference);
+        let sources = [
+            ("fr", include_str!("../../data/locales/fr/diagnostics.ftl")),
+            ("ru", include_str!("../../data/locales/ru/diagnostics.ftl")),
+            ("ar", include_str!("../../data/locales/ar/diagnostics.ftl")),
+            ("de", include_str!("../../data/locales/de/diagnostics.ftl")),
+            ("el", include_str!("../../data/locales/el/diagnostics.ftl")),
+        ];
+        for (locale, source) in sources {
+            assert_eq!(ids(source), expected, "{locale}");
+            let catalog = Catalog::new(locale, source).unwrap();
+            for id in &expected {
+                let translated = catalog.format(id, None).unwrap();
+                assert!(!translated.is_empty(), "{locale}: {id}");
+                if *id == "d-62682e0f76b52169" {
+                    assert!(translated.contains("%name%"), "{locale}: {id}");
+                }
+            }
+        }
+        for line in reference.lines() {
+            let (id, english) = line.split_once(" = ").unwrap();
+            assert_eq!(id, format!("d-{:016x}", message_number(english)));
+            for (locale, _) in sources {
+                assert!(diagnostic_text(locale, english).is_some(), "{locale}: {id}");
+            }
+        }
+    }
+
+    #[test]
     fn learning_catalogs_are_complete_and_independent_for_every_profile() {
         for language in crate::languages::model::Language::ALL {
             let messages = language.profile().messages;
             let expected = ids(messages.sources[0]);
             assert!(!expected.is_empty(), "{language:?}");
-            for (locale, source) in ["en", "pt-BR", "es"].into_iter().zip(messages.sources) {
+            for (locale, source) in ["en", "pt-BR", "es", "fr", "ru", "ar", "de", "el"]
+                .into_iter()
+                .zip(messages.sources)
+            {
                 assert_eq!(ids(source), expected, "{language:?}: {locale}");
                 let catalog = Catalog::new(locale, source).unwrap();
                 for id in &expected {
@@ -240,7 +339,7 @@ mod interface_tests {
 
     #[test]
     fn missing_learning_translation_falls_back_to_english() {
-        let messages = LearningMessages::new(["m-example = English", "", ""]);
+        let messages = LearningMessages::new(["m-example = English", "", "", "", "", "", "", ""]);
         assert_eq!(messages.format_id("es", "m-example"), "English");
         assert_eq!(messages.format_id("unknown", "m-example"), "English");
         assert_eq!(
@@ -251,8 +350,8 @@ mod interface_tests {
 }
 
 pub(crate) struct LearningMessages {
-    sources: [&'static str; 3],
-    catalogs: [std::sync::OnceLock<Catalog>; 3],
+    sources: [&'static str; 8],
+    catalogs: [std::sync::OnceLock<Catalog>; 8],
 }
 
 impl std::fmt::Debug for LearningMessages {
@@ -262,10 +361,15 @@ impl std::fmt::Debug for LearningMessages {
 }
 
 impl LearningMessages {
-    pub(crate) const fn new(sources: [&'static str; 3]) -> Self {
+    pub(crate) const fn new(sources: [&'static str; 8]) -> Self {
         Self {
             sources,
             catalogs: [
+                std::sync::OnceLock::new(),
+                std::sync::OnceLock::new(),
+                std::sync::OnceLock::new(),
+                std::sync::OnceLock::new(),
+                std::sync::OnceLock::new(),
                 std::sync::OnceLock::new(),
                 std::sync::OnceLock::new(),
                 std::sync::OnceLock::new(),
@@ -277,6 +381,11 @@ impl LearningMessages {
         let (index, name) = match locale {
             "pt-BR" => (1, "pt-BR"),
             "es" => (2, "es"),
+            "fr" => (3, "fr"),
+            "ru" => (4, "ru"),
+            "ar" => (5, "ar"),
+            "de" => (6, "de"),
+            "el" => (7, "el"),
             _ => (0, "en"),
         };
         self.catalogs[index].get_or_init(|| {

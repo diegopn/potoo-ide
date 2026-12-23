@@ -25,7 +25,7 @@
 - Run programs and inspect output in the same workspace.
 - Review diagnostics and learning guidance alongside the code, where available.
 - Step through execution for languages that support debugging.
-- Use the interface in Portuguese, English, or Spanish.
+- Use the interface in Portuguese, English, Spanish, French, Russian, Arabic, German, or Greek.
 
 ## Supported languages
 
@@ -108,7 +108,7 @@ Programming languages and educational environments under evaluation, with their 
 | [Robot Karol (German educational programming environment)](https://github.com/diegopn/potoo-robot-karol-interpreter) | `.robot-karol` |
 | [Hedy (multilingual gradual programming language)](https://github.com/diegopn/potoo-hedy-interpreter) | `.hedy` |
 
-These extension choices record the current naming plan for possible integrations; the candidates remain under evaluation and are not implementation commitments. AP CSP and Cambridge pseudocode are assessment notations rather than standalone programming languages. Robot Karol is a separate German learning environment from the Karel the Robot reference already listed above. The app interface is available in Portuguese, English, and Spanish.
+These extension choices record the current naming plan for possible integrations; the candidates remain under evaluation and are not implementation commitments. AP CSP and Cambridge pseudocode are assessment notations rather than standalone programming languages. Robot Karol is a separate German learning environment from the Karel the Robot reference already listed above. The app interface is available in Portuguese, English, Spanish, French, Russian, Arabic, German, and Greek.
 
 ## Install
 

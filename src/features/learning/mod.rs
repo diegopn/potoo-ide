@@ -6,7 +6,9 @@ mod facts;
 mod model;
 mod presentation;
 mod problem_presentation;
-pub(crate) use problem_presentation::localize_learning_problem;
+pub(crate) use problem_presentation::{
+    localize_learning_problem, translate_interpreter_diagnostic,
+};
 mod teaching;
 pub(crate) use teaching::{AssignmentSyntax, DimensionStyle, TeachingRules, TeachingSyntax};
 mod problems;

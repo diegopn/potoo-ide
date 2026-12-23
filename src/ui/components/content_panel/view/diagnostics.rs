@@ -48,7 +48,14 @@ pub(crate) fn show_diagnostics(
             diagnostic.language,
             &diagnostic.message,
             language,
-        );
+        )
+        .or_else(|| {
+            crate::features::learning::translate_interpreter_diagnostic(
+                &diagnostic.message,
+                language,
+                diagnostic.language,
+            )
+        });
         let display_message = localized.as_deref().unwrap_or(&diagnostic.message);
         button.set_tooltip_text(Some(display_message));
 

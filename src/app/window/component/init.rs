@@ -10,6 +10,13 @@ pub(super) fn init(
     root.set_default_size(980, 700);
     root.add_css_class("potoo-window");
     let preferences = load_preferences();
+    let direction = if preferences.ui_language == UiLanguage::Arabic {
+        gtk::TextDirection::Rtl
+    } else {
+        gtk::TextDirection::Ltr
+    };
+    gtk::Widget::set_default_direction(direction);
+    root.set_direction(direction);
     let saved_session = load_session();
     let unreadable_session = session_file().exists() && saved_session.is_none();
     let recovering_session = saved_session

@@ -1,6 +1,6 @@
 use super::*;
 
-pub(super) fn translate_interpreter_diagnostic(
+pub(crate) fn translate_interpreter_diagnostic(
     message: &str,
     language: UiLanguage,
     dialect: crate::language_api::Language,
@@ -9,14 +9,7 @@ pub(super) fn translate_interpreter_diagnostic(
         .diagnostic_translation
         .and_then(|translate| translate(message))
     {
-        return Some(
-            match language {
-                UiLanguage::English => english,
-                UiLanguage::Spanish => spanish,
-                UiLanguage::Portuguese => message,
-            }
-            .to_owned(),
-        );
+        return Some(localized_diagnostic(language, english, spanish, message));
     }
     let translated = match message {
         "divisão por zero" => ("Division by zero", "División por cero"),
@@ -172,6 +165,12 @@ pub(super) fn translate_interpreter_diagnostic(
                     UiLanguage::English => format!("Variable `{name}` is not declared"),
                     UiLanguage::Spanish => format!("La variable `{name}` no está declarada"),
                     UiLanguage::Portuguese => message.to_owned(),
+                    _ => crate::localization::diagnostic_text(
+                        language.key(),
+                        "Variable %name% is not declared",
+                    )
+                    .unwrap_or_else(|| "Variable %name% is not declared".to_owned())
+                    .replace("%name%", &format!("`{name}`")),
                 });
             }
             if let Some(translated) = translate_expected_token(message, language, dialect) {
@@ -180,11 +179,27 @@ pub(super) fn translate_interpreter_diagnostic(
             return None;
         }
     };
-    Some(match language {
-        UiLanguage::English => translated.0.to_owned(),
-        UiLanguage::Spanish => translated.1.to_owned(),
-        UiLanguage::Portuguese => message.to_owned(),
-    })
+    Some(localized_diagnostic(
+        language,
+        translated.0,
+        translated.1,
+        message,
+    ))
+}
+
+fn localized_diagnostic(
+    language: UiLanguage,
+    english: &str,
+    spanish: &str,
+    original: &str,
+) -> String {
+    match language {
+        UiLanguage::English => english.to_owned(),
+        UiLanguage::Spanish => spanish.to_owned(),
+        UiLanguage::Portuguese => original.to_owned(),
+        _ => crate::localization::diagnostic_text(language.key(), english)
+            .unwrap_or_else(|| english.to_owned()),
+    }
 }
 
 pub(super) fn translate_interpreter_suggestion(
@@ -269,15 +284,62 @@ fn translate_expected_token(
             .expected_context
             .and_then(|translate| translate(context))?,
     };
-    let (context, punctuation) = match language {
-        UiLanguage::English => (context_translation.0, "."),
-        UiLanguage::Spanish => (context_translation.1, "."),
-        UiLanguage::Portuguese => return Some(message.to_owned()),
+    if language == UiLanguage::Portuguese {
+        return Some(message.to_owned());
+    }
+    let context = if context_translation.0.is_empty() {
+        String::new()
+    } else {
+        localized_diagnostic(
+            language,
+            context_translation.0,
+            context_translation.1,
+            context,
+        )
     };
     let subject = match language {
-        UiLanguage::English => "Expected",
-        UiLanguage::Spanish => "Se esperaba",
-        UiLanguage::Portuguese => unreachable!(),
+        UiLanguage::English => "Expected".to_owned(),
+        UiLanguage::Spanish => "Se esperaba".to_owned(),
+        _ => crate::localization::diagnostic_text(language.key(), "Expected")
+            .unwrap_or_else(|| "Expected".to_owned()),
     };
-    Some(format!("{subject} '{token}'{context}{punctuation}"))
+    Some(format!("{subject} '{token}'{context}."))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::languages::model::Language;
+
+    #[test]
+    fn new_locales_translate_diagnostics_and_preserve_identifiers() {
+        for language in [
+            UiLanguage::French,
+            UiLanguage::Russian,
+            UiLanguage::Arabic,
+            UiLanguage::German,
+            UiLanguage::Greek,
+        ] {
+            let division =
+                translate_interpreter_diagnostic("divisão por zero", language, Language::Portugol)
+                    .expect("division diagnostic");
+            assert_ne!(division, "Division by zero", "{language:?}");
+            let variable = translate_interpreter_diagnostic(
+                "variável 'total' não declarada",
+                language,
+                Language::Portugol,
+            )
+            .expect("variable diagnostic");
+            assert!(variable.contains("total"), "{language:?}");
+            assert!(!variable.contains("%name%"), "{language:?}");
+            let expected = translate_interpreter_diagnostic(
+                "esperado ')' após a condição",
+                language,
+                Language::Portugol,
+            )
+            .expect("expected token diagnostic");
+            assert!(expected.contains("')'"), "{language:?}");
+            assert!(!expected.starts_with("Expected"), "{language:?}");
+        }
+    }
 }

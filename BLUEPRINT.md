@@ -91,7 +91,7 @@ Changes that cross this boundary require an ownership review and focused regress
 
 A language directory contains its profile declaration in `mod.rs`, runtime adapter, diagnostics, completion, learning rules and examples. Larger lexical implementations may use `syntax_analysis/`. Exclusive services such as Studio HTTP or Jerimum audio remain near their integration. Glossa retains its local `debug_vm/` and its equivalence tests.
 
-Pedagogical resources will live under the integration's `messages/` directory. Each language owns every explanation and auxiliary instruction. English, Portuguese and Spanish catalogs are kept independently for each integration.
+Pedagogical resources will live under the integration's `messages/` directory. Each language owns every explanation and auxiliary instruction. English, Portuguese, Spanish, French, Russian, Arabic, German and Greek catalogs are kept independently for each integration.
 
 `src/languages/profile.rs` remains the static profile lookup during migration. `project_templates.rs` composes starter models. Common types move incrementally from their current owners into `language_api/`. Preserve stored identity keys, extension recognition and template behavior.
 
@@ -139,7 +139,7 @@ Static code facts and runtime values retain their separate identities. Associate
 
 English is the reference language and every application message must have an English entry. A saved interface preference takes precedence over system language detection. When no supported system language is available, use English. Missing translations fall back to the English message.
 
-The selection code lives in `src/app/window/localization/`. General resources use single-line Fluent messages under `data/locales/`; the interface indexes literal messages and formats expressions on demand. Each integration owns its Fluent catalogs under `messages/`. Add entries to all supported locales and extend the catalog tests when introducing messages.
+The selection code lives in `src/app/window/localization/`. General resources use Fluent messages under `data/locales/`. The interface catalogs use single-line messages, and diagnostic fragments have separate catalogs. Arabic uses a right-to-left interface with a left-to-right source editor. The interface indexes literal messages and formats expressions on demand. Each integration owns its Fluent catalogs under `messages/`. Add entries to all supported locales and extend the catalog tests when introducing messages.
 
 Resources are authored in FTL files and included at build time. Catalogs are loaded on demand and retained for the process lifetime. The interface catalog is initialized once.
 

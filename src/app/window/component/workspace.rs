@@ -126,6 +126,7 @@ pub(super) fn build_workspace_ui(
     let suppress_source_changes = Rc::new(Cell::new(false));
 
     let code_view = sourceview5::View::with_buffer(&source_buffer);
+    code_view.set_direction(gtk::TextDirection::Ltr);
     apply_editor_preferences(
         &code_view,
         model.font_size,
