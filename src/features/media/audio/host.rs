@@ -1,6 +1,6 @@
 use std::cell::Cell;
 use std::collections::HashMap;
-use std::path::{Component, Path, PathBuf};
+use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::time::Duration;
 
@@ -235,26 +235,14 @@ fn wait_until_prepared(media: &gtk::MediaFile) -> Result<(), String> {
 }
 
 fn resolve_audio_path(root: Option<&Path>, relative: &str) -> Result<PathBuf, String> {
-    let root = root.ok_or_else(|| "abra um projeto para carregar arquivos de áudio".to_owned())?;
-    let root = std::fs::canonicalize(root)
-        .map_err(|error| format!("pasta do projeto indisponível: {error}"))?;
-    let relative_path = Path::new(relative);
-    if relative_path.is_absolute()
-        || relative_path.components().any(|component| {
-            matches!(
-                component,
-                Component::ParentDir | Component::RootDir | Component::Prefix(_)
-            )
+    use crate::features::project_paths::{PathError, PathPolicy, resolve};
+    resolve(root, relative, PathPolicy::ExistingFile)
+        .and_then(|path| path.ok_or(PathError::Missing))
+        .map_err(|error| match error {
+            PathError::NoRoot => "abra um projeto para carregar arquivos de áudio".to_owned(),
+            PathError::Io(error) => format!("arquivo de áudio indisponível: {error}"),
+            _ => "o caminho de áudio deve apontar para um arquivo do projeto".to_owned(),
         })
-    {
-        return Err("o caminho de áudio deve permanecer dentro do projeto".to_owned());
-    }
-    let path = std::fs::canonicalize(root.join(relative_path))
-        .map_err(|error| format!("arquivo de áudio indisponível: {error}"))?;
-    if !path.starts_with(root) || !path.is_file() {
-        return Err("o caminho de áudio deve apontar para um arquivo do projeto".to_owned());
-    }
-    Ok(path)
 }
 
 #[cfg(test)]

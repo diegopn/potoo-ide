@@ -68,20 +68,15 @@ jobs:
             org.freedesktop.Sdk.Extension.rust-stable//26.08
       - name: Prepare Linux Flatpak signing
         id: linux_signing
-        if: >-
-          (github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')) ||
-          (github.event_name == 'pull_request' &&
-           github.event.pull_request.merged == true &&
-           startsWith(github.event.pull_request.title, 'Release v')) ||
-          github.event_name == 'workflow_dispatch'
         env:
           LINUX_FLATPAK_GPG_PRIVATE_KEY_BASE64: ${{ secrets.LINUX_FLATPAK_GPG_PRIVATE_KEY_BASE64 }}
+          EXPECTED_LINUX_GPG_FINGERPRINT: ${{ vars.LINUX_FLATPAK_GPG_FINGERPRINT }}
         run: packaging/linux/prepare-signing.sh
       - name: Build and smoke-check Flatpak bundle
         run: |
           packaging/linux/build-flatpak.sh
           bundle="target/packages/linux-${FLATPAK_ARCH}/Potoo-IDE-$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -n1)-linux-${FLATPAK_ARCH}.flatpak"
-          flatpak --user install --assumeyes --noninteractive --bundle "$bundle"
+          flatpak --user install --assumeyes --noninteractive --bundle --gpg-file="${POTOO_FLATPAK_GPG_PUBLIC_KEY:?}" "$bundle"
           app_location="$(flatpak --user info --show-location io.github.diegopn.potooide)"
           test -x "$app_location/files/bin/potoo-ide"
       - name: Remove Linux Flatpak signing key
@@ -185,11 +180,13 @@ jobs:
         env:
           WINDOWS_CODESIGN_PFX_BASE64: ${{ secrets.WINDOWS_CODESIGN_PFX_BASE64 }}
           WINDOWS_CODESIGN_PFX_PASSWORD: ${{ secrets.WINDOWS_CODESIGN_PFX_PASSWORD }}
+          EXPECTED_WINDOWS_THUMBPRINT: ${{ vars.WINDOWS_CODESIGN_THUMBPRINT }}
           WINDOWS_CODESIGN_TIMESTAMP_URL: ${{ vars.WINDOWS_CODESIGN_TIMESTAMP_URL }}
         run: ./packaging/windows/Sign-StagedRuntime.ps1 -StagePath "target/packages/windows/stage"
       - name: Build Windows installer
         shell: pwsh
         env:
+          EXPECTED_WINDOWS_THUMBPRINT: ${{ vars.WINDOWS_CODESIGN_THUMBPRINT }}
           WINDOWS_CODESIGN_SIGNED: ${{ steps.windows_signing.outputs.signed }}
           WINDOWS_CODESIGN_THUMBPRINT: ${{ steps.windows_signing.outputs.thumbprint }}
           WINDOWS_CODESIGN_TIMESTAMP_URL: ${{ vars.WINDOWS_CODESIGN_TIMESTAMP_URL }}
@@ -197,6 +194,7 @@ jobs:
           $version = (Select-String -Path Cargo.toml -Pattern '^version = "([^"]+)"').Matches[0].Groups[1].Value
           $iscc = "C:\Program Files (x86)\Inno Setup 6\ISCC.exe"
           $arguments = @("/DAppVersion=$version")
+          if ($env:WINDOWS_CODESIGN_SIGNED -ne "true") { throw "Verified signing credentials are required." }
           if ($env:WINDOWS_CODESIGN_SIGNED -eq "true") {
             $timestampUrl = $env:WINDOWS_CODESIGN_TIMESTAMP_URL
             if (-not $timestampUrl) { $timestampUrl = "http://timestamp.digicert.com" }
@@ -206,11 +204,16 @@ jobs:
           }
           & $iscc @arguments "packaging\windows\PotooIDE.iss"
           if ($LASTEXITCODE -ne 0) { throw "Inno Setup failed." }
+          if ($env:WINDOWS_CODESIGN_SIGNED -ne "true") { throw "Verified signing credentials are required." }
           if ($env:WINDOWS_CODESIGN_SIGNED -eq "true") {
             $installer = Get-ChildItem "target\packages\windows\Potoo-IDE-$version-windows-x64-setup.exe" -ErrorAction Stop
             $signTool = Get-Command signtool.exe -ErrorAction Stop
             & $signTool.Source verify /pa /v $installer.FullName
             if ($LASTEXITCODE -ne 0) { throw "The Windows x64 installer signature did not verify." }
+            $signature = Get-AuthenticodeSignature -FilePath $installer.FullName
+            if ($signature.Status -ne "Valid" -or $signature.SignerCertificate.Thumbprint -ne $env:EXPECTED_WINDOWS_THUMBPRINT) {
+              throw "The Windows x64 installer signing identity did not verify."
+            }
           }
       - name: Remove Windows signing certificate
         if: always() && steps.windows_signing.outputs.thumbprint != ''
@@ -322,11 +325,13 @@ jobs:
         env:
           WINDOWS_CODESIGN_PFX_BASE64: ${{ secrets.WINDOWS_CODESIGN_PFX_BASE64 }}
           WINDOWS_CODESIGN_PFX_PASSWORD: ${{ secrets.WINDOWS_CODESIGN_PFX_PASSWORD }}
+          EXPECTED_WINDOWS_THUMBPRINT: ${{ vars.WINDOWS_CODESIGN_THUMBPRINT }}
           WINDOWS_CODESIGN_TIMESTAMP_URL: ${{ vars.WINDOWS_CODESIGN_TIMESTAMP_URL }}
         run: ./packaging/windows/Sign-StagedRuntime.ps1 -StagePath "target/packages/windows/stage"
       - name: Build Windows ARM64 installer
         shell: pwsh
         env:
+          EXPECTED_WINDOWS_THUMBPRINT: ${{ vars.WINDOWS_CODESIGN_THUMBPRINT }}
           WINDOWS_CODESIGN_SIGNED: ${{ steps.windows_signing.outputs.signed }}
           WINDOWS_CODESIGN_THUMBPRINT: ${{ steps.windows_signing.outputs.thumbprint }}
           WINDOWS_CODESIGN_TIMESTAMP_URL: ${{ vars.WINDOWS_CODESIGN_TIMESTAMP_URL }}
@@ -334,6 +339,7 @@ jobs:
           $version = (Select-String -Path Cargo.toml -Pattern '^version = "([^"]+)"').Matches[0].Groups[1].Value
           $iscc = "C:\Program Files (x86)\Inno Setup 6\ISCC.exe"
           $arguments = @("/DAppVersion=$version", "/DAppArchitecture=arm64", "/DAppAllowedArchitecture=arm64", "/DAppInstallArchitecture=arm64")
+          if ($env:WINDOWS_CODESIGN_SIGNED -ne "true") { throw "Verified signing credentials are required." }
           if ($env:WINDOWS_CODESIGN_SIGNED -eq "true") {
             $timestampUrl = $env:WINDOWS_CODESIGN_TIMESTAMP_URL
             if (-not $timestampUrl) { $timestampUrl = "http://timestamp.digicert.com" }
@@ -343,11 +349,16 @@ jobs:
           }
           & $iscc @arguments "packaging\windows\PotooIDE.iss"
           if ($LASTEXITCODE -ne 0) { throw "Inno Setup failed for Windows ARM64." }
+          if ($env:WINDOWS_CODESIGN_SIGNED -ne "true") { throw "Verified signing credentials are required." }
           if ($env:WINDOWS_CODESIGN_SIGNED -eq "true") {
             $installer = Get-ChildItem "target\packages\windows\Potoo-IDE-$version-windows-arm64-setup.exe" -ErrorAction Stop
             $signTool = Get-Command signtool.exe -ErrorAction Stop
             & $signTool.Source verify /pa /v $installer.FullName
             if ($LASTEXITCODE -ne 0) { throw "The Windows ARM64 installer signature did not verify." }
+            $signature = Get-AuthenticodeSignature -FilePath $installer.FullName
+            if ($signature.Status -ne "Valid" -or $signature.SignerCertificate.Thumbprint -ne $env:EXPECTED_WINDOWS_THUMBPRINT) {
+              throw "The Windows ARM64 installer signing identity did not verify."
+            }
           }
       - name: Remove Windows signing certificate
         if: always() && steps.windows_signing.outputs.thumbprint != ''
@@ -368,7 +379,7 @@ jobs:
     runs-on: macos-15
     outputs:
       signed: ${{ steps.apple_signing.outputs.signed }}
-      notarized: ${{ steps.apple_signing.outputs.notarized }}
+      notarized: ${{ steps.apple_notarization.outputs.notarized }}
     env:
       MACOS_ARCH: arm64
     steps:
@@ -411,13 +422,15 @@ jobs:
           POTOO_SKIP_STAGING: "true"
         run: packaging/macos/build-dmg.sh
       - name: Sign and notarize Apple Silicon DMG
-        if: steps.apple_signing.outputs.notarized == 'true'
+        id: apple_notarization
         run: |
           version="$(sed -n 's/^version = \"\(.*\)\"/\1/p' Cargo.toml | head -n1)"
           packaging/macos/notarize-dmg.sh "target/packages/macos-arm64/Potoo-IDE-${version}-macos-arm64.dmg"
+          echo "notarized=true" >> "$GITHUB_OUTPUT"
       - name: Validate Apple Silicon app bundle
         env:
           POTOO_MACOS_SIGNED: ${{ steps.apple_signing.outputs.signed }}
+          EXPECTED_APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
         run: |
           app="target/packages/macos-arm64/stage/Potoo IDE.app"
           contents="$app/Contents"
@@ -463,10 +476,11 @@ jobs:
           dmg=(target/packages/macos-arm64/Potoo-IDE-*-macos-arm64.dmg)
           hdiutil verify "${dmg[0]}"
           test -x "$contents/MacOS/PotooIDE"
-          if [[ "$POTOO_MACOS_SIGNED" == "true" ]]; then
-            codesign --verify --deep --strict --verbose=2 "$app"
-            xcrun stapler validate "${dmg[0]}"
-          fi
+          test "$POTOO_MACOS_SIGNED" = true
+          : "${EXPECTED_APPLE_TEAM_ID:?}"
+          codesign --verify --deep --strict --verbose=2 -R "anchor apple generic and certificate leaf[subject.OU] = \"$EXPECTED_APPLE_TEAM_ID\"" "$app"
+          codesign --verify --strict --verbose=2 -R "anchor apple generic and certificate leaf[subject.OU] = \"$EXPECTED_APPLE_TEAM_ID\"" "${dmg[0]}"
+          xcrun stapler validate "${dmg[0]}"
       - name: Remove Apple signing credentials
         if: always()
         run: packaging/macos/cleanup-signing.sh
@@ -495,14 +509,9 @@ jobs:
           merge-multiple: true
       - name: Prepare Linux release signature
         id: release_signing
-        if: >-
-          (github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')) ||
-          (github.event_name == 'pull_request' &&
-           github.event.pull_request.merged == true &&
-           startsWith(github.event.pull_request.title, 'Release v')) ||
-          github.event_name == 'workflow_dispatch'
         env:
           LINUX_FLATPAK_GPG_PRIVATE_KEY_BASE64: ${{ secrets.LINUX_FLATPAK_GPG_PRIVATE_KEY_BASE64 }}
+          EXPECTED_LINUX_GPG_FINGERPRINT: ${{ vars.LINUX_FLATPAK_GPG_FINGERPRINT }}
         run: packaging/linux/prepare-signing.sh
       - name: Build Figshare archive and release checksums
         env:
@@ -514,49 +523,44 @@ jobs:
           WINDOWS_ARM64_SIGNED: ${{ needs['windows-arm64-installer'].outputs.signed }}
         run: |
           set -euo pipefail
+          [[ "$LINUX_SIGNED" == true && "$WINDOWS_X64_SIGNED" == true &&
+             "$WINDOWS_ARM64_SIGNED" == true && "$MACOS_SIGNED" == true &&
+             "$MACOS_NOTARIZED" == true ]] || {
+            echo "All platform signatures and notarization must be verified." >&2
+            exit 1
+          }
+          [[ "$LINUX_GPG_FINGERPRINT" == "$POTOO_FLATPAK_GPG_FINGERPRINT" ]] || {
+            echo "Linux signing identity differs between build and assembly." >&2
+            exit 1
+          }
           version="$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -n1)"
           platforms=()
           macos_note=""
           windows_note=""
           linux_note=""
-          has_macos_package=false
           for package in package-files/Potoo-IDE-*; do
             case "$package" in
               *-windows-x64-setup.exe) platforms+=("Windows x64") ;;
               *-windows-arm64-setup.exe) platforms+=("Windows ARM64") ;;
               *-macos-arm64.dmg)
                 platforms+=("Apple Silicon macOS")
-                has_macos_package=true
                 ;;
               *-linux-x86_64.flatpak) platforms+=("Linux x86_64 (Flatpak)") ;;
               *-linux-aarch64.flatpak) platforms+=("Linux ARM64 (Flatpak)") ;;
             esac
           done
-          if [[ "$has_macos_package" == true ]]; then
-            if [[ "$MACOS_SIGNED" == "true" && "$MACOS_NOTARIZED" == "true" ]]; then
-              macos_note="The macOS Apple Silicon app is signed with Developer ID and notarized."
-            elif [[ "$MACOS_SIGNED" == "true" ]]; then
-              macos_note="The macOS Apple Silicon app is signed with Developer ID but is not notarized."
-            else
-              macos_note="The macOS Apple Silicon installer is not signed or notarized."
-            fi
-          fi
-          if [[ "$WINDOWS_X64_SIGNED" == "true" && "$WINDOWS_ARM64_SIGNED" == "true" ]]; then
-            windows_note="The Windows x64 and ARM64 installers are code-signed."
-          elif [[ "$WINDOWS_X64_SIGNED" == "true" ]]; then
-            windows_note="The Windows x64 installer is code-signed; the Windows ARM64 installer is not."
-          elif [[ "$WINDOWS_ARM64_SIGNED" == "true" ]]; then
-            windows_note="The Windows ARM64 installer is code-signed; the Windows x64 installer is not."
-          else
-            windows_note="The Windows installers are not code-signed."
-          fi
-          if [[ "$LINUX_SIGNED" == "true" ]]; then
-            linux_note="The Linux Flatpak bundles and SHA256SUMS are GPG-signed. Key fingerprint: ${LINUX_GPG_FINGERPRINT}."
-            checksum_note="Import Potoo-IDE-release-signing-key.asc, compare its fingerprint with this release note, run gpg --verify SHA256SUMS.asc SHA256SUMS, then verify the download hashes."
-          else
-            linux_note="The Linux Flatpak bundles are not GPG-signed."
-            checksum_note="This build has no GPG checksum signature; use SHA256SUMS to verify download hashes."
-          fi
+          for suffix in windows-x64-setup.exe windows-arm64-setup.exe macos-arm64.dmg linux-x86_64.flatpak linux-aarch64.flatpak; do
+            files=(package-files/Potoo-IDE-*-"$suffix")
+            [[ ${#files[@]} == 1 && -s "${files[0]}" ]] || {
+              echo "Expected one installer for $suffix." >&2
+              exit 1
+            }
+          done
+          [[ ${#platforms[@]} == 5 ]] || { echo "Unexpected installer set." >&2; exit 1; }
+          macos_note="The macOS Apple Silicon app is signed with Developer ID and notarized."
+          windows_note="The Windows x64 and ARM64 installers are code-signed."
+          linux_note="The Linux Flatpak bundles and SHA256SUMS are GPG-signed. Key fingerprint: ${LINUX_GPG_FINGERPRINT}."
+          checksum_note="Import Potoo-IDE-release-signing-key.asc, compare its fingerprint with this release note, run gpg --verify SHA256SUMS.asc SHA256SUMS, then verify the download hashes."
           if ((${#platforms[@]} == 0)); then
             echo "No installer packages were downloaded." >&2
             exit 1

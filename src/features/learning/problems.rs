@@ -116,7 +116,8 @@ fn statement_positions(
     first_column: usize,
     language: Language,
 ) -> Vec<(usize, usize)> {
-    let universal_line_endings = !matches!(language, Language::Calango | Language::Mapler);
+    let universal_line_endings = language.profile().lexer.line_endings
+        == crate::features::source::LineEndingPolicy::Universal;
     let mut positions = Vec::with_capacity(characters.len());
     let (mut line, mut column) = (first_line, first_column);
     let mut previous_was_carriage_return = false;

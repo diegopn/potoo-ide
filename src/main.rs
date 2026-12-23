@@ -2,7 +2,9 @@
 
 mod app;
 mod features;
+mod language_api;
 mod languages;
+mod localization;
 mod ui;
 
 use gtk::prelude::*;

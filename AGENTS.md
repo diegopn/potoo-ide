@@ -1,48 +1,107 @@
 # Project Guidance
 
-## Product and supported scope
+## Approved architecture and task entry
 
-- Potoo IDE is a desktop IDE for students learning programming logic and for the teachers who support them.
-- Portugol dialects remain a central learning focus, alongside other implemented educational profiles.
-- The application currently exposes nine language profiles: Portugol Studio 2.0, VisuAlg, G-Portugol, Portugol Mapler, Calango, PSeInt, AP CSP pseudocode, SL/SLE, and Potigol.
-- Keep language categories accurate. AP CSP is an educational pseudocode notation, and Potigol is a separate educational language rather than a Portugol dialect.
-- `README.md` distinguishes implemented profiles from candidates. Do not describe a candidate integration as available.
-- Language capabilities vary. Check `src/languages/profile.rs` and the relevant adapter before describing completion, learning guidance, or debugging as supported.
-- Do not describe an interpreter, debugger, or cross-platform installer as available unless it is implemented and verified.
+This guide defines the operating rules for the approved architectural migration. Read [BLUEPRINT.md](BLUEPRINT.md) for module ownership, data flows and migration status. In this workspace, the local plan at `docs/revisao-arquitetural/plano.md` contains the task order, acceptance criteria and individual prompts.
 
-## Technology and platforms
+The documentation adoption is T00. It precedes the performance baseline in T01. Follow the dependencies of the authorized task or full implementation plan. Complete a task's checks before marking it done and moving to its consumers. Continue routine implementation within the scope already authorized.
 
-- The application is written in Rust and uses GTK 4.20 with Relm4 0.11. The interface does not use Libadwaita.
-- Linux, Windows, and macOS are target platforms. Keep platform-specific behavior behind the existing Rust `cfg` boundaries and avoid GNOME-only assumptions in shared UI.
-- Preserve the current dependency choices and keep `Cargo.lock` synchronized with `Cargo.toml`. Use locked Cargo commands for release validation.
-- Report which platform checks were run. Do not claim Windows or macOS validation without building or running on those platforms.
+BLUEPRINT identifies the implemented boundaries and remaining verification. Keep changes compilable and preserve compatibility where consumers still use an existing path.
 
-## Architecture and ownership
+## Permanent workspace rules
 
-- `src/main.rs` initializes GTK, registers bundled fonts and icons, loads the application stylesheet, and starts the Relm4 application.
-- Main-window state and workflows live under `src/app/window/`. Relm4 initialization, message handling, and view synchronization are separated under `src/app/window/component/`.
-- Reusable GTK components live in `src/ui/components/`. Keep component-specific view and model code with its component where practical.
-- Cross-cutting execution, diagnostics, debugging, learning, and media behavior lives in `src/features/`.
-- Language profiles and IDE adapters live in `src/languages/`. Keep dialect-specific behavior with its language integration.
-- Interpreter implementations are maintained in separate repositories. Change an interpreter repository only when the user explicitly requests it; keep IDE adapters and integration work in this repository.
+- Check the branch and working tree before editing. Stay on the current branch and preserve preexisting changes. Use neutral, task-based names when branch creation is explicitly authorized.
+- Keep changes local unless commits or publication are explicitly authorized.
+- Keep authored text, metadata and publications free of automated-assistant, model and provider names and contribution claims. Preserve human author identities. Review every changed file, diff, identity, message and trailer before an authorized Git mutation or publication.
+- Keep interpreter repositories independent and untouched during IDE work. Implement adapters and integration changes in this repository. Record any limitation of the available interpreter API.
+- Keep internal planning, measurements and one-off artifacts in the ignored `docs/` directory. Preserve its exclusion from version control.
 
-## Interface and visual design
+## Product, technology and platforms
 
-- Treat `docs/mockups/potoo-interface-study.html` as the visual reference for layout, colors, typography, and component states.
-- Keep the interface platform-neutral and visually consistent across Linux desktop environments, Windows, and macOS. Use GTK widgets with Potoo-owned styling.
-- Preserve light and dark themes and keep their color tokens and component states in `data/potoo.css` aligned with the mockup.
-- Prefer scoped `potoo-*` CSS classes. Avoid broad widget selectors that unintentionally restyle unrelated controls.
-- Preserve the established square-corner visual language, neutral large surfaces, and restrained green accent.
+Potoo IDE serves students learning programming logic and the teachers who support them. The current registry contains thirteen profiles and fourteen starter models.
 
-## Project files and documentation
+The profiles are Portugol Studio 2.0, VisuAlg, G-Portugol, Portugol Mapler, Calango, Potigol, PSeInt, SL/SLE, AP CSP pseudocode, Glossa, Cambridge pseudocode, AlgoBox and LSE. Potigol is an educational language. AP CSP and Cambridge are educational pseudocode notations. Keep the categories and implemented capabilities accurate in public descriptions.
 
-- Keep public-facing Markdown documentation in English.
-- `docs/` contains internal notes, audits, and mockups. It is intentionally excluded from version control; keep internal measurements there and do not force-add them or place them at the repository root.
-- Preserve root-level public project documents, the Flatpak manifest, packaging files, and `.github/` configuration when making unrelated changes.
-- Package application resources under `data/` or the relevant platform packaging directory. Keep one-off previews and measurement artifacts out of the tracked repository unless the user explicitly asks to include them.
+Classic and Jerimum are starter models of one Potigol profile. Cambridge uses one profile and the existing interpreter API. Preserve these choices when extending templates.
 
-## Release and verification
+The application uses Rust, GTK 4.20 and Relm4 0.11 with Potoo-owned styling. Linux, Windows and macOS are target platforms. Keep platform-specific work behind the existing `cfg` boundaries and packaging scripts. Describe a platform or capability as verified only after the relevant checks.
 
-- `.github/workflows/release-installers.yml` builds platform installers. `.github/RELEASE_SIGNING.md` documents optional signing credentials and verification; never commit certificates, private keys, passwords, or decoded signing material.
-- Format Rust changes with `cargo fmt --all` and check the Linux build with `cargo check --locked` when appropriate.
-- Run and report only the checks needed for the requested change. Do not claim a check passed unless it was run on the relevant tree and platform.
+Preserve dependency choices unless an approved task demonstrates a concrete benefit. Keep `Cargo.lock` synchronized with `Cargo.toml` and use locked validation commands. The localization format is evaluated in T15 before its migration.
+
+## Responsibility map
+
+| Responsibility | Owner |
+|---|---|
+| Bootstrap, fonts, icons and bundled runtime setup | `src/main.rs` |
+| Document, project and preference state | `src/app/window/` |
+| Relm4 initialization, messages and view synchronization | `src/app/window/component/` |
+| Widget construction and presentation | `src/ui/components/` |
+| Language-specific adapters, rules, examples and teaching content | The corresponding directory under `src/languages/` |
+| Static profile lookup and template composition | `src/languages/profile.rs` and `project_templates.rs` |
+| Independent identity, diagnostic and execution contracts | `src/language_api/` |
+| Pure source operations and coordinates | `src/features/source/` |
+| Analysis, execution, debugging and media coordination | `src/features/` |
+| Message resolution and interface-language selection | `src/localization/` and system selection in `src/app/window/localization/` |
+| General translation resources | `data/locales/` |
+| Pedagogical translation resources | Each integration's `messages/` directory |
+
+Use small contracts with explicit ownership. Contract modules contain platform-independent types and operations. Keep widget state and interpreter-specific value types in their owning modules. Pure source utilities may be used by both integrations and feature coordinators. Integration adapters call host operations through contracts implemented by the IDE.
+
+## Adding or extending an integration
+
+1. Inspect the interpreter API and the existing profile. Establish which capabilities the integration actually provides.
+2. Implement its adapter, lexical configuration, diagnostics, completion, examples and teaching rules inside its language directory. Keep exclusive libraries and simulator behavior with that integration.
+3. Add the identity, profile lookup and starter template using the existing registries. Preserve saved keys and extension behavior. Introduce a shared capability only when an actual consumer requires it.
+4. Add focused regression tests beside the owning code. Exercise shared contracts for every declared capability. Register tests through the existing Rust test modules.
+5. Give each integration its own pedagogical messages, including auxiliary instructions. Add English, Portuguese and Spanish resources when migrating to external catalogs.
+6. Update the public profile list and BLUEPRINT when supported behavior or responsibilities change. Keep candidates identified separately in README.
+
+A new model of an existing language should reuse its profile when semantics and capabilities remain the same. Future variants with distinct semantics require a specific design decision.
+
+## Reuse, learning and debugging
+
+Share behavior when real consumers have equivalent semantics and tests cover their differences. Preserve small duplications when a common implementation would obscure the rules. Introduce files and abstractions for defined responsibilities with actual consumers.
+
+The integration selects its learning explanation. The common service coordinates analysis and the UI presents structured results. Each language owns all of its pedagogical texts and translations.
+
+Background results carry document, revision and language identity. Execution events carry session identity. The approved Debug behavior ends the session when its source document is edited, clears the highlight and rejects late events. T06 implements that behavior. Editing another document preserves the active session.
+
+Step debugging is optional. Preserve existing support and prepare contracts for later expansion of Cambridge, AlgoBox and LSE. Test observable equivalence between normal and debug execution where supported, especially for Glossa's local debug machine.
+
+## Localization
+
+A saved interface preference takes precedence. Otherwise select a supported system language and fall back to English. English is the reference language and must cover every application message. Validate missing identifiers, duplicate identifiers, parameters and resource references.
+
+External text resources are included in the distribution. General interface messages belong to their domains. Pedagogical messages belong to their integration, even when wording coincides. Preserve program output, code, operators, identifiers and values. For free-form interpreter diagnostics, retain the original text and translate only reliably recognized messages.
+
+Use the T17 Studio 2.0 migration to verify the full learning flow before T18–T29. Remove transitional calls only after their consumers migrate.
+
+## Performance and code quality
+
+Preserve the existing optimizations for response latency, RAM, CPU, GPU and installed size. Review ownership, error handling, cancellation, allocations, copies, queues and redraws as part of changes to critical paths. Prefer straightforward implementations and optimize measured bottlenecks.
+
+T01 records the exact working tree used for the build, including local changes and new source files. Compare affected workloads on equivalent hardware, build settings and inputs. Record cold and warm startup, editing response, analysis, cancellation, idle activity and resource use where relevant.
+
+Measure installed or packaged files per platform. Report shared runtimes separately. Exclude build directories and dependency caches from installation measurements. Record unavailable GPU or platform measurements as limitations.
+
+Derive tolerances from repeated baseline measurements and observed variability. Investigate regressions and document any deliberate trade-off required for correctness or security. Require evidence for performance claims. Keep blocking work off the UI thread, cancel superseded work and bound retained snapshots and queues. Preserve incremental updates and on-demand initialization where already implemented.
+
+## Interface and resources
+
+Preserve the current visual design, square corners, neutral surfaces, restrained green accent and light and dark themes. Prefer scoped `potoo-*` classes in `data/potoo.css`. Check keyboard navigation and accessibility when changing component behavior.
+
+The local visual reference is `docs/mockups/potoo-interface-study.html` when available. The current workspace lacks that file. Use the implemented UI and stylesheet as the working reference until it is available.
+
+Keep platform-neutral widgets and component-owned state together. Introduce component-specific events where they reduce concrete dependencies. Package application assets under `data/` or the appropriate platform directory. Pedagogical catalogs remain with their integrations and are bundled by the localization implementation.
+
+## Verification, distribution and documentation
+
+Format changed Rust with `cargo fmt --all`. Use `cargo fmt --all -- --check`, `cargo check --locked` and focused tests as appropriate. Run shared contracts when changing a shared boundary. Confirm that test filters execute the intended cases and run GTK tests in the required environment. Report the tree and platforms checked.
+
+Every distributable installer must pass signature and expected-identity verification before upload, including manual validation builds. Require macOS notarization as well. The workflow and packaging scripts enforce these requirements. Inspect the current configuration when changing release behavior. Keep credentials in authorized protected storage and clean temporary signing material. Development compilation and tests remain available when credentials are missing, while installer distribution stays blocked.
+
+T33 enables network access for Studio HTTP programs in the installed Flatpak. Preserve request limits and cancellation, and verify the packaged behavior.
+
+Update this guide when procedures change and BLUEPRINT when boundaries, contracts or migration status change. Public Markdown stays in English. Maintain the local checklist with evidence and pending checks. Historical proposals under `docs/revisao-arquitetural/propostas/` record earlier drafts. The root documents provide the active guidance.
+
+Resolve routine implementation differences within the authorized scope. If a discrepancy requires changing an approved contract, compatibility guarantee or product decision, pause that part for review and continue independent authorized work.

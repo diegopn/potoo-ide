@@ -1,7 +1,7 @@
 use std::ops::Range;
 
 use super::lexer;
-use crate::languages::source::{
+use crate::features::source::{
     SourceIndex, SourceToken, SourceTokenKind, StatementRules, mask_range_preserving_positions,
     statement_range_with_next_line_continuations, token_text,
 };
@@ -106,7 +106,7 @@ fn has_same_line_equals(source: &str, tokens: &[SourceToken], start: usize) -> b
 #[cfg(test)]
 mod tests {
     use super::{debugger_prefix, mask_diagnostic_statement, statement_range};
-    use crate::languages::source::SourceIndex;
+    use crate::features::source::SourceIndex;
     use potoo_potigol_interpreter::parse;
     use std::time::{Duration, Instant};
 

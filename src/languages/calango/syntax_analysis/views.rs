@@ -1,5 +1,5 @@
 use super::{lexer, structure};
-use crate::languages::source::SourceIndex;
+use crate::features::source::SourceIndex;
 
 pub(crate) fn mask_diagnostic_statement(
     source: &str,

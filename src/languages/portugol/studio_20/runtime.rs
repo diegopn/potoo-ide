@@ -1,5 +1,8 @@
+use gtk::gio::prelude::CancellableExt;
+use std::collections::HashMap;
 use std::fs::{self, File, OpenOptions};
 use std::io::{Cursor, Read, Write};
+use std::ops::{Deref, DerefMut};
 use std::sync::mpsc::RecvTimeoutError;
 use std::time::Duration;
 
@@ -9,12 +12,39 @@ use super::files::{
 };
 use super::http::MAX_HTTP_BODY_BYTES;
 use crate::features::execution::{
-    ControlAction, DiagnosticKind, ExecutionDiagnostic, ExecutionEvent, HostRequest, InputPrompt,
-    MAX_FILE_BYTES, STOP_SENTINEL, WorkerIo,
+    ControlAction, DiagnosticKind, ExecutionDiagnostic, ExecutionEvent, HostRequest, HostValue,
+    InputPrompt, MAX_FILE_BYTES, STOP_SENTINEL, WorkerIo,
 };
 use potoo_portugol_interpreter as portugol;
 
-impl portugol::RuntimeIo for WorkerIo {
+pub(crate) struct StudioHost<'a> {
+    io: &'a mut WorkerIo,
+    open_portugol_files: HashMap<i64, OpenPortugolFile>,
+}
+
+impl<'a> StudioHost<'a> {
+    pub(crate) fn new(io: &'a mut WorkerIo) -> Self {
+        Self {
+            io,
+            open_portugol_files: HashMap::new(),
+        }
+    }
+}
+
+impl Deref for StudioHost<'_> {
+    type Target = WorkerIo;
+    fn deref(&self) -> &Self::Target {
+        self.io
+    }
+}
+
+impl DerefMut for StudioHost<'_> {
+    fn deref_mut(&mut self) -> &mut Self::Target {
+        self.io
+    }
+}
+
+impl portugol::RuntimeIo for StudioHost<'_> {
     fn write(&mut self, text: &str) {
         self.write_limited(text);
     }
@@ -283,7 +313,13 @@ impl portugol::RuntimeIo for WorkerIo {
         &mut self,
         request: portugol::HttpRequest,
     ) -> Result<portugol::HttpResponse, String> {
-        self.http_request(request)
+        let result = super::http::send_http_request_cancellable(request, Some(&self.cancellable));
+        if self.cancellable.is_cancelled() {
+            self.stopped = true;
+            Err(STOP_SENTINEL.to_owned())
+        } else {
+            result
+        }
     }
 
     fn portugol_file_write_bytes(&mut self, path: &str, bytes: &[u8]) -> Result<(), String> {
@@ -328,63 +364,59 @@ impl portugol::RuntimeIo for WorkerIo {
 
     fn portugol_key_pressed(&mut self, key: i64) -> Result<bool, String> {
         match self.request_host(HostRequest::KeyboardKeyPressed(key))? {
-            portugol::HostValue::Logical(value) => Ok(value),
+            HostValue::Logical(value) => Ok(value),
             _ => Err("resposta inválida ao consultar o teclado".to_owned()),
         }
     }
 
     fn portugol_any_key_pressed(&mut self) -> Result<bool, String> {
         match self.request_host(HostRequest::KeyboardAnyKeyPressed)? {
-            portugol::HostValue::Logical(value) => Ok(value),
+            HostValue::Logical(value) => Ok(value),
             _ => Err("resposta inválida ao consultar o teclado".to_owned()),
         }
     }
 
     fn portugol_read_key(&mut self) -> Result<i64, String> {
         match self.request_host(HostRequest::KeyboardReadKey)? {
-            portugol::HostValue::Integer(value) => Ok(value),
+            HostValue::Integer(value) => Ok(value),
             _ => Err("resposta inválida ao ler o teclado".to_owned()),
         }
     }
 
     fn portugol_mouse_button_pressed(&mut self, button: i64) -> Result<bool, String> {
         match self.request_host(HostRequest::MouseButtonPressed(button))? {
-            portugol::HostValue::Logical(value) => Ok(value),
+            HostValue::Logical(value) => Ok(value),
             _ => Err("resposta inválida ao consultar o mouse".to_owned()),
         }
     }
 
     fn portugol_any_mouse_button_pressed(&mut self) -> Result<bool, String> {
         match self.request_host(HostRequest::MouseAnyButtonPressed)? {
-            portugol::HostValue::Logical(value) => Ok(value),
+            HostValue::Logical(value) => Ok(value),
             _ => Err("resposta inválida ao consultar o mouse".to_owned()),
         }
     }
 
     fn portugol_read_mouse_button(&mut self) -> Result<i64, String> {
         match self.request_host(HostRequest::MouseReadButton)? {
-            portugol::HostValue::Integer(value) => Ok(value),
+            HostValue::Integer(value) => Ok(value),
             _ => Err("resposta inválida ao ler o mouse".to_owned()),
         }
     }
 
     fn portugol_mouse_position(&mut self) -> Result<(i64, i64), String> {
         match self.request_host(HostRequest::MousePosition)? {
-            portugol::HostValue::Array(values) if values.len() == 2 => {
-                match (&values[0], &values[1]) {
-                    (portugol::HostValue::Integer(x), portugol::HostValue::Integer(y)) => {
-                        Ok((*x, *y))
-                    }
-                    _ => Err("resposta inválida ao ler a posição do mouse".to_owned()),
-                }
-            }
+            HostValue::Array(values) if values.len() == 2 => match (&values[0], &values[1]) {
+                (HostValue::Integer(x), HostValue::Integer(y)) => Ok((*x, *y)),
+                _ => Err("resposta inválida ao ler a posição do mouse".to_owned()),
+            },
             _ => Err("resposta inválida ao ler a posição do mouse".to_owned()),
         }
     }
 
     fn portugol_mouse_set_cursor_visible(&mut self, visible: bool) -> Result<(), String> {
         match self.request_host(HostRequest::MouseSetCursorVisible(visible))? {
-            portugol::HostValue::Null => Ok(()),
+            HostValue::Null => Ok(()),
             _ => Err("resposta inválida ao alterar o cursor do mouse".to_owned()),
         }
     }
@@ -396,8 +428,9 @@ impl portugol::RuntimeIo for WorkerIo {
     ) -> Result<portugol::HostValue, String> {
         self.request_host(HostRequest::Graphics {
             function: function.to_owned(),
-            arguments: arguments.to_vec(),
+            arguments: arguments.iter().cloned().map(Into::into).collect(),
         })
+        .map(Into::into)
     }
 
     fn portugol_audio(
@@ -544,7 +577,7 @@ impl portugol::RuntimeIo for WorkerIo {
         &mut self,
         point: &portugol::ExecutionPoint,
     ) -> Result<portugol::ControlAction, String> {
-        let action = self.await_action(Self::execution_snapshot(
+        let action = self.await_action(WorkerIo::execution_snapshot(
             point.location.line,
             point.location.column,
             point
@@ -577,12 +610,12 @@ fn convert_portugol_diagnostics(
                 portugol::DiagnosticKind::Runtime => DiagnosticKind::Runtime,
             },
             message: diagnostic.message,
-            line: diagnostic.line,
-            column: diagnostic.column,
+            location: Some((diagnostic.line, diagnostic.column)),
         })
         .collect()
 }
 
 pub(crate) fn execute(source: &str, io: &mut WorkerIo) -> Result<(), Vec<ExecutionDiagnostic>> {
-    portugol::execute(source, io).map_err(convert_portugol_diagnostics)
+    let mut host = StudioHost::new(io);
+    portugol::execute(source, &mut host).map_err(convert_portugol_diagnostics)
 }

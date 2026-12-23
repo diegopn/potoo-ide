@@ -1,5 +1,8 @@
 use super::*;
 
+mod session_writer;
+pub(super) use session_writer::SessionWriter;
+
 static NEXT_ATOMIC_SAVE_ID: AtomicU64 = AtomicU64::new(1);
 
 pub(super) fn atomic_write(path: &Path, contents: &[u8]) -> io::Result<()> {
@@ -465,44 +468,133 @@ pub(super) fn persist_session(
     clean_exit: bool,
     discard_unsaved: bool,
 ) -> Result<(), String> {
-    let key_file = gtk::glib::KeyFile::new();
-    key_file.set_boolean("session", "clean-exit", clean_exit);
-    key_file.set_integer("session", "document-count", model.documents.len() as i32);
-    key_file.set_integer(
-        "session",
-        "active-index",
-        model
-            .documents
-            .iter()
-            .position(|document| Some(document.id) == model.active_document_id)
-            .unwrap_or(0) as i32,
-    );
-    let project_root = model
-        .project_root
-        .as_deref()
-        .map(|path| path.to_string_lossy().into_owned())
-        .unwrap_or_default();
-    key_file.set_string("session", "project-root", &project_root);
+    model.session_writer.write_now(SessionContents::from_model(
+        model,
+        clean_exit,
+        discard_unsaved,
+    ))
+}
 
-    for (index, document) in model.documents.iter().enumerate() {
-        let group = format!("document-{index}");
-        let path = document
-            .path
+struct SessionContents {
+    clean_exit: bool,
+    active_index: usize,
+    project_root: Option<PathBuf>,
+    documents: Vec<SessionContentsDocument>,
+}
+
+struct SessionContentsDocument {
+    path: Option<PathBuf>,
+    name: String,
+    language: Language,
+    contents: Arc<String>,
+    saved_contents: Arc<String>,
+}
+
+impl SessionContents {
+    fn from_model(model: &MainWindow, clean_exit: bool, discard_unsaved: bool) -> Self {
+        Self {
+            clean_exit,
+            active_index: model
+                .documents
+                .iter()
+                .position(|document| Some(document.id) == model.active_document_id)
+                .unwrap_or(0),
+            project_root: model.project_root.clone(),
+            documents: model
+                .documents
+                .iter()
+                .map(|document| SessionContentsDocument {
+                    path: document.path.clone(),
+                    name: document.name.clone(),
+                    language: document.language,
+                    contents: Arc::clone(if discard_unsaved {
+                        &document.saved_contents
+                    } else {
+                        &document.contents
+                    }),
+                    saved_contents: Arc::clone(&document.saved_contents),
+                })
+                .collect(),
+        }
+    }
+
+    fn save(self) -> Result<(), String> {
+        self.save_at(&session_file())
+    }
+
+    fn save_at(self, path: &Path) -> Result<(), String> {
+        let key_file = gtk::glib::KeyFile::new();
+        key_file.set_boolean("session", "clean-exit", self.clean_exit);
+        key_file.set_integer("session", "document-count", self.documents.len() as i32);
+        key_file.set_integer("session", "active-index", self.active_index as i32);
+        let project_root = self
+            .project_root
             .as_deref()
             .map(|path| path.to_string_lossy().into_owned())
             .unwrap_or_default();
-        key_file.set_string(&group, "path", &path);
-        key_file.set_string(&group, "name", &document.name);
-        key_file.set_string(&group, "language", document.language.key());
-        let contents = if discard_unsaved {
-            &document.saved_contents
-        } else {
-            &document.contents
-        };
-        key_file.set_string(&group, "contents", contents);
-        key_file.set_string(&group, "saved-contents", &document.saved_contents);
+        key_file.set_string("session", "project-root", &project_root);
+
+        for (index, document) in self.documents.iter().enumerate() {
+            let group = format!("document-{index}");
+            let path = document
+                .path
+                .as_deref()
+                .map(|path| path.to_string_lossy().into_owned())
+                .unwrap_or_default();
+            key_file.set_string(&group, "path", &path);
+            key_file.set_string(&group, "name", &document.name);
+            key_file.set_string(&group, "language", document.language.key());
+            key_file.set_string(&group, "contents", &document.contents);
+            key_file.set_string(&group, "saved-contents", &document.saved_contents);
+        }
+        save_key_file(&key_file, path)
     }
-    save_key_file(&key_file, &session_file())
+}
+
+#[cfg(test)]
+mod session_contents_tests {
+    use super::*;
+
+    #[test]
+    fn session_snapshot_preserves_unsaved_and_saved_unicode_contents() {
+        let directory = std::env::temp_dir().join(format!(
+            "potoo-session-test-{}-{}",
+            std::process::id(),
+            NEXT_ATOMIC_SAVE_ID.fetch_add(1, Ordering::Relaxed)
+        ));
+        let path = directory.join("session.ini");
+        let contents = SessionContents {
+            clean_exit: false,
+            active_index: 0,
+            project_root: None,
+            documents: vec![SessionContentsDocument {
+                path: None,
+                name: "exemplo.por".into(),
+                language: Language::Portugol,
+                contents: Arc::new("ação 🦉\n".into()),
+                saved_contents: Arc::new("ação\n".into()),
+            }],
+        };
+        contents.save_at(&path).expect("save session");
+        let key_file = load_key_file(&path).expect("load session");
+        assert_eq!(
+            key_file.string("document-0", "contents").unwrap(),
+            "ação 🦉\n"
+        );
+        assert_eq!(
+            key_file.string("document-0", "saved-contents").unwrap(),
+            "ação\n"
+        );
+        assert!(!key_file.boolean("session", "clean-exit").unwrap());
+        fs::remove_dir_all(directory).expect("remove test directory");
+    }
+}
+
+impl MainWindow {
+    pub(super) fn queue_session_recovery(&self, sender: ComponentSender<Self>) {
+        self.session_writer
+            .submit(SessionContents::from_model(self, false, false), sender);
+    }
 }
 
 pub(super) fn restore_session(

@@ -1,3 +1,4 @@
+use crate::features::execution::HostValue;
 use std::sync::mpsc::RecvTimeoutError;
 use std::time::Duration;
 
@@ -5,7 +6,6 @@ use crate::features::execution::{
     ControlAction, DebugPauseReason, DiagnosticKind, ExecutionDiagnostic, HostRequest, InputPrompt,
     STOP_SENTINEL, WorkerIo,
 };
-use potoo_portugol_interpreter as portugol;
 use potoo_potigol_interpreter as potigol;
 
 impl potigol::RuntimeIo for WorkerIo {
@@ -71,29 +71,27 @@ impl potigol::RuntimeIo for WorkerIo {
         &mut self,
         request: potigol::JerimumRequest,
     ) -> Result<potigol::JerimumValue, String> {
-        fn to_host(value: potigol::JerimumValue) -> portugol::HostValue {
+        fn to_host(value: potigol::JerimumValue) -> HostValue {
             match value {
-                potigol::JerimumValue::Null => portugol::HostValue::Null,
-                potigol::JerimumValue::Integer(value) => portugol::HostValue::Integer(value),
-                potigol::JerimumValue::Real(value) => portugol::HostValue::Real(value),
-                potigol::JerimumValue::Logical(value) => portugol::HostValue::Logical(value),
-                potigol::JerimumValue::String(value) => portugol::HostValue::String(value),
+                potigol::JerimumValue::Null => HostValue::Null,
+                potigol::JerimumValue::Integer(value) => HostValue::Integer(value),
+                potigol::JerimumValue::Real(value) => HostValue::Real(value),
+                potigol::JerimumValue::Logical(value) => HostValue::Logical(value),
+                potigol::JerimumValue::String(value) => HostValue::String(value),
                 potigol::JerimumValue::Array(values) => {
-                    portugol::HostValue::Array(values.into_iter().map(to_host).collect())
+                    HostValue::Array(values.into_iter().map(to_host).collect())
                 }
             }
         }
-        fn from_host(value: portugol::HostValue) -> potigol::JerimumValue {
+        fn from_host(value: HostValue) -> potigol::JerimumValue {
             match value {
-                portugol::HostValue::Null => potigol::JerimumValue::Null,
-                portugol::HostValue::Integer(value) => potigol::JerimumValue::Integer(value),
-                portugol::HostValue::Real(value) => potigol::JerimumValue::Real(value),
-                portugol::HostValue::Logical(value) => potigol::JerimumValue::Logical(value),
-                portugol::HostValue::Character(value) => {
-                    potigol::JerimumValue::String(value.to_string())
-                }
-                portugol::HostValue::String(value) => potigol::JerimumValue::String(value),
-                portugol::HostValue::Array(values) => {
+                HostValue::Null => potigol::JerimumValue::Null,
+                HostValue::Integer(value) => potigol::JerimumValue::Integer(value),
+                HostValue::Real(value) => potigol::JerimumValue::Real(value),
+                HostValue::Logical(value) => potigol::JerimumValue::Logical(value),
+                HostValue::Character(value) => potigol::JerimumValue::String(value.to_string()),
+                HostValue::String(value) => potigol::JerimumValue::String(value),
+                HostValue::Array(values) => {
                     potigol::JerimumValue::Array(values.into_iter().map(from_host).collect())
                 }
             }
@@ -123,25 +121,21 @@ impl potigol::RuntimeIo for WorkerIo {
                 self.request_audio_host(command)
                     .map(crate::languages::potigol::jerimum::audio::response)
             }
-            potigol::JerimumRequest::WindowIsOpen => match self
-                .request_host(HostRequest::GraphicsWindowIsOpen)?
-            {
-                portugol::HostValue::Logical(value) => Ok(potigol::JerimumValue::Logical(value)),
-                _ => Err("resposta inválida do host para o estado da janela".to_owned()),
-            },
+            potigol::JerimumRequest::WindowIsOpen => {
+                match self.request_host(HostRequest::GraphicsWindowIsOpen)? {
+                    HostValue::Logical(value) => Ok(potigol::JerimumValue::Logical(value)),
+                    _ => Err("resposta inválida do host para o estado da janela".to_owned()),
+                }
+            }
             potigol::JerimumRequest::KeyPressed { key } => {
                 match self.request_host(HostRequest::KeyboardKeyPressed(key))? {
-                    portugol::HostValue::Logical(value) => {
-                        Ok(potigol::JerimumValue::Logical(value))
-                    }
+                    HostValue::Logical(value) => Ok(potigol::JerimumValue::Logical(value)),
                     _ => Err("resposta inválida do host para o teclado".to_owned()),
                 }
             }
             potigol::JerimumRequest::MouseButtonPressed { button } => {
                 match self.request_host(HostRequest::MouseButtonPressed(button))? {
-                    portugol::HostValue::Logical(value) => {
-                        Ok(potigol::JerimumValue::Logical(value))
-                    }
+                    HostValue::Logical(value) => Ok(potigol::JerimumValue::Logical(value)),
                     _ => Err("resposta inválida do host para o mouse".to_owned()),
                 }
             }
@@ -202,8 +196,7 @@ fn convert_potigol_diagnostics(diagnostics: Vec<potigol::Diagnostic>) -> Vec<Exe
                 potigol::DiagnosticKind::Runtime => DiagnosticKind::Runtime,
             },
             message: diagnostic.message,
-            line: diagnostic.span.start.line,
-            column: diagnostic.span.start.column,
+            location: Some((diagnostic.span.start.line, diagnostic.span.start.column)),
         })
         .collect()
 }

@@ -1,7 +1,6 @@
 use crate::languages::completion::{
-    CompletionAdapter, CompletionCatalog, CompletionSnippet, CompletionSyntax,
-    CursorLexicalContext, LibraryImportContext, cursor_lexical_context_for, identifier_at_start,
-    line_bounds,
+    CompletionAdapter, CompletionCatalog, CompletionSnippet, LibraryImportContext,
+    identifier_at_start, line_bounds,
 };
 
 pub(crate) const LANGUAGE_KEYWORDS: &[&str] = &[
@@ -111,19 +110,7 @@ const POTIGOL_SNIPPETS: &[CompletionSnippet] = &[
     },
 ];
 
-pub(crate) fn cursor_lexical_context(source: &str, cursor: usize) -> CursorLexicalContext {
-    cursor_lexical_context_for(
-        source,
-        cursor,
-        CompletionSyntax {
-            block_comments: false,
-            hash_comments: true,
-            brace_comments: false,
-        },
-    )
-}
-
-pub(crate) fn declared_identifiers(source: &str) -> Vec<String> {
+pub(crate) fn declared_identifiers(source: &str, _: usize) -> Vec<String> {
     let mut names = Vec::new();
     for line in source.lines() {
         let line = line
@@ -158,6 +145,7 @@ pub(crate) fn library_import_context(
 ) -> Option<LibraryImportContext> {
     let (start, prefix, needs_quote) = potigol_library_context(chars, cursor)?;
     Some(LibraryImportContext {
+        detail: "Biblioteca Potigol",
         start,
         prefix,
         needs_quote,
@@ -265,10 +253,8 @@ fn potigol_members(owner: &str) -> &'static [&'static str] {
 }
 
 pub(crate) static ADAPTER: CompletionAdapter = CompletionAdapter {
-    catalog,
-    cursor_lexical_context,
     library_import_context: Some(library_import_context),
     libraries: Some(libraries),
     library_members: Some(library_members),
-    declared_identifiers,
+    ..CompletionAdapter::new(catalog, declared_identifiers)
 };

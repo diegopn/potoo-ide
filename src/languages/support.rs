@@ -4,6 +4,36 @@ use crate::languages::model::{
     SourceConstruct, SourceDimension, SourceLineAnalysis, SourceLineAnalysisOutcome, SourceSymbol,
 };
 
+use crate::features::source::{LexerConfig, LineCommentTerminator, LineEndingPolicy, QuoteRule};
+
+pub(crate) const DOUBLE_QUOTE: QuoteRule = QuoteRule {
+    delimiter: '"',
+    escape: Some('\\'),
+    doubled_delimiter: false,
+    allows_newlines: true,
+    allows_escaped_newlines: true,
+    allows_carriage_returns: true,
+};
+
+pub(crate) const SINGLE_QUOTE: QuoteRule = QuoteRule {
+    delimiter: '\'',
+    doubled_delimiter: true,
+    ..DOUBLE_QUOTE
+};
+
+pub(crate) const SLASH_LEXER: LexerConfig<'static> = LexerConfig {
+    line_comments: &["//"],
+    line_comment_filter: None,
+    line_comment_terminator: LineCommentTerminator::AnyNewline,
+    line_endings: LineEndingPolicy::Universal,
+    bare_cr_advances_line_without_separator: false,
+    interpolated_strings: false,
+    block_comments: &[("/*", "*/")],
+    quote_rules: &[DOUBLE_QUOTE],
+    hyphenated_words: &[],
+    ignore_leading_bom: true,
+};
+
 pub(crate) fn source_line_code(source: &str, one_based_line: usize) -> String {
     source
         .lines()

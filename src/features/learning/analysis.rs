@@ -98,42 +98,21 @@ where
     {
         facts.topic = LearningTopic::LibraryCall;
     }
-    let glossa_statement = (language == Language::Glossa)
-        .then(|| crate::languages::glossa::learning::logical_statement(source, one_based_line))
-        .flatten();
-    let teaching_statement = if let Some(logical) = glossa_statement.as_deref() {
-        logical
-    } else if language == Language::Lse {
-        statement
-            .trim_start()
-            .trim_start_matches('?')
-            .trim_start()
-            .split_once(char::is_whitespace)
-            .map_or(statement, |(_, body)| body.trim_start())
-    } else {
-        statement
-    };
+    let rules = language.profile().teaching;
+    let prepared = rules
+        .prepare_statement
+        .and_then(|prepare| prepare(source, one_based_line, statement));
+    let teaching_statement = prepared.as_deref().unwrap_or(statement);
     let expression = match facts.topic {
-        LearningTopic::Decision => Some(
-            if matches!(
-                language,
-                Language::Glossa | Language::Cambridge | Language::AlgoBox | Language::Lse
-            ) {
-                crate::features::learning::context::profile_condition(teaching_statement, language)
-            } else {
-                extract_condition(statement)
-            },
+        LearningTopic::Decision => Some(rules.condition.map_or_else(
+            || extract_condition(statement),
+            |condition| condition(teaching_statement),
+        )),
+        LearningTopic::Loop => rules.loop_condition.map_or_else(
+            || loop_condition(statement),
+            |condition| condition(teaching_statement),
         ),
-        LearningTopic::Loop
-            if matches!(
-                language,
-                Language::Glossa | Language::Cambridge | Language::AlgoBox | Language::Lse
-            ) =>
-        {
-            crate::features::learning::context::profile_loop_condition(teaching_statement, language)
-        }
-        LearningTopic::Loop => loop_condition(statement),
-        LearningTopic::Return if language == Language::Glossa => teaching_statement
+        LearningTopic::Return if rules.return_assignment => teaching_statement
             .split_once("<-")
             .map(|(_, value)| value.trim().to_owned()),
         _ => expression_for_line(
@@ -166,13 +145,13 @@ where
         one_based_line,
         runtime_diagnostics,
     );
-    if language != Language::Glossa
+    if rules.check_constants
         && facts.topic == LearningTopic::Decision
         && let Some(problem) = constant_condition_problem(statement, one_based_line)
     {
         problems.push(problem);
     }
-    if language != Language::Glossa
+    if rules.check_constants
         && facts.topic != LearningTopic::Variable
         && facts.topic != LearningTopic::Unrecognized
     {
@@ -284,6 +263,99 @@ fn recovering_learning_result(
 mod recovering_adapter_tests {
     use super::*;
     use crate::languages::model::{SourceDiagnostic, SourceDiagnosticKind};
+
+    #[test]
+    fn large_source_analysis_measurements() {
+        if std::env::var_os("POTOO_MEASURE_LARGE").is_none() {
+            return;
+        }
+        use std::time::Instant;
+
+        let line = "    escreva(\"teste\")\n";
+        for bytes in [100_000, 1_000_000, 5_000_000] {
+            let source = format!(
+                "programa {{\n  funcao inicio() {{\n{}  }}\n}}\n",
+                line.repeat(bytes / line.len())
+            );
+            let start = Instant::now();
+            let diagnostics = crate::features::diagnostics::analyze(
+                1,
+                "sample.por",
+                None,
+                Language::Portugol,
+                &source,
+            );
+            let diagnostic_time = start.elapsed();
+            let start = Instant::now();
+            let hint =
+                learning_hint_with_runtime_cancellable(&source, 4, Language::Portugol, &[], || {
+                    false
+                })
+                .expect("analysis completes");
+            let learning_time = start.elapsed();
+            assert!(
+                diagnostics.is_empty(),
+                "unexpected diagnostics: {diagnostics:?}"
+            );
+            std::hint::black_box(hint);
+            eprintln!(
+                "bytes={} diagnostics={diagnostic_time:?} learning={learning_time:?}",
+                source.len()
+            );
+        }
+    }
+
+    #[test]
+    fn revision_analysis_measurement_and_cancellation() {
+        use std::cell::Cell;
+        use std::time::Instant;
+
+        let source = format!(
+            "programa {{\n funcao inicio() {{\n inteiro valor = 1\n{} }}\n}}\n",
+            " escreva(valor)\n".repeat(100)
+        );
+        let cancelled = Cell::new(false);
+        assert!(
+            learning_hint_with_runtime_cancellable(&source, 4, Language::Portugol, &[], || {
+                cancelled.get()
+            })
+            .is_some()
+        );
+        cancelled.set(true);
+        assert!(
+            learning_hint_with_runtime_cancellable(&source, 4, Language::Portugol, &[], || {
+                cancelled.get()
+            })
+            .is_none()
+        );
+        if std::env::var_os("POTOO_MEASURE_ANALYSIS").is_none() {
+            return;
+        }
+        let mut samples = Vec::new();
+        for _ in 0..7 {
+            let start = Instant::now();
+            let diagnostics = crate::features::diagnostics::analyze(
+                1,
+                "sample.por",
+                None,
+                Language::Portugol,
+                &source,
+            );
+            let diagnostic_time = start.elapsed();
+            let start = Instant::now();
+            let hint =
+                learning_hint_with_runtime_cancellable(&source, 4, Language::Portugol, &[], || {
+                    false
+                })
+                .unwrap();
+            std::hint::black_box((diagnostics, hint));
+            samples.push((diagnostic_time, start.elapsed()));
+        }
+        eprintln!(
+            "source bytes: {}; diagnostics and learning samples: {samples:?}",
+            source.len()
+        );
+    }
 
     #[test]
     fn incomplete_recovery_keeps_selected_diagnostic_and_adds_an_analysis_warning() {

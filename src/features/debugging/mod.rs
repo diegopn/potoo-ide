@@ -2,7 +2,7 @@ use crate::features::execution::{DiagnosticKind, ExecutionDiagnostic};
 use crate::languages::{model::Language, profile::DebuggerPrefixAdapter};
 
 pub(crate) fn is_available(language: Language) -> bool {
-    language.profile().supports_step_debugging
+    language.profile().step_debugging.is_some()
 }
 
 pub(crate) fn executable_prefix(
@@ -18,7 +18,7 @@ pub(crate) fn diagnostic_location(diagnostics: &[ExecutionDiagnostic]) -> Option
     diagnostics
         .iter()
         .filter(|diagnostic| diagnostic.kind != DiagnosticKind::Runtime)
-        .map(|diagnostic| (diagnostic.line.max(1), diagnostic.column.max(1)))
+        .filter_map(|diagnostic| diagnostic.location)
         .min()
 }
 
@@ -85,20 +85,17 @@ mod tests {
             ExecutionDiagnostic {
                 kind: DiagnosticKind::Syntax,
                 message: "second".to_owned(),
-                line: 4,
-                column: 2,
+                location: Some((4, 2)),
             },
             ExecutionDiagnostic {
                 kind: DiagnosticKind::Runtime,
                 message: "runtime".to_owned(),
-                line: 1,
-                column: 1,
+                location: Some((1, 1)),
             },
             ExecutionDiagnostic {
                 kind: DiagnosticKind::Lexical,
                 message: "first".to_owned(),
-                line: 2,
-                column: 7,
+                location: Some((2, 7)),
             },
         ];
 

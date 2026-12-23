@@ -162,8 +162,7 @@ fn run_debug(
                 DiagnosticKind::Syntax
             },
             message: d.message,
-            line: d.span.line,
-            column: d.span.column,
+            location: Some((d.span.line, d.span.column)),
         }
     }
     super::debug_vm::run(source, host).map_err(|error| match error {
@@ -171,8 +170,7 @@ fn run_debug(
         RunError::Runtime(error) => vec![ExecutionDiagnostic {
             kind: DiagnosticKind::Runtime,
             message: error.message,
-            line: error.span.line,
-            column: error.span.column,
+            location: Some((error.span.line, error.span.column)),
         }],
         RunError::Host(error) => vec![runtime_error(error.to_string())],
     })
@@ -188,8 +186,7 @@ fn parse_diagnostic(diagnostic: potoo_glossa_interpreter::Diagnostic) -> Executi
             DiagnosticKind::Syntax
         },
         message: diagnostic.message,
-        line: diagnostic.span.line,
-        column: diagnostic.span.column,
+        location: Some((diagnostic.span.line, diagnostic.span.column)),
     }
 }
 
@@ -205,8 +202,7 @@ fn run(source: &str, host: &mut impl Host) -> Result<(), Vec<ExecutionDiagnostic
         RunError::Runtime(error) => vec![ExecutionDiagnostic {
             kind: DiagnosticKind::Runtime,
             message: error.message,
-            line: error.span.line,
-            column: error.span.column,
+            location: Some((error.span.line, error.span.column)),
         }],
         RunError::Host(error) => vec![runtime_error(error.to_string())],
     })
@@ -216,8 +212,7 @@ fn runtime_error(message: String) -> ExecutionDiagnostic {
     ExecutionDiagnostic {
         kind: DiagnosticKind::Runtime,
         message,
-        line: 1,
-        column: 1,
+        location: None,
     }
 }
 
@@ -247,10 +242,8 @@ fn worker_protocol(input: impl Read, output: impl Write) -> io::Result<()> {
                     DiagnosticKind::Type => 2,
                     DiagnosticKind::Runtime => 3,
                 };
-                let data = format!(
-                    "{kind}\t{}\t{}\t{}",
-                    diagnostic.line, diagnostic.column, diagnostic.message
-                );
+                let (line, column) = diagnostic.location.unwrap_or((0, 0));
+                let data = format!("{kind}\t{line}\t{column}\t{}", diagnostic.message);
                 send_frame(&mut host.output, b'D', &data)?;
             }
             send_frame(&mut host.output, b'F', "")
@@ -280,10 +273,11 @@ fn decode_diagnostic(data: &str) -> Option<ExecutionDiagnostic> {
         "3" => DiagnosticKind::Runtime,
         _ => return None,
     };
+    let line: usize = fields.next()?.parse().ok()?;
+    let column: usize = fields.next()?.parse().ok()?;
     Some(ExecutionDiagnostic {
         kind,
-        line: fields.next()?.parse().ok()?,
-        column: fields.next()?.parse().ok()?,
+        location: (line > 0 && column > 0).then_some((line, column)),
         message: fields.next()?.to_owned(),
     })
 }
@@ -610,6 +604,77 @@ mod debug_tests {
                 assert_eq!(debug.output, ["14 6"]);
             }
         }
+    }
+
+    #[test]
+    fn snapshots_include_callers_when_debugging_is_enabled_inside_a_call() {
+        struct LateDebug {
+            enabled: bool,
+            snapshots: Vec<Vec<(String, String)>>,
+        }
+
+        impl debug_vm::Host for LateDebug {
+            fn wants_debug_step(&self) -> bool {
+                self.enabled
+            }
+
+            fn debug_step(
+                &mut self,
+                _span: debug_vm::Span,
+                variables: Vec<(String, String)>,
+            ) -> io::Result<()> {
+                self.snapshots.push(variables);
+                Ok(())
+            }
+
+            fn read_values(&mut self, _count: usize) -> io::Result<Vec<String>> {
+                Ok(Vec::new())
+            }
+
+            fn write_values(&mut self, _values: &[debug_vm::Value]) -> io::Result<()> {
+                self.enabled = true;
+                Ok(())
+            }
+        }
+
+        let source = r#"ΠΡΟΓΡΑΜΜΑ P
+ΜΕΤΑΒΛΗΤΕΣ
+ΑΚΕΡΑΙΕΣ: x
+ΑΡΧΗ
+x <- 7
+ΚΑΛΕΣΕ outer(x)
+ΤΕΛΟΣ_ΠΡΟΓΡΑΜΜΑΤΟΣ
+ΔΙΑΔΙΚΑΣΙΑ outer(y)
+ΜΕΤΑΒΛΗΤΕΣ
+ΑΚΕΡΑΙΕΣ: y
+ΑΡΧΗ
+y <- y + 1
+ΓΡΑΨΕ y
+ΚΑΛΕΣΕ inner(y)
+ΤΕΛΟΣ_ΔΙΑΔΙΚΑΣΙΑΣ
+ΔΙΑΔΙΚΑΣΙΑ inner(z)
+ΜΕΤΑΒΛΗΤΕΣ
+ΑΚΕΡΑΙΕΣ: z
+ΑΡΧΗ
+ΓΡΑΨΕ z
+ΤΕΛΟΣ_ΔΙΑΔΙΚΑΣΙΑΣ"#;
+        let mut host = LateDebug {
+            enabled: false,
+            snapshots: Vec::new(),
+        };
+        debug_vm::run(source, &mut host).expect("nested calls succeed");
+        assert!(
+            host.snapshots.iter().any(|variables| {
+                variables
+                    .iter()
+                    .any(|(name, value)| name == "main [0] / X" && value == "7")
+                    && variables
+                        .iter()
+                        .any(|(name, value)| name == "OUTER [1] / Y" && value == "8")
+            }),
+            "{:?}",
+            host.snapshots
+        );
     }
 
     #[test]

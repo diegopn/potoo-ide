@@ -91,6 +91,7 @@ pub(crate) enum MainWindowMsg {
         hint: LearningHint,
     },
     PersistRecovery(u64),
+    SessionRecoveryFailed(u64, String),
 }
 
 pub(crate) fn should_persist_after(message: &MainWindowMsg) -> bool {

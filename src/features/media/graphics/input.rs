@@ -140,7 +140,14 @@ pub(super) fn portugol_mouse_button(button: u32) -> Option<i64> {
 
 pub(super) fn java_key_code(key: gtk::gdk::Key) -> Option<i64> {
     let name = key.name()?.to_string();
-    let simple = match name.as_str() {
+    java_key_code_for_name(&name)
+}
+
+fn java_key_code_for_name(name: &str) -> Option<i64> {
+    if let Some(code) = numbered_key_code(name) {
+        return Some(code);
+    }
+    let simple = match name {
         "Return" => 10,
         "KP_Enter" => 10,
         "BackSpace" => 8,
@@ -172,16 +179,6 @@ pub(super) fn java_key_code(key: gtk::gdk::Key) -> Option<i64> {
         "bracketleft" => 91,
         "backslash" => 92,
         "bracketright" => 93,
-        "KP_0" => 96,
-        "KP_1" => 97,
-        "KP_2" => 98,
-        "KP_3" => 99,
-        "KP_4" => 100,
-        "KP_5" => 101,
-        "KP_6" => 102,
-        "KP_7" => 103,
-        "KP_8" => 104,
-        "KP_9" => 105,
         "KP_Multiply" => 106,
         "KP_Add" => 107,
         "KP_Separator" => 108,
@@ -218,30 +215,6 @@ pub(super) fn java_key_code(key: gtk::gdk::Key) -> Option<i64> {
         "underscore" => 523,
         "Super_L" | "Super_R" => 524,
         "Menu" => 525,
-        "F1" => 112,
-        "F2" => 113,
-        "F3" => 114,
-        "F4" => 115,
-        "F5" => 116,
-        "F6" => 117,
-        "F7" => 118,
-        "F8" => 119,
-        "F9" => 120,
-        "F10" => 121,
-        "F11" => 122,
-        "F12" => 123,
-        "F13" => 61_440,
-        "F14" => 61_441,
-        "F15" => 61_442,
-        "F16" => 61_443,
-        "F17" => 61_444,
-        "F18" => 61_445,
-        "F19" => 61_446,
-        "F20" => 61_447,
-        "F21" => 61_448,
-        "F22" => 61_449,
-        "F23" => 61_450,
-        "F24" => 61_451,
         _ => {
             if name.len() == 1 {
                 let character = name.chars().next()?;
@@ -256,4 +229,51 @@ pub(super) fn java_key_code(key: gtk::gdk::Key) -> Option<i64> {
         }
     };
     Some(simple)
+}
+
+fn numbered_key_code(name: &str) -> Option<i64> {
+    match name.as_bytes() {
+        [b'K', b'P', b'_', digit @ b'0'..=b'9'] => Some(96 + i64::from(digit - b'0')),
+        [b'F', digit @ b'1'..=b'9'] => Some(111 + i64::from(digit - b'0')),
+        [b'F', tens @ b'1'..=b'2', units @ b'0'..=b'9'] => {
+            let number = i64::from(tens - b'0') * 10 + i64::from(units - b'0');
+            match number {
+                10..=12 => Some(111 + number),
+                13..=24 => Some(61_440 + number - 13),
+                _ => None,
+            }
+        }
+        _ => None,
+    }
+}
+
+#[cfg(test)]
+mod numbered_key_tests {
+    use super::java_key_code_for_name;
+
+    #[test]
+    fn numbered_keys_keep_java_codes() {
+        for number in 1..=24 {
+            let expected = if number <= 12 {
+                111 + number
+            } else {
+                61_440 + number - 13
+            };
+            assert_eq!(
+                java_key_code_for_name(&format!("F{number}")),
+                Some(expected)
+            );
+        }
+        for number in 0..=9 {
+            assert_eq!(
+                java_key_code_for_name(&format!("KP_{number}")),
+                Some(96 + number)
+            );
+        }
+        for name in ["F0", "F01", "F25", "KP_10"] {
+            assert_eq!(java_key_code_for_name(name), Some(0));
+        }
+        assert_eq!(java_key_code_for_name("Return"), Some(10));
+        assert_eq!(java_key_code_for_name("a"), Some(65));
+    }
 }

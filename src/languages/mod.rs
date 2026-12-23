@@ -4,8 +4,8 @@ pub(crate) mod array_bounds;
 pub(crate) mod calango;
 pub(crate) mod cambridge;
 pub(crate) mod completion;
-pub(crate) mod educational_completion;
 pub(crate) mod glossa;
+mod host_values;
 pub(crate) mod lse;
 pub(crate) mod model;
 pub(crate) mod portugol;
@@ -13,13 +13,9 @@ pub(crate) mod potigol;
 pub(crate) mod profile;
 pub(crate) mod project_templates;
 pub(crate) mod pseint;
-pub(crate) mod pseudolanguage_completion;
 pub(crate) mod pseudolanguage_learning;
 pub(crate) mod sl;
 pub(crate) mod support;
-// The shared engine is introduced before profiles migrate to it in later stages.
-#[allow(dead_code)]
-pub(crate) mod source;
 
 #[cfg(test)]
 mod syntax_analysis_tests {
@@ -156,3 +152,6 @@ mod syntax_analysis_tests {
         assert!(!potigol.contains("valores[10]"), "{potigol:?}");
     }
 }
+
+#[cfg(test)]
+mod contract_tests;

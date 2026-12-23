@@ -2,15 +2,7 @@ use super::model::{LearningSymbol, LearningTopic};
 use crate::languages::model::{Language, SourceCall};
 
 pub(crate) fn assignment_operator(language: Language) -> &'static str {
-    match language {
-        Language::Portugol | Language::Calango => "=",
-        Language::Visualg | Language::Mapler | Language::PseInt => "<-",
-        Language::Glossa => "<-",
-        Language::ApCsp | Language::Cambridge | Language::Lse => "←",
-        Language::AlgoBox => " PREND_LA_VALEUR ",
-        Language::Sl => "=",
-        Language::Potigol | Language::GPortugol => ":=",
-    }
+    language.profile().teaching.assignment_operator
 }
 
 pub(super) fn expression_for_line(
@@ -94,10 +86,7 @@ fn output_expression(
     command: Option<&str>,
     call: Option<&SourceCall>,
 ) -> Option<String> {
-    if matches!(
-        language,
-        Language::Glossa | Language::Cambridge | Language::AlgoBox | Language::Lse
-    ) {
+    if language.profile().teaching.prefix_expression {
         let (_, payload) = line.trim().split_once(char::is_whitespace)?;
         return nonempty(trim_statement_end(payload)?);
     }
@@ -123,33 +112,28 @@ fn assignment_target(line: &str, language: Language) -> Option<String> {
 }
 
 fn split_assignment(line: &str, language: Language) -> Option<(&str, &str)> {
-    if language == Language::AlgoBox {
-        let operator = " PREND_LA_VALEUR ";
-        let position = line.to_ascii_uppercase().find(operator)?;
-        return Some((&line[..position], &line[position + operator.len()..]));
-    }
-    if matches!(
-        language,
-        Language::Glossa | Language::Cambridge | Language::Lse
-    ) {
-        return line
-            .split_once('←')
-            .or_else(|| line.split_once("<-"))
-            .or_else(|| {
-                (language == Language::Lse)
-                    .then(|| line.split_once('_'))
-                    .flatten()
-            });
+    use super::AssignmentSyntax;
+    match language.profile().teaching.assignment_syntax {
+        AssignmentSyntax::Operator => {}
+        AssignmentSyntax::Arrow => return line.split_once('←').or_else(|| line.split_once("<-")),
+        AssignmentSyntax::Lse => {
+            return line
+                .split_once('←')
+                .or_else(|| line.split_once("<-"))
+                .or_else(|| line.split_once('_'));
+        }
+        AssignmentSyntax::AlgoBox => {
+            let operator = " PREND_LA_VALEUR ";
+            let position = line.to_ascii_uppercase().find(operator)?;
+            return Some((&line[..position], &line[position + operator.len()..]));
+        }
     }
     line.split_once(assignment_operator(language))
 }
 
 fn return_expression(line: &str, language: Language) -> Option<String> {
     let trimmed = line.trim();
-    if matches!(
-        language,
-        Language::Glossa | Language::Cambridge | Language::AlgoBox | Language::Lse
-    ) {
+    if language.profile().teaching.prefix_expression {
         return trimmed
             .split_once(char::is_whitespace)
             .and_then(|(_, rest)| trim_statement_end(rest))
@@ -167,7 +151,7 @@ fn return_expression(line: &str, language: Language) -> Option<String> {
         .and_then(nonempty)
 }
 
-fn profile_clause(line: &str, endings: &[&str]) -> String {
+pub(crate) fn profile_clause(line: &str, endings: &[&str]) -> String {
     let line = line.trim();
     let Some((_, rest)) = line.split_once(char::is_whitespace) else {
         return String::new();
@@ -192,105 +176,6 @@ fn profile_clause(line: &str, endings: &[&str]) -> String {
         .unwrap_or(value)
         .trim()
         .to_owned()
-}
-
-// Match Greek keywords as tokens, including when punctuation follows them.
-fn glossa_clause(line: &str, endings: &[&str]) -> String {
-    let line = line.trim();
-    let first = crate::languages::glossa::completion::identifier_at_start(line);
-    let rest = line[first.len()..].trim();
-    let masked = crate::languages::glossa::views::without_literals_and_comments(rest);
-    let chars: Vec<char> = masked.chars().collect();
-    let mut index = 0;
-    while index < chars.len() {
-        if chars[index].is_alphanumeric() || chars[index] == '_' {
-            let start = index;
-            while index < chars.len()
-                && (chars[index].is_alphanumeric()
-                    || chars[index] == '_'
-                    || matches!(chars[index] as u32, 0x0300..=0x036f))
-            {
-                index += 1;
-            }
-            let word: String = chars[start..index].iter().collect();
-            if endings.contains(&word.to_uppercase().as_str()) {
-                let value = rest.chars().take(start).collect::<String>();
-                let value = value.trim();
-                let masked = crate::languages::glossa::views::without_literals_and_comments(value);
-                let mut depth = 0usize;
-                let mut outer_end = None;
-                if masked.starts_with('(') {
-                    for (i, c) in masked.chars().enumerate() {
-                        match c {
-                            '(' => depth += 1,
-                            ')' => {
-                                depth = depth.saturating_sub(1);
-                                if depth == 0 {
-                                    outer_end = Some(i);
-                                    break;
-                                }
-                            }
-                            _ => {}
-                        }
-                    }
-                }
-                if outer_end.is_some_and(|i| i + 1 == masked.chars().count()) {
-                    return value
-                        .strip_prefix('(')
-                        .and_then(|v| v.strip_suffix(')'))
-                        .unwrap_or(value)
-                        .trim()
-                        .to_owned();
-                }
-                return value.to_owned();
-            }
-        } else {
-            index += 1;
-        }
-    }
-    rest.to_owned()
-}
-
-pub(super) fn profile_condition(line: &str, language: Language) -> String {
-    if language == Language::Glossa {
-        return glossa_clause(line, &["ΤΟΤΕ"]);
-    }
-    let endings: &[&str] = match language {
-        Language::Glossa => &["ΤΟΤΕ"],
-        Language::Cambridge => &["THEN", "OF"],
-        Language::AlgoBox | Language::Lse => &["ALORS"],
-        _ => return super::problems::extract_condition(line),
-    };
-    if language == Language::Cambridge
-        && line
-            .trim_start()
-            .to_ascii_uppercase()
-            .starts_with("CASE OF ")
-    {
-        return line.trim_start()[8..].trim().to_owned();
-    }
-    profile_clause(line, endings)
-}
-
-pub(super) fn profile_loop_condition(line: &str, language: Language) -> Option<String> {
-    if language == Language::Glossa {
-        let keyword =
-            crate::languages::glossa::completion::identifier_at_start(line).to_uppercase();
-        return match keyword.as_str() {
-            "ΟΣΟ" => nonempty(&glossa_clause(line, &["ΕΠΑΝΑΛΑΒΕ"])),
-            "ΜΕΧΡΙΣ_ΟΤΟΥ" => nonempty(&glossa_clause(line, &[])),
-            "ΓΙΑ" => nonempty(&glossa_clause(line, &["ΕΠΑΝΑΛΑΒΕ"])),
-            _ => None,
-        };
-    }
-    let keyword = line.split_whitespace().next()?.to_uppercase();
-    match (language, keyword.as_str()) {
-        (Language::Glossa, "ΟΣΟ") => nonempty(&profile_clause(line, &["ΕΠΑΝΑΛΑΒΕ"])),
-        (Language::Cambridge, "WHILE") | (Language::AlgoBox, "TANT_QUE") => {
-            nonempty(&profile_clause(line, &["FAIRE"]))
-        }
-        _ => None,
-    }
 }
 
 fn instruction_payload(line: &str, command: &str) -> Option<String> {
@@ -323,7 +208,7 @@ fn trim_statement_end(value: &str) -> Option<&str> {
     Some(value.trim_end_matches([';', '.']).trim_end())
 }
 
-fn nonempty(value: &str) -> Option<String> {
+pub(crate) fn nonempty(value: &str) -> Option<String> {
     let value = value.trim();
     (!value.is_empty()).then(|| value.to_owned())
 }

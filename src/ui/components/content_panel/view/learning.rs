@@ -1,8 +1,6 @@
 use super::*;
 
-mod diagnostics;
-pub(super) use self::diagnostics::localize_glossa_diagnostic;
-pub(crate) use self::diagnostics::localize_learning_problem;
+use crate::features::learning::localize_learning_problem;
 
 pub(crate) fn build_learning_panel(language: UiLanguage) -> LearningPanelUi {
     let panel = gtk::Box::new(gtk::Orientation::Vertical, 0);
@@ -154,13 +152,18 @@ pub(crate) fn show_learning_problems(
     empty: &gtk::Label,
     problems: &[crate::features::learning::LearningProblem],
     language: UiLanguage,
+    dialect: Option<crate::languages::model::Language>,
     code_buffer: &gtk::TextBuffer,
     code_view: &gtk::TextView,
 ) {
     clear_box(list);
     empty.set_visible(problems.is_empty());
     for problem in problems {
-        let (problem_message, problem_suggestion) = localize_learning_problem(problem, language);
+        let (problem_message, problem_suggestion) = localize_learning_problem(
+            problem,
+            language,
+            dialect.expect("problems require a language"),
+        );
         let card = gtk::Button::new();
         card.add_css_class("potoo-learning-problem-card");
         card.add_css_class(match problem.severity {
@@ -376,7 +379,8 @@ pub(super) fn connect_debugger_start(
 
 #[cfg(test)]
 mod tests {
-    use super::{UiLanguage, localize_learning_problem};
+    use super::UiLanguage;
+    use crate::features::learning::localize_learning_problem;
     use crate::{
         features::learning::{LearningProblemKind, learning_hint},
         languages::model::Language,
@@ -397,7 +401,8 @@ mod tests {
             .find(|problem| problem.kind == LearningProblemKind::Logic)
             .expect("the out-of-range index should be diagnosed");
 
-        let (message, suggestion) = localize_learning_problem(problem, UiLanguage::English);
+        let (message, suggestion) =
+            localize_learning_problem(problem, UiLanguage::English, Language::Portugol);
         assert!(message.contains("outside the bounds of `valores` (0 to 2)"));
         assert_eq!(
             suggestion.as_deref(),
@@ -414,11 +419,13 @@ mod tests {
             .find(|problem| problem.kind == LearningProblemKind::StaticAnalysis)
             .expect("a typed Jerimum call without its import should be reported");
 
-        let (english, _) = localize_learning_problem(&problem, UiLanguage::English);
+        let (english, _) =
+            localize_learning_problem(&problem, UiLanguage::English, Language::Potigol);
         assert!(english.contains("Jerimum library"));
         assert!(english.contains("use \"jerimum\""));
 
-        let (spanish, _) = localize_learning_problem(&problem, UiLanguage::Spanish);
+        let (spanish, _) =
+            localize_learning_problem(&problem, UiLanguage::Spanish, Language::Potigol);
         assert!(spanish.contains("biblioteca Jerimum"));
         assert!(spanish.contains("use \"jerimum\""));
     }
@@ -450,7 +457,7 @@ mod tests {
             assert_eq!((problem.line, problem.column), (line, 1));
 
             let (english, english_suggestion) =
-                localize_learning_problem(&problem, UiLanguage::English);
+                localize_learning_problem(&problem, UiLanguage::English, Language::Potigol);
             assert_eq!(english, "Expected an expression", "{command}");
             assert_eq!(
                 english_suggestion.as_deref(),
@@ -459,7 +466,7 @@ mod tests {
             );
 
             let (spanish, spanish_suggestion) =
-                localize_learning_problem(&problem, UiLanguage::Spanish);
+                localize_learning_problem(&problem, UiLanguage::Spanish, Language::Potigol);
             assert_eq!(spanish, "Se esperaba una expresión", "{command}");
             assert_eq!(
                 spanish_suggestion.as_deref(),

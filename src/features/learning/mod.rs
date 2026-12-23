@@ -1,10 +1,17 @@
 mod analysis;
 pub(crate) mod catalog;
-mod context;
+pub(crate) mod context;
 mod diagnostics;
 mod facts;
 mod model;
+mod presentation;
+mod problem_presentation;
+pub(crate) use problem_presentation::localize_learning_problem;
+mod teaching;
+pub(crate) use teaching::{AssignmentSyntax, DimensionStyle, TeachingRules};
 mod problems;
+pub(crate) use presentation::format_learning_symbol;
+pub(crate) use presentation::learning_copy;
 
 #[cfg(test)]
 mod tests;
@@ -23,10 +30,9 @@ use self::context::{expression_for_line, input_target, loop_condition};
 use self::facts::{call_from_source, learning_facts, unrecognized_facts};
 use self::problems::*;
 use crate::features::execution::ExecutionDiagnostic;
-use crate::languages::{
-    model::{Language, SourceDimension},
-    source::{read_identifier, read_integer, skip_spaces},
-};
+use crate::features::source::{read_identifier, read_integer, skip_spaces};
+use crate::languages::model::{Language, SourceDimension};
+
 use std::collections::HashMap;
 
 pub(crate) fn is_available(language: Language) -> bool {

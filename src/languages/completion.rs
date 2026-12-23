@@ -1,4 +1,24 @@
 use super::model::Language;
+use crate::features::source::{RegionKind, visit_regions};
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum CompletionKind {
+    Keyword,
+    Function,
+    Library,
+    Member,
+    Snippet,
+    Identifier,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct CompletionItem {
+    pub(crate) label: String,
+    pub(crate) insert_text: String,
+    pub(crate) detail: String,
+    pub(crate) kind: CompletionKind,
+    pub(crate) cursor_offset: Option<usize>,
+}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct CompletionSnippet {
@@ -16,11 +36,12 @@ pub(crate) struct CompletionCatalog {
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct CompletionAdapter {
     pub(crate) catalog: fn() -> CompletionCatalog,
-    pub(crate) cursor_lexical_context: fn(&str, usize) -> CursorLexicalContext,
+    pub(crate) fold: fn(&str) -> String,
+    pub(crate) insertion: Option<fn(&str, usize, usize, &CompletionItem) -> (usize, String, usize)>,
     pub(crate) library_import_context: Option<fn(&[char], usize) -> Option<LibraryImportContext>>,
     pub(crate) libraries: Option<fn() -> &'static [&'static str]>,
     pub(crate) library_members: Option<fn(&str, usize, &str) -> &'static [&'static str]>,
-    pub(crate) declared_identifiers: fn(&str) -> Vec<String>,
+    pub(crate) declared_identifiers: fn(&str, usize) -> Vec<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -28,6 +49,7 @@ pub(crate) struct LibraryImportContext {
     pub(crate) start: usize,
     pub(crate) prefix: String,
     pub(crate) needs_quote: bool,
+    pub(crate) detail: &'static str,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -36,11 +58,21 @@ pub(crate) struct CursorLexicalContext {
     pub(crate) in_string: bool,
 }
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub(crate) struct CompletionSyntax {
-    pub(crate) block_comments: bool,
-    pub(crate) hash_comments: bool,
-    pub(crate) brace_comments: bool,
+impl CompletionAdapter {
+    pub(crate) const fn new(
+        catalog: fn() -> CompletionCatalog,
+        declared_identifiers: fn(&str, usize) -> Vec<String>,
+    ) -> Self {
+        Self {
+            catalog,
+            declared_identifiers,
+            fold: str::to_lowercase,
+            insertion: None,
+            library_import_context: None,
+            libraries: None,
+            library_members: None,
+        }
+    }
 }
 
 const EMPTY_CATALOG: CompletionCatalog = CompletionCatalog {
@@ -65,12 +97,22 @@ pub(crate) fn cursor_lexical_context(
     source: &str,
     cursor: usize,
 ) -> CursorLexicalContext {
-    language
-        .profile()
-        .completion
-        .map_or_else(CursorLexicalContext::default, |adapter| {
-            (adapter.cursor_lexical_context)(source, cursor)
-        })
+    let end = source
+        .char_indices()
+        .nth(cursor)
+        .map_or(source.len(), |(i, _)| i);
+    let mut context = CursorLexicalContext::default();
+    visit_regions(
+        &source[..end],
+        &language.profile().lexer,
+        |range, kind, closed| {
+            if range.end == end && !closed {
+                context.in_comment = kind == RegionKind::Comment;
+                context.in_string = kind == RegionKind::Literal;
+            }
+        },
+    );
+    context
 }
 
 pub(crate) fn library_import_context(
@@ -102,149 +144,50 @@ pub(crate) fn library_members(
         .map_or(&[], |members| members(source, cursor, owner))
 }
 
-pub(crate) fn declared_identifiers(language: Language, source: &str) -> Vec<String> {
-    language
-        .profile()
-        .completion
-        .map_or_else(Vec::new, |adapter| (adapter.declared_identifiers)(source))
+pub(crate) fn collect_identifiers(
+    masked: &str,
+    inspect: impl Fn(&str, &mut dyn FnMut(&str)),
+) -> Vec<String> {
+    let mut names = Vec::<String>::new();
+    let mut add = |candidate: &str| {
+        let name = identifier_at_start(candidate);
+        if name
+            .chars()
+            .next()
+            .is_some_and(|c| c.is_alphabetic() || c == '_')
+            && !names.iter().any(|known| known.eq_ignore_ascii_case(name))
+        {
+            names.push(name.to_owned());
+        }
+    };
+    for line in masked.lines().map(str::trim) {
+        inspect(line, &mut add);
+    }
+    names
 }
 
-pub(crate) fn cursor_lexical_context_for(
-    source: &str,
-    cursor: usize,
-    syntax: CompletionSyntax,
-) -> CursorLexicalContext {
-    let chars: Vec<char> = source.chars().collect();
-    let cursor = cursor.min(chars.len());
-    CursorLexicalContext {
-        in_comment: cursor_is_in_comment(&chars, cursor, syntax),
-        in_string: cursor_is_in_string(&chars, cursor, syntax),
+pub(crate) fn add_routine(header: &str, add: &mut dyn FnMut(&str)) {
+    add(header);
+    if let Some((_, args)) = header.split_once('(')
+        && let Some((args, _)) = args.split_once(')')
+    {
+        for arg in args.split(',') {
+            add(arg);
+        }
     }
-}
-
-fn cursor_is_in_comment(chars: &[char], cursor: usize, syntax: CompletionSyntax) -> bool {
-    let mut index = 0;
-    while index < cursor {
-        if chars[index] == '"' || chars[index] == '\'' {
-            let quote = chars[index];
-            index += 1;
-            while index < cursor {
-                if chars[index] == '\\' {
-                    index = (index + 2).min(cursor);
-                    continue;
-                }
-                let closes = chars[index] == quote;
-                index += 1;
-                if closes {
-                    break;
-                }
-            }
-            continue;
-        }
-        if chars[index] == '/' && chars.get(index + 1) == Some(&'/') {
-            while index < cursor && chars[index] != '\n' {
-                index += 1;
-            }
-            if index == cursor {
-                return true;
-            }
-            index += 1;
-            continue;
-        }
-        if syntax.block_comments && chars[index] == '/' && chars.get(index + 1) == Some(&'*') {
-            index += 2;
-            while index + 1 < cursor && !(chars[index] == '*' && chars[index + 1] == '/') {
-                index += 1;
-            }
-            if index + 1 >= cursor {
-                return true;
-            }
-            index += 2;
-            continue;
-        }
-        if syntax.hash_comments && chars[index] == '#' {
-            while index < cursor && chars[index] != '\n' {
-                index += 1;
-            }
-            if index == cursor {
-                return true;
-            }
-            index += 1;
-            continue;
-        }
-        if syntax.brace_comments && chars[index] == '{' {
-            while index < cursor && chars[index] != '}' {
-                index += 1;
-            }
-            if index == cursor {
-                return true;
-            }
-            index += 1;
-            continue;
-        }
-        index += 1;
-    }
-    false
-}
-
-fn cursor_is_in_string(chars: &[char], cursor: usize, syntax: CompletionSyntax) -> bool {
-    let mut index = 0;
-    let mut quote = None;
-    while index < cursor {
-        if let Some(active_quote) = quote {
-            if chars[index] == '\\' {
-                index = (index + 2).min(cursor);
-                continue;
-            }
-            if chars[index] == active_quote {
-                quote = None;
-            }
-            index += 1;
-            continue;
-        }
-
-        if chars[index] == '/' && chars.get(index + 1) == Some(&'/') {
-            while index < cursor && chars[index] != '\n' {
-                index += 1;
-            }
-            index += usize::from(index < cursor);
-            continue;
-        }
-        if syntax.block_comments && chars[index] == '/' && chars.get(index + 1) == Some(&'*') {
-            index += 2;
-            while index + 1 < cursor && !(chars[index] == '*' && chars[index + 1] == '/') {
-                index += 1;
-            }
-            index = (index + 2).min(cursor);
-            continue;
-        }
-        if syntax.hash_comments && chars[index] == '#' {
-            while index < cursor && chars[index] != '\n' {
-                index += 1;
-            }
-            index += usize::from(index < cursor);
-            continue;
-        }
-        if syntax.brace_comments && chars[index] == '{' {
-            while index < cursor && chars[index] != '}' {
-                index += 1;
-            }
-            if index < cursor {
-                index += 1;
-            }
-            continue;
-        }
-        if matches!(chars[index], '"' | '\'') {
-            quote = Some(chars[index]);
-        }
-        index += 1;
-    }
-    quote.is_some()
 }
 
 pub(crate) fn current_word(chars: &[char], cursor: usize) -> (usize, String) {
+    current_word_for(chars, cursor, is_identifier_char)
+}
+
+pub(crate) fn current_word_for(
+    chars: &[char],
+    cursor: usize,
+    identifier_char: fn(char) -> bool,
+) -> (usize, String) {
     let mut start = cursor;
-    while start > 0 && is_identifier_char(chars[start - 1]) {
+    while start > 0 && identifier_char(chars[start - 1]) {
         start -= 1;
     }
     (start, chars[start..cursor].iter().collect())
@@ -286,4 +229,162 @@ pub(crate) fn identifier_at_start(source: &str) -> &str {
         .find_map(|(index, character)| (!is_identifier_char(character)).then_some(index))
         .unwrap_or(source.len());
     &source[..end]
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    fn identifiers(language: Language, source: &str) -> Vec<String> {
+        (language.profile().completion.unwrap().declared_identifiers)(source, 0)
+    }
+
+    #[test]
+    fn profiles_expose_completion_and_snippets() {
+        for language in [Language::PseInt, Language::Sl, Language::ApCsp] {
+            assert!(is_available(language));
+            let catalog = catalog(language);
+            assert!(!catalog.keywords.is_empty());
+            assert!(!catalog.snippets.is_empty());
+            assert!(
+                catalog
+                    .snippets
+                    .iter()
+                    .all(|snippet| snippet.text.contains("⟪cursor⟫"))
+            );
+        }
+    }
+
+    #[test]
+    fn extracts_names_without_comments_or_strings() {
+        assert_eq!(
+            identifiers(
+                Language::PseInt,
+                "Definir nota, suma Como Real\nDimension notas[5]\n// Definir falso Como Entero"
+            ),
+            ["nota", "suma", "notas"]
+        );
+        assert_eq!(
+            identifiers(
+                Language::Sl,
+                "var\nnota: numerico\nsubrutina sumar(a: numerico, b: numerico)\ninicio\nnota = 2\nimprimir(\"falso: texto\")"
+            ),
+            ["nota", "sumar", "a", "b"]
+        );
+        assert_eq!(identifiers(Language::Sl, "x, y: numerico"), ["x", "y"]);
+        assert_eq!(
+            identifiers(Language::PseInt, "Funcion resultado <- sumar(a, b)"),
+            ["resultado", "sumar", "a", "b"]
+        );
+        assert_eq!(
+            identifiers(
+                Language::ApCsp,
+                "score ← 1\nPROCEDURE add(a, b) {\nDISPLAY(\"fake ← 2\")\n}\n// other ← 3"
+            ),
+            ["score", "add", "a", "b"]
+        );
+    }
+
+    #[test]
+    fn suppresses_completion_in_comments_and_strings() {
+        assert!(cursor_lexical_context(Language::ApCsp, "DISPLAY(\"// text", 100).in_string);
+        assert!(cursor_lexical_context(Language::ApCsp, "si x { // comment", 100).in_comment);
+        assert!(!cursor_lexical_context(Language::ApCsp, "si x {\n", 100).in_comment);
+    }
+
+    #[test]
+    fn snippets_are_accepted_by_the_language_parsers() {
+        for (snippet, replacement) in
+            catalog(Language::PseInt)
+                .snippets
+                .iter()
+                .zip(["Verdadero", "Verdadero", "i", "x", "1"])
+        {
+            let body = snippet.text.replace("⟪cursor⟫", replacement);
+            let source = format!("Algoritmo Prueba\n{body}\nFinAlgoritmo");
+            assert!(potoo_pseint_interpreter::check(&source).is_ok(), "{source}");
+        }
+        for (snippet, replacement) in catalog(Language::Sl)
+            .snippets
+            .iter()
+            .zip(["TRUE", "TRUE", "1", "x"])
+        {
+            let body = snippet.text.replace("⟪cursor⟫", replacement);
+            let source = format!("programa prueba\nvar\nx: numerico\ninicio\n{body}\nfin");
+            assert!(potoo_sl_interpreter::parse(&source).is_ok(), "{source}");
+        }
+        for (snippet, replacement) in catalog(Language::ApCsp)
+            .snippets
+            .iter()
+            .zip(["true", "2", "item", "1", "add"])
+        {
+            let source = snippet.text.replace("⟪cursor⟫", replacement);
+            assert!(
+                potoo_ap_csp_pseudocode_interpreter::parse(&source).is_ok(),
+                "{source}"
+            );
+        }
+    }
+    #[test]
+    fn extracts_declarations_and_assignments() {
+        assert_eq!(
+            identifiers(Language::Cambridge, "DECLARE count : INTEGER\ncount <- 1"),
+            ["count"]
+        );
+        assert_eq!(
+            identifiers(
+                Language::AlgoBox,
+                "nombre EST_DU_TYPE NOMBRE\nnombre PREND_LA_VALEUR 2"
+            ),
+            ["nombre"]
+        );
+        assert_eq!(
+            identifiers(Language::Lse, "10 S <- 0\n20 N <- 1"),
+            ["S", "N"]
+        );
+        assert_eq!(
+            identifiers(
+                Language::Glossa,
+                "ΠΡΟΓΡΑΜΜΑ P\nΜΕΤΑΒΛΗΤΕΣ\nΑΚΕΡΑΙΕΣ: α, β\nΑΡΧΗ\nΤΕΛΟΣ_ΠΡΟΓΡΑΜΜΑΤΟΣ"
+            ),
+            ["α", "β"]
+        );
+    }
+
+    #[test]
+    fn editor_lexers_keep_comments_and_literals_out_of_completion() {
+        for language in Language::ALL {
+            let (literal, comment) = match language {
+                Language::Glossa => ("'α''!x", "! ("),
+                Language::Lse => ("'α''*x", "?10 * ("),
+                Language::Potigol => ("\"á #", "# ("),
+                Language::Visualg => ("\"a\"\"ç", "{ ("),
+                _ => ("\"á //", "// ("),
+            };
+            assert!(
+                cursor_lexical_context(language, literal, 100).in_string,
+                "{language:?}"
+            );
+            assert!(
+                cursor_lexical_context(language, comment, 100).in_comment,
+                "{language:?}"
+            );
+            assert_eq!(
+                cursor_lexical_context(language, "\"abc\" ", 100),
+                CursorLexicalContext::default()
+            );
+        }
+        for (language, comment) in [(Language::Calango, "/*á"), (Language::Portugol, "/*α")] {
+            assert!(cursor_lexical_context(language, comment, 100).in_comment);
+            assert!(!cursor_lexical_context(language, &format!("{comment}*/"), 100).in_comment);
+        }
+        assert!(!cursor_lexical_context(Language::Potigol, "x // 2", 100).in_comment);
+        assert!(!cursor_lexical_context(Language::Lse, "10 x * 2", 100).in_comment);
+    }
+
+    #[test]
+    fn handles_comments_and_doubled_quotes() {
+        assert!(cursor_lexical_context(Language::Glossa, "ΓΡΑΨΕ 'α!β' ! note", 100).in_comment);
+        assert!(cursor_lexical_context(Language::Lse, "10 * note", 100).in_comment);
+        assert!(!cursor_lexical_context(Language::Lse, "10 AFFICHER 'a*b'", 100).in_comment);
+    }
 }

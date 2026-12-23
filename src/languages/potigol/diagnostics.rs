@@ -126,3 +126,19 @@ fn has_assignment_operator(source: &str) -> bool {
     }
     false
 }
+
+pub(crate) fn learning_suggestion(
+    source: &str,
+    line: usize,
+    category: crate::features::diagnostics::DiagnosticCategory,
+    message: &str,
+) -> Option<String> {
+    if category != crate::features::diagnostics::DiagnosticCategory::Syntax
+        || message != "esperava uma expressão"
+    {
+        return None;
+    }
+    let command = source.lines().nth(line.saturating_sub(1))?.trim();
+    matches!(command, "escreva" | "imprima")
+        .then(|| format!("Informe o valor ou a expressão que será exibida após `{command}`."))
+}

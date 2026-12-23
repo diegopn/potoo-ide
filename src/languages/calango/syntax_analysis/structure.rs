@@ -1,7 +1,7 @@
 use std::ops::Range;
 
 use super::lexer;
-use crate::languages::source::{
+use crate::features::source::{
     SourceIndex, StatementRules, close_open_blocks, mask_range_preserving_positions,
     statement_range_with_index,
 };
@@ -49,7 +49,7 @@ pub(super) fn debugger_prefix(source: &str, line: usize, column: usize) -> Optio
 #[cfg(test)]
 mod tests {
     use super::{debugger_prefix, mask_diagnostic_statement, statement_range};
-    use crate::languages::source::SourceIndex;
+    use crate::features::source::SourceIndex;
     use potoo_calango_interpreter::parse;
 
     #[test]

@@ -182,6 +182,7 @@ impl MainWindow {
                     &ui.workspace_ui().learning_problem_empty,
                     &hint.problems,
                     self.ui_language,
+                    Some(hint.language),
                     &ui.workspace_ui().code_buffer,
                     ui.workspace_ui().code_view.upcast_ref(),
                 );
@@ -226,6 +227,7 @@ impl MainWindow {
                     &ui.workspace_ui().learning_problem_empty,
                     &[],
                     self.ui_language,
+                    None,
                     &ui.workspace_ui().code_buffer,
                     ui.workspace_ui().code_view.upcast_ref(),
                 );

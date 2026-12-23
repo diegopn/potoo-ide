@@ -34,94 +34,22 @@ pub(in crate::app::window) fn show_open_project_dialog(
     );
 }
 
-struct ProjectTemplateLabels {
-    name: &'static str,
-    detail: &'static str,
-    selector: &'static str,
-}
-
-fn project_template_labels(template: ProjectTemplate) -> ProjectTemplateLabels {
-    match template {
-        ProjectTemplate::GPortugol => ProjectTemplateLabels {
-            name: "G-Portugol",
-            detail: ".gpt",
-            selector: "G-Portugol (.gpt)",
-        },
-        ProjectTemplate::Visualg => ProjectTemplateLabels {
-            name: "VisuAlg",
-            detail: ".alg",
-            selector: "VisuAlg (.alg)",
-        },
-        ProjectTemplate::Portugol20 => ProjectTemplateLabels {
-            name: "Portugol Studio 2.0",
-            detail: ".por",
-            selector: "Portugol Studio 2.0 (.por)",
-        },
-        ProjectTemplate::Mapler => ProjectTemplateLabels {
-            name: "Mapler",
-            detail: ".mapler",
-            selector: "Mapler (.mapler)",
-        },
-        ProjectTemplate::PotigolClassic => ProjectTemplateLabels {
-            name: "Potigol Clássico",
-            detail: ".poti",
-            selector: "Potigol Clássico",
-        },
-        ProjectTemplate::PotigolJerimum => ProjectTemplateLabels {
-            name: "Potigol Jerimum (Jogo 2D)",
-            detail: ".poti",
-            selector: "Potigol Jerimum (Jogo 2D)",
-        },
-        ProjectTemplate::Calango => ProjectTemplateLabels {
-            name: "Calango",
-            detail: ".clg",
-            selector: "Calango (.clg)",
-        },
-        ProjectTemplate::PseInt => ProjectTemplateLabels {
-            name: "PSeInt",
-            detail: ".psc",
-            selector: "PSeInt (.psc)",
-        },
-        ProjectTemplate::Sl => ProjectTemplateLabels {
-            name: "SL (SLE)",
-            detail: ".sl",
-            selector: "SL (SLE) (.sl)",
-        },
-        ProjectTemplate::Glossa => ProjectTemplateLabels {
-            name: "Glossa",
-            detail: ".glossa",
-            selector: "Glossa (.glossa)",
-        },
-        ProjectTemplate::Cambridge => ProjectTemplateLabels {
-            name: "Cambridge",
-            detail: ".cpseudo",
-            selector: "Cambridge (.cpseudo)",
-        },
-        ProjectTemplate::AlgoBox => ProjectTemplateLabels {
-            name: "AlgoBox",
-            detail: ".algobox",
-            selector: "AlgoBox (.algobox)",
-        },
-        ProjectTemplate::Lse => ProjectTemplateLabels {
-            name: "LSE",
-            detail: ".lse",
-            selector: "LSE (.lse)",
-        },
-        ProjectTemplate::ApCsp => ProjectTemplateLabels {
-            name: "Pseudocódigo AP CSP",
-            detail: ".apcsp",
-            selector: "Pseudocódigo AP CSP (.apcsp)",
-        },
+fn project_template_selector(template: ProjectTemplate) -> String {
+    let profile = template.profile();
+    if profile.group == ProjectTemplateGroup::Potigol {
+        profile.name.to_owned()
+    } else {
+        format!("{} (.{})", profile.name, profile.language.extension())
     }
 }
 
 #[cfg(test)]
 pub(in crate::app::window) fn project_template_variant_labels(
     group: ProjectTemplateGroup,
-) -> Vec<&'static str> {
+) -> Vec<String> {
     ProjectTemplate::in_group(group)
         .into_iter()
-        .map(|template| project_template_labels(template).selector)
+        .map(project_template_selector)
         .collect()
 }
 
@@ -166,7 +94,7 @@ fn update_project_template_details(
     summary_title.set_text(project_template_group_name(group));
     summary_detail.set_text(&format!(
         "{}  ·  .{}",
-        tr(ui_language, project_template_labels(template).name),
+        tr(ui_language, template.profile().name),
         template.language().extension()
     ));
     let has_variants = variant_rows
@@ -462,12 +390,12 @@ pub(in crate::app::window) fn build_new_project_wizard(
         let variants = ProjectTemplate::in_group(group)
             .into_iter()
             .flat_map(|template| {
-                let labels = project_template_labels(template);
+                let labels = template.profile();
                 [
                     labels.name.to_string(),
                     tr(ui_language, labels.name).to_string(),
-                    labels.detail.to_string(),
-                    labels.selector.to_string(),
+                    format!(".{}", labels.language.extension()),
+                    project_template_selector(template),
                 ]
             })
             .collect::<Vec<_>>()
@@ -557,7 +485,7 @@ pub(in crate::app::window) fn build_new_project_wizard(
             row.set_homogeneous(true);
             row.set_hexpand(true);
             for template in templates {
-                let labels = project_template_labels(template);
+                let labels = template.profile();
                 let detail = format!(".{}", template.language().extension());
                 let button = language_option_button(tr(ui_language, labels.name), &detail);
                 button.add_css_class("potoo-project-variant-choice");
@@ -581,7 +509,7 @@ pub(in crate::app::window) fn build_new_project_wizard(
     name.set_text(&format!(
         "{} {}",
         tr(ui_language, "Meu Projeto"),
-        tr(ui_language, project_template_labels(default_template).name)
+        tr(ui_language, default_template.profile().name)
     ));
     name.add_css_class("potoo-project-name-entry");
     name_field.append(&name_label);
@@ -681,7 +609,7 @@ pub(in crate::app::window) fn build_new_project_wizard(
                 name.set_text(&format!(
                     "{} {}",
                     tr(ui_language, "Meu Projeto"),
-                    tr(ui_language, project_template_labels(template).name)
+                    tr(ui_language, template.profile().name)
                 ));
                 applying_default_name.set(false);
             }

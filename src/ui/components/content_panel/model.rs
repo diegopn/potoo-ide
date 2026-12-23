@@ -46,6 +46,7 @@ pub(crate) struct SourceDocument {
     pub(crate) language: Language,
     pub(crate) contents: Arc<String>,
     pub(crate) saved_contents: Arc<String>,
+    positions: CharacterPositions,
     dirty: bool,
     pub(crate) revision: u64,
     pub(crate) diagnostics: Option<Arc<[EditorDiagnostic]>>,
@@ -70,6 +71,7 @@ impl SourceDocument {
         } else {
             Arc::clone(&contents)
         };
+        let positions = CharacterPositions::new(&contents);
 
         Self {
             id,
@@ -78,6 +80,7 @@ impl SourceDocument {
             language,
             contents,
             saved_contents,
+            positions,
             dirty,
             revision: 0,
             diagnostics: None,
@@ -90,6 +93,7 @@ impl SourceDocument {
     }
 
     pub(crate) fn replace_contents(&mut self, contents: String) {
+        self.positions = CharacterPositions::new(&contents);
         if contents == self.saved_contents.as_str() {
             self.contents = Arc::clone(&self.saved_contents);
             self.dirty = false;
@@ -111,10 +115,19 @@ impl SourceDocument {
                 inserted_text,
             } => {
                 let Some(range) =
-                    character_range_to_byte_range(self.contents.as_str(), start_char, old_end_char)
+                    self.positions
+                        .byte_range(self.contents.as_str(), start_char, old_end_char)
                 else {
                     return false;
                 };
+                let inserted_chars = inserted_text.chars().count();
+                self.positions.replace(
+                    start_char,
+                    old_end_char,
+                    range.start,
+                    inserted_chars,
+                    inserted_text.len(),
+                );
                 let contents = Arc::make_mut(&mut self.contents);
                 contents.replace_range(range, &inserted_text);
                 if contents.as_str() == self.saved_contents.as_str() {
@@ -134,42 +147,122 @@ impl SourceDocument {
     }
 }
 
-fn character_range_to_byte_range(
-    text: &str,
-    start_char: usize,
-    end_char: usize,
-) -> Option<Range<usize>> {
-    if start_char > end_char {
-        return None;
+#[derive(Clone, Debug)]
+struct CharacterPositions {
+    length: usize,
+    anchor_char: usize,
+    anchor_byte: usize,
+}
+
+impl CharacterPositions {
+    fn new(text: &str) -> Self {
+        Self {
+            length: text.chars().count(),
+            anchor_char: 0,
+            anchor_byte: 0,
+        }
     }
 
-    let mut start_byte = None;
-    let mut end_byte = None;
-    let mut char_offset = 0;
-    for (byte_offset, _) in text.char_indices() {
-        if char_offset == start_char {
-            start_byte = Some(byte_offset);
+    fn byte_at(&self, text: &str, target: usize) -> Option<usize> {
+        if target > self.length {
+            return None;
         }
-        if char_offset == end_char {
-            end_byte = Some(byte_offset);
-            break;
+        let (mut character, mut byte) = (0usize, 0usize);
+        if self.length.abs_diff(target) < character.abs_diff(target) {
+            (character, byte) = (self.length, text.len());
         }
-        char_offset += 1;
+        if self.anchor_char.abs_diff(target) < character.abs_diff(target) {
+            (character, byte) = (self.anchor_char, self.anchor_byte);
+        }
+        if target == character {
+            return Some(byte);
+        }
+        if target > character {
+            Some(
+                text[byte..]
+                    .char_indices()
+                    .nth(target - character)
+                    .map_or(text.len(), |(offset, _)| byte + offset),
+            )
+        } else {
+            text[..byte]
+                .char_indices()
+                .rev()
+                .nth(character - target - 1)
+                .map(|(offset, _)| offset)
+        }
     }
 
-    if start_byte.is_none() && start_char == char_offset {
-        start_byte = Some(text.len());
+    fn byte_range(&self, text: &str, start: usize, end: usize) -> Option<Range<usize>> {
+        if start > end {
+            return None;
+        }
+        Some(self.byte_at(text, start)?..self.byte_at(text, end)?)
     }
-    if end_byte.is_none() && end_char == char_offset {
-        end_byte = Some(text.len());
+
+    fn replace(&mut self, start: usize, end: usize, byte: usize, inserted: usize, bytes: usize) {
+        self.length = self.length - (end - start) + inserted;
+        self.anchor_char = start + inserted;
+        self.anchor_byte = byte + bytes;
     }
-    Some(start_byte?..end_byte?)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use gtk::prelude::*;
+
+    #[test]
+    fn character_positions_follow_unicode_edits_in_both_directions() {
+        let mut document = SourceDocument::new(
+            1,
+            None,
+            "test.por".into(),
+            Language::Portugol,
+            "ação\n🦉fim".into(),
+            None,
+        );
+        for (start, end, inserted) in [
+            (5, 6, "é"),
+            (1, 3, "界🙂"),
+            (0, 0, "á"),
+            (7, 8, ""),
+            (2, 5, ""),
+            (0, 1, "x"),
+            (3, 3, "🦉"),
+        ] {
+            let chars: Vec<char> = document.contents.chars().collect();
+            if end > chars.len() {
+                continue;
+            }
+            let mut expected = chars;
+            expected.splice(start..end, inserted.chars());
+            assert!(document.apply_edit(SourceEdit::Range {
+                start_char: start,
+                old_end_char: end,
+                inserted_text: inserted.into(),
+            }));
+            let expected: String = expected.into_iter().collect();
+            assert_eq!(document.contents.as_str(), expected);
+            for (index, byte) in expected
+                .char_indices()
+                .map(|(byte, _)| byte)
+                .chain(std::iter::once(expected.len()))
+                .enumerate()
+            {
+                assert_eq!(document.positions.byte_at(&expected, index), Some(byte));
+            }
+            assert_eq!(
+                document
+                    .positions
+                    .byte_at(&expected, expected.chars().count() + 1),
+                None
+            );
+        }
+        assert!(!document.apply_edit(SourceEdit::deletion(500, 501)));
+        document.replace_contents("é🦉".into());
+        assert_eq!(document.positions.byte_at(&document.contents, 1), Some(2));
+    }
 
     #[test]
     fn clean_document_reuses_the_saved_source_allocation() {

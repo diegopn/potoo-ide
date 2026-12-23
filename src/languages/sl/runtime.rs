@@ -67,6 +67,66 @@ impl SlHost<'_> {
     }
 }
 
+impl SlHost<'_> {
+    fn environment_beep(&mut self, arguments: &[sl::Value]) -> Result<sl::HostResponse, String> {
+        self.flush_screen_update();
+        let frequency = number_argument(arguments, 0).unwrap_or(500.0);
+        let duration = number_argument(arguments, 1).unwrap_or(100.0);
+        if !duration.is_finite() || duration < 0.0 {
+            return Err("`beep` exige uma duração não negativa".to_owned());
+        }
+        let duration = Duration::from_millis(duration.round() as u64);
+        if duration > MAX_BEEP_DURATION {
+            return Err("a duração de `beep` não pode exceder 60 segundos".to_owned());
+        }
+        if frequency != 0.0 {
+            self.io.system_beep();
+        }
+        let started = Instant::now();
+        while started.elapsed() < duration {
+            if self.io.poll_stop() {
+                self.io.stopped = true;
+                return Err(STOP_SENTINEL.to_owned());
+            }
+            std::thread::sleep(
+                duration
+                    .saturating_sub(started.elapsed())
+                    .min(Duration::from_millis(10)),
+            );
+        }
+        Ok(sl::HostResponse::default())
+    }
+
+    fn environment_readkey(&mut self, arguments: &[sl::Value]) -> Result<sl::HostResponse, String> {
+        self.flush_screen_update();
+        let timeout = arguments.first().map(|argument| match argument {
+            sl::Value::Number(milliseconds) => {
+                Duration::from_millis(milliseconds.max(0.0).round() as u64)
+            }
+            _ => Duration::ZERO,
+        });
+        let input = self.io.send_input_prompt_with_timeout(
+            InputPrompt {
+                variable_name: None,
+                data_type: None,
+                immediate_character: true,
+            },
+            timeout,
+        );
+        let key_code = match input {
+            Ok(input) => input.chars().next().map_or(0, |character| character as u32),
+            Err(message) if message == "tempo limite de entrada excedido" => 0,
+            Err(message) => {
+                if message == STOP_SENTINEL {
+                    self.io.stopped = true;
+                }
+                return Err(message);
+            }
+        };
+        Ok(value_response(sl::Value::Number(key_code as f64)))
+    }
+}
+
 impl sl::Host for SlHost<'_> {
     fn on_line(
         &mut self,
@@ -160,34 +220,7 @@ impl sl::Host for SlHost<'_> {
         arguments: &[sl::Value],
     ) -> Result<sl::HostResponse, String> {
         match operation {
-            "beep" => {
-                self.flush_screen_update();
-                let frequency = number_argument(arguments, 0).unwrap_or(500.0);
-                let duration = number_argument(arguments, 1).unwrap_or(100.0);
-                if !duration.is_finite() || duration < 0.0 {
-                    return Err("`beep` exige uma duração não negativa".to_owned());
-                }
-                let duration = Duration::from_millis(duration.round() as u64);
-                if duration > MAX_BEEP_DURATION {
-                    return Err("a duração de `beep` não pode exceder 60 segundos".to_owned());
-                }
-                if frequency != 0.0 {
-                    self.io.system_beep();
-                }
-                let started = Instant::now();
-                while started.elapsed() < duration {
-                    if self.io.poll_stop() {
-                        self.io.stopped = true;
-                        return Err(STOP_SENTINEL.to_owned());
-                    }
-                    std::thread::sleep(
-                        duration
-                            .saturating_sub(started.elapsed())
-                            .min(Duration::from_millis(10)),
-                    );
-                }
-                Ok(sl::HostResponse::default())
-            }
+            "beep" => self.environment_beep(arguments),
             "cls" => {
                 if self.stdout_file.is_none() {
                     self.console.clear();
@@ -211,34 +244,7 @@ impl sl::Host for SlHost<'_> {
                 let (rows, columns) = self.console.screen_size();
                 Ok(out_response(rows as i64, columns as i64))
             }
-            "readkey" => {
-                self.flush_screen_update();
-                let timeout = arguments.first().map(|argument| match argument {
-                    sl::Value::Number(milliseconds) => {
-                        Duration::from_millis(milliseconds.max(0.0).round() as u64)
-                    }
-                    _ => Duration::ZERO,
-                });
-                let input = self.io.send_input_prompt_with_timeout(
-                    InputPrompt {
-                        variable_name: None,
-                        data_type: None,
-                        immediate_character: true,
-                    },
-                    timeout,
-                );
-                let key_code = match input {
-                    Ok(input) => input.chars().next().map_or(0, |character| character as u32),
-                    Err(message) if message == "tempo limite de entrada excedido" => 0,
-                    Err(message) => {
-                        if message == STOP_SENTINEL {
-                            self.io.stopped = true;
-                        }
-                        return Err(message);
-                    }
-                };
-                Ok(value_response(sl::Value::Number(key_code as f64)))
-            }
+            "readkey" => self.environment_readkey(arguments),
             "runcmd" => Err(
                 "`runcmd` executa programas externos e não está disponível no Potoo IDE."
                     .to_owned(),
@@ -372,8 +378,7 @@ pub(crate) fn execute(source: &str, io: &mut WorkerIo) -> Result<(), Vec<Executi
             .map(|diagnostic| ExecutionDiagnostic {
                 kind: DiagnosticKind::Syntax,
                 message: diagnostic.message,
-                line: diagnostic.span.line,
-                column: diagnostic.span.column,
+                location: Some((diagnostic.span.line, diagnostic.span.column)),
             })
             .collect::<Vec<_>>()
     })?;
@@ -403,8 +408,7 @@ pub(crate) fn execute(source: &str, io: &mut WorkerIo) -> Result<(), Vec<Executi
         vec![ExecutionDiagnostic {
             kind: DiagnosticKind::Runtime,
             message: error.message,
-            line: location.0,
-            column: location.1,
+            location: Some((location.0, location.1)),
         }]
     })
 }

@@ -1,8 +1,6 @@
 use super::*;
 
-mod copy;
-mod glossa;
-pub(super) use self::copy::learning_copy;
+pub(super) use crate::features::learning::learning_copy;
 
 pub(super) fn format_diagnostics(
     diagnostics: &[execution::ExecutionDiagnostic],
@@ -37,15 +35,17 @@ pub(super) fn format_diagnostics(
                         source,
                         diagnostic_category,
                         &diagnostic.message,
-                        diagnostic.line,
-                        diagnostic.column,
+                        diagnostic.location.map_or(1, |p| p.0),
+                        diagnostic.location.map_or(1, |p| p.1),
                     )
                 },
             );
-            format!(
-                "{category} · Linha {}, coluna {}: {message}",
-                diagnostic.line, diagnostic.column
-            )
+            match diagnostic.location {
+                Some((line, column)) => {
+                    format!("{category} · Linha {line}, coluna {column}: {message}")
+                }
+                None => format!("{category}: {message}"),
+            }
         })
         .collect::<Vec<_>>()
         .join("\n")

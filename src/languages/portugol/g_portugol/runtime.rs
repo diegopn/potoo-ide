@@ -93,8 +93,7 @@ fn convert_gportugol_diagnostics(
                 gportugol::DiagnosticKind::Runtime => DiagnosticKind::Runtime,
             },
             message: diagnostic.message,
-            line: diagnostic.span.start.line,
-            column: diagnostic.span.start.column,
+            location: Some((diagnostic.span.start.line, diagnostic.span.start.column)),
         })
         .collect()
 }

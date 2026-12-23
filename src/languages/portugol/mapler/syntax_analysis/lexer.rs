@@ -1,10 +1,11 @@
-use crate::languages::source::{
+use crate::features::source::{
     LexerConfig, LineCommentTerminator, LineEndingPolicy, QuoteRule, SourceIndex, SourceToken,
     source_view, tokenize,
 };
 
-pub(super) const CONFIG: LexerConfig<'static> = LexerConfig {
+pub(crate) const CONFIG: LexerConfig<'static> = LexerConfig {
     line_comments: &["//"],
+    line_comment_filter: None,
     line_comment_terminator: LineCommentTerminator::LfOnly,
     line_endings: LineEndingPolicy::LfOnly,
     bare_cr_advances_line_without_separator: false,
@@ -41,7 +42,7 @@ pub(crate) fn without_literals_and_comments(source: &str) -> String {
 
 #[cfg(test)]
 mod tests {
-    use crate::languages::source::token_text;
+    use crate::features::source::token_text;
 
     use super::{source_line_code, tokens, without_literals_and_comments};
 

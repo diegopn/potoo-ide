@@ -3,8 +3,15 @@ use crate::{
     features::learning::{
         LearningProblem, LearningProblemKind, LearningProblemText, LearningSeverity,
     },
-    ui::components::content_panel::view::localize_learning_problem,
+    languages::model::Language,
 };
+
+fn localize_learning_problem(
+    problem: &LearningProblem,
+    language: UiLanguage,
+) -> (String, Option<String>) {
+    crate::features::learning::localize_learning_problem(problem, language, Language::Portugol)
+}
 
 fn syntax_problem(message: &str) -> LearningProblem {
     LearningProblem {

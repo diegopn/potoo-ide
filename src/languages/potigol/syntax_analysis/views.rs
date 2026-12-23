@@ -1,5 +1,5 @@
 use super::{lexer, structure};
-use crate::languages::source::SourceIndex;
+use crate::features::source::SourceIndex;
 
 pub(crate) fn without_literals_and_comments(source: &str) -> String {
     lexer::without_literals_and_comments(source)

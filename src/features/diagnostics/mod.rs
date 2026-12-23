@@ -232,18 +232,26 @@ fn last_code_location(
     language: Language,
     line_count: usize,
 ) -> Option<(usize, usize)> {
-    let mut last = None;
-    for line in 1..=line_count {
-        let code = (language.profile().source_line_code)(source, line);
-        if let Some(column) = code
-            .chars()
-            .position(|character| !character.is_whitespace())
-            .map(|index| index + 1)
-        {
-            last = Some((line, column));
-        }
+    if language == Language::Visualg {
+        // The VisuAlg line adapter scans the complete source. Reuse that view
+        // while searching past trailing blank or comment-only lines.
+        let view =
+            crate::languages::portugol::visualg::syntax_analysis::lexer::source_code_view(source);
+        let index = crate::features::source::SourceIndex::new(&view);
+        return (1..=line_count)
+            .rev()
+            .find_map(|line| code_column(index.line_text(line)?).map(|column| (line, column)));
     }
-    last
+    (1..=line_count).rev().find_map(|line| {
+        code_column(&(language.profile().source_line_code)(source, line))
+            .map(|column| (line, column))
+    })
+}
+
+fn code_column(code: &str) -> Option<usize> {
+    code.chars()
+        .position(|character| !character.is_whitespace())
+        .map(|index| index + 1)
 }
 
 pub(crate) fn from_execution(
@@ -256,14 +264,15 @@ pub(crate) fn from_execution(
 ) -> Vec<EditorDiagnostic> {
     diagnostics
         .iter()
-        .map(|diagnostic| {
+        .filter_map(|diagnostic| {
+            let (line, column) = diagnostic.location?;
             let category = match diagnostic.kind {
                 crate::features::execution::DiagnosticKind::Lexical => DiagnosticCategory::Lexical,
                 crate::features::execution::DiagnosticKind::Syntax => DiagnosticCategory::Syntax,
                 crate::features::execution::DiagnosticKind::Type => DiagnosticCategory::Type,
                 crate::features::execution::DiagnosticKind::Runtime => DiagnosticCategory::Runtime,
             };
-            from_line_column(
+            Some(from_line_column(
                 document_id,
                 source_name,
                 source_path,
@@ -271,11 +280,44 @@ pub(crate) fn from_execution(
                 source,
                 category,
                 diagnostic.message.clone(),
-                diagnostic.line,
-                diagnostic.column,
-            )
+                line,
+                column,
+            ))
         })
         .collect()
+}
+
+#[cfg(test)]
+mod execution_location_tests {
+    use super::*;
+    use crate::features::execution::{DiagnosticKind, ExecutionDiagnostic};
+
+    #[test]
+    fn unlocated_execution_errors_do_not_mark_the_first_line() {
+        let errors = [
+            ExecutionDiagnostic {
+                kind: DiagnosticKind::Runtime,
+                message: "host failure".to_owned(),
+                location: None,
+            },
+            ExecutionDiagnostic {
+                kind: DiagnosticKind::Syntax,
+                message: "syntax failure".to_owned(),
+                location: Some((2, 2)),
+            },
+        ];
+        let markers = from_execution(
+            1,
+            "test",
+            None,
+            Language::Portugol,
+            "a
+bc",
+            &errors,
+        );
+        assert_eq!(markers.len(), 1);
+        assert_eq!((markers[0].line, markers[0].column), (2, 2));
+    }
 }
 
 fn from_line_column(
@@ -312,11 +354,31 @@ pub(crate) fn adapt_diagnostic_message(
     line: usize,
     column: usize,
 ) -> String {
-    if language == Language::Potigol && category == DiagnosticCategory::Syntax {
-        crate::languages::potigol::diagnostics::adapt_message(source, message, line, column)
+    if category == DiagnosticCategory::Syntax
+        && let Some(adapt) = language.profile().adapt_syntax_message
+    {
+        adapt(source, message, line, column)
     } else {
         message.to_owned()
     }
+}
+
+pub(crate) fn localized_message(
+    language: Language,
+    message: &str,
+    locale: crate::localization::UiLanguage,
+) -> Option<String> {
+    language
+        .profile()
+        .localized_diagnostic
+        .and_then(|localize| localize(message, locale))
+}
+
+pub(crate) fn localized_suggestion(language: Language, message: &str) -> Option<&'static str> {
+    language
+        .profile()
+        .diagnostic_suggestion
+        .and_then(|suggest| suggest(message))
 }
 
 #[cfg(test)]
@@ -467,5 +529,59 @@ mod tests {
                     && diagnostic.category == DiagnosticCategory::Lexical
             }));
         }
+    }
+}
+
+#[cfg(test)]
+mod location_tests {
+    use super::*;
+
+    #[test]
+    fn visualg_last_code_location_matches_line_adapter() {
+        for source in [
+            "  ação // comentário\n\n// fim\n",
+            "algoritmo \"aula\"\r\n  inicio\r\n// comentário\r\n",
+            "// comentário\r\n\r\n",
+            "escreva(\"// literal\")\n   \n",
+        ] {
+            let count = crate::features::source::SourceIndex::new(source).line_count();
+            for line_count in 1..=count {
+                let expected = (1..=line_count).rev().find_map(|line| {
+                    let code = (Language::Visualg.profile().source_line_code)(source, line);
+                    code_column(&code).map(|column| (line, column))
+                });
+                assert_eq!(
+                    last_code_location(source, Language::Visualg, line_count),
+                    expected
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn visualg_trailing_lines_measurement() {
+        if std::env::var_os("POTOO_MEASURE_LARGE").is_none() {
+            return;
+        }
+        let source = format!(
+            "inicio\n  escreva(\"ação\")\n{}",
+            "// comentário\n".repeat(500)
+        );
+        let count = crate::features::source::SourceIndex::new(&source).line_count();
+        let start = std::time::Instant::now();
+        let expected = (1..=count).rev().find_map(|line| {
+            let code = (Language::Visualg.profile().source_line_code)(&source, line);
+            code_column(&code).map(|column| (line, column))
+        });
+        let old = start.elapsed();
+        let start = std::time::Instant::now();
+        assert_eq!(
+            last_code_location(&source, Language::Visualg, count),
+            expected
+        );
+        eprintln!(
+            "VisuAlg trailing lines: repeated={old:?}, indexed={:?}",
+            start.elapsed()
+        );
     }
 }

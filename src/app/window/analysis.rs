@@ -113,6 +113,69 @@ impl CurrentLearningAnalysis {
     }
 }
 
+#[cfg(test)]
+mod identity_tests {
+    use super::*;
+
+    #[test]
+    fn rejects_obsolete_learning_results_after_edits_switches_and_close() {
+        let result = LearningAnalysisIdentity {
+            generation: 5,
+            document_id: 2,
+            revision: 9,
+            line: 4,
+            language: Language::Portugol,
+        };
+        let current = CurrentLearningAnalysis {
+            generation: 5,
+            active_document_id: Some(2),
+            learning_document_id: Some(2),
+            revision: 9,
+            line: 4,
+            language: Some(Language::Portugol),
+        };
+        assert!(current.accepts(result));
+        for changed in [
+            CurrentLearningAnalysis {
+                generation: 6,
+                ..current
+            },
+            CurrentLearningAnalysis {
+                revision: 10,
+                ..current
+            },
+            CurrentLearningAnalysis {
+                active_document_id: Some(3),
+                ..current
+            },
+            CurrentLearningAnalysis {
+                learning_document_id: None,
+                ..current
+            },
+            CurrentLearningAnalysis { line: 5, ..current },
+            CurrentLearningAnalysis {
+                language: Some(Language::Visualg),
+                ..current
+            },
+        ] {
+            assert!(!changed.accepts(result));
+        }
+        let mut generation = 5;
+        let mut hint = None;
+        for _ in 0..1000 {
+            invalidate_learning_hint(&mut generation, &mut hint);
+        }
+        assert_eq!(generation, 1005);
+        assert!(
+            !CurrentLearningAnalysis {
+                generation,
+                ..current
+            }
+            .accepts(result)
+        );
+    }
+}
+
 pub(super) fn invalidate_learning_hint(
     generation: &mut u64,
     hint: &mut Option<LearningHint>,

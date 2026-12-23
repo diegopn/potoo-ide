@@ -38,12 +38,6 @@ for name in "${required_secrets[@]}"; do
     fi
 done
 
-if ((provided == 0)); then
-    printf 'signed=false\nnotarized=false\n' >> "$output_file"
-    echo "Apple signing credentials are not configured; building an unsigned DMG."
-    exit 0
-fi
-
 if ((${#missing[@]} > 0)); then
     printf 'Missing Apple signing secrets: %s\n' "${missing[*]}" >&2
     exit 1
@@ -87,4 +81,4 @@ if [[ -n "${GITHUB_ENV:-}" ]]; then
         printf 'POTOO_NOTARY_API_ISSUER_ID=%s\n' "$APPLE_NOTARY_API_ISSUER_ID"
     } >> "$GITHUB_ENV"
 fi
-printf 'signed=true\nnotarized=true\n' >> "$output_file"
+printf 'signed=true\ncredentials_ready=true\n' >> "$output_file"

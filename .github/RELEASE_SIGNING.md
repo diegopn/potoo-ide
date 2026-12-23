@@ -1,53 +1,45 @@
 # Release signing setup
 
-All installers can be built and published without signing credentials. When credentials are configured, the workflow signs each platform's artifacts automatically; otherwise, packages are published unsigned and the release notes describe their signature status. Partial or invalid credentials fail that platform's job. Do not commit certificates, private keys, passwords, or decoded signing files.
-
-To enable signing, add credentials under **Settings → Secrets and variables → Actions**.
+Official and manually built installers require valid signing credentials. The workflow stops before uploading installers if signing or verification fails. Configure credentials under **Settings → Secrets and variables → Actions**. Never commit certificates, private keys, passwords, or decoded signing files.
 
 ## Linux x86_64 and ARM64
 
-Create a dedicated CI GPG signing key with signing capability, without a passphrase so the non-interactive Flatpak tools can use it. Export its secret key in ASCII-armored format, base64-encode the export, and add this repository secret. The key is stored as an encrypted GitHub secret and imported only into an ephemeral runner:
+Create a dedicated GPG signing key without a passphrase for non-interactive signing. Export the ASCII-armored secret key, base64-encode the export, and configure the following.
 
-| Secret | Value |
+| Setting | Value |
 | --- | --- |
-| `LINUX_FLATPAK_GPG_PRIVATE_KEY_BASE64` | Base64-encoded ASCII-armored GPG secret key with signing capability |
+| Secret `LINUX_FLATPAK_GPG_PRIVATE_KEY_BASE64` | Base64-encoded armored secret key |
+| Variable `LINUX_FLATPAK_GPG_FINGERPRINT` | Full 40-character fingerprint of the expected signing key |
 
-When configured, the workflow signs each Flatpak commit and includes the public key in both bundles. It also signs `SHA256SUMS` with the same key and includes the detached signature and public key in the release assets and installer archive. The release notes display the key fingerprint. Without this key, Flatpaks and checksums are still published without GPG signatures.
-
-For signed Linux releases, import `Potoo-IDE-release-signing-key.asc`, compare its fingerprint with the one in the release notes, verify `SHA256SUMS.asc`, then run `sha256sum -c SHA256SUMS`. For unsigned releases, run `sha256sum -c SHA256SUMS` to check download hashes; the release notes identify the signature status.
+The workflow checks the fingerprint, signs the Flatpak commits and bundles, and verifies the bundles using the exported public key. The same key signs `SHA256SUMS`. The public key and detached signature accompany the release. Compare the fingerprint with the release notes using a trusted channel before verifying `SHA256SUMS.asc` and running `sha256sum -c SHA256SUMS`.
 
 ## Windows x64 and ARM64
 
-To sign Windows installers, configure a publicly trusted Authenticode certificate with an exportable private key as a password-protected `.pfx` file, then add these secrets. Without them, the workflow creates unsigned installers:
+Configure a publicly trusted Authenticode certificate with an exportable private key.
 
-| Secret | Value |
+| Setting | Value |
 | --- | --- |
-| `WINDOWS_CODESIGN_PFX_BASE64` | Base64-encoded `.pfx` file |
-| `WINDOWS_CODESIGN_PFX_PASSWORD` | Password used to export the `.pfx` file |
+| Secret `WINDOWS_CODESIGN_PFX_BASE64` | Base64-encoded password-protected PFX |
+| Secret `WINDOWS_CODESIGN_PFX_PASSWORD` | PFX password |
+| Variable `WINDOWS_CODESIGN_THUMBPRINT` | Expected certificate thumbprint, hexadecimal without spaces |
 
-The workflow imports the certificate into the temporary runner store, signs and verifies the staged PE executables and libraries, and passes the same identity to Inno Setup to sign Setup and the generated uninstaller with an RFC 3161 timestamp. It removes the temporary certificate after building the installer.
-
-Optionally set the repository variable `WINDOWS_CODESIGN_TIMESTAMP_URL` to use a different RFC 3161 timestamp service. The default is `http://timestamp.digicert.com`.
+The workflow signs staged executables and libraries, the installer and its uninstaller, then verifies the installer signature and expected certificate. RFC 3161 timestamps use `http://timestamp.digicert.com` by default. Set the optional `WINDOWS_CODESIGN_TIMESTAMP_URL` repository variable to use another service.
 
 ## macOS Apple Silicon
 
-To sign and notarize the macOS installer, create an Apple Developer ID Application certificate and an App Store Connect API key for notarization. Export the Developer ID certificate and its private key as a password-protected `.p12` file. Without these credentials, the workflow creates an unsigned DMG:
-
-Configure these repository secrets:
+Configure an Apple Developer ID Application certificate and an App Store Connect API key for notarization.
 
 | Secret | Value |
 | --- | --- |
-| `APPLE_DEVELOPER_ID_P12_BASE64` | Base64-encoded `.p12` file |
-| `APPLE_DEVELOPER_ID_P12_PASSWORD` | Password used to export the `.p12` file |
-| `APPLE_TEAM_ID` | Apple Developer team identifier |
+| `APPLE_DEVELOPER_ID_P12_BASE64` | Base64-encoded password-protected P12 |
+| `APPLE_DEVELOPER_ID_P12_PASSWORD` | P12 password |
+| `APPLE_TEAM_ID` | Expected Apple Developer team identifier |
 | `APPLE_NOTARY_API_KEY_ID` | App Store Connect API key identifier |
-| `APPLE_NOTARY_API_ISSUER_ID` | App Store Connect API issuer identifier |
-| `APPLE_NOTARY_API_PRIVATE_KEY_BASE64` | Base64-encoded `.p8` API private key |
+| `APPLE_NOTARY_API_ISSUER_ID` | API issuer identifier |
+| `APPLE_NOTARY_API_PRIVATE_KEY_BASE64` | Base64-encoded P8 API private key |
 
-The workflow imports the certificate into a temporary keychain, signs the app's Mach-O files and code bundles with Developer ID and the hardened runtime, signs the DMG, submits it with `notarytool`, staples Apple's ticket, verifies it, then removes the temporary credentials.
+The workflow signs the application and DMG, submits the DMG for notarization, staples the ticket, and verifies the signatures and team identity. Temporary credentials are removed after the build.
 
 ## Validation and release behavior
 
-Run **Build installers** manually on the `develop` branch to build and upload installers without publishing a GitHub release. Signing is attempted with any configured credentials; without Windows or Apple credentials, their installers are built unsigned. The Linux bundle is signed when the GPG key is configured.
-
-Public release builds run after a merged pull request whose title starts with `Release v`, or a push of a `v*` tag. No platform signing credentials are required to publish. Linux GPG signing, Windows Authenticode signing, and Apple Developer ID signing and notarization are applied automatically when their credentials are configured; otherwise, the corresponding packages and checksums are published unsigned. The release notes identify the signature status for each platform.
+Run **Build installers** manually to build and verify artifacts without publishing a release. Public release builds run after a merged pull request titled `Release v…` or a push of a `v*` tag. Publication requires all five verified installers and signed checksums. Missing or invalid credentials block the affected build and the combined release. Application compilation and tests can run independently of signing.

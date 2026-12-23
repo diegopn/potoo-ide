@@ -1,7 +1,7 @@
 use std::ops::Range;
 
 use super::lexer;
-use crate::languages::source::{
+use crate::features::source::{
     MaskRules, SourceIndex, SourceTokenKind, StatementRules, close_open_blocks,
     mask_range_preserving_positions_with_rules,
     statement_range_with_index as shared_statement_range, token_text,
@@ -76,8 +76,8 @@ mod tests {
         STRUCTURE_RULES, close_open_blocks, debugger_prefix, mask_diagnostic_statement,
         statement_range,
     };
+    use crate::features::source::{SourceIndex, token_text};
     use crate::languages::portugol::g_portugol::syntax_analysis::{lexer, views};
-    use crate::languages::source::{SourceIndex, token_text};
     use potoo_gportugol_interpreter::parse;
 
     #[test]
@@ -191,12 +191,12 @@ fim"#;
         let code = lexer::tokens(source);
         let words = code
             .iter()
-            .filter(|token| token.kind == crate::languages::source::SourceTokenKind::Word)
+            .filter(|token| token.kind == crate::features::source::SourceTokenKind::Word)
             .filter_map(|token| token_text(source, token))
             .collect::<Vec<_>>();
         let literals = code
             .iter()
-            .filter(|token| token.kind == crate::languages::source::SourceTokenKind::Literal)
+            .filter(|token| token.kind == crate::features::source::SourceTokenKind::Literal)
             .filter_map(|token| token_text(source, token))
             .collect::<Vec<_>>();
         assert!(words.contains(&"imprima"));

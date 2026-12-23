@@ -54,7 +54,10 @@ impl MainWindow {
             | MainWindowMsg::RequestClose
             | MainWindowMsg::CloseAppDecision(..)
             | MainWindowMsg::SourceChanged(..)
-            | MainWindowMsg::PersistRecovery(..)) => self.handle_documents(message, sender.clone()),
+            | MainWindowMsg::PersistRecovery(..)
+            | MainWindowMsg::SessionRecoveryFailed(..)) => {
+                self.handle_documents(message, sender.clone())
+            }
             message @ (MainWindowMsg::Run
             | MainWindowMsg::StartDebug
             | MainWindowMsg::ContinueDebug

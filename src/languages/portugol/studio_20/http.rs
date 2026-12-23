@@ -99,59 +99,7 @@ fn send_http_request_inner(
             .map_err(|error| format!("não foi possível conectar ao endereço HTTP: {error}"))?;
         connection.socket().set_timeout(timeout_seconds);
 
-        let mut target = uri.path().to_string();
-        if target.is_empty() {
-            target.push('/');
-        }
-        if let Some(query) = uri.query() {
-            target.push('?');
-            target.push_str(query.as_str());
-        }
-        if target.contains(['\r', '\n', ' ']) {
-            return Err("o caminho do endereço contém caracteres inválidos".to_owned());
-        }
-        let display_host = if host.contains(':') && !host.starts_with('[') {
-            format!("[{host}]")
-        } else {
-            host.clone()
-        };
-        let default_port = if secure { 443 } else { 80 };
-        let host_header = if port == default_port {
-            display_host
-        } else {
-            format!("{display_host}:{port}")
-        };
-
-        let mut wire_request = format!(
-            "{} {} HTTP/1.1\r\nHost: {}\r\nUser-Agent: PotooIDE/0.1\r\nAccept-Encoding: identity\r\nConnection: close\r\n",
-            request.method, target, host_header
-        );
-        let mut has_content_type = false;
-        for (name, value) in &request.headers {
-            if !is_http_header_name(name)
-                || value.contains(['\r', '\n'])
-                || name.eq_ignore_ascii_case("host")
-                || name.eq_ignore_ascii_case("content-length")
-                || name.eq_ignore_ascii_case("transfer-encoding")
-                || name.eq_ignore_ascii_case("connection")
-            {
-                return Err("cabeçalho HTTP inválido ou reservado".to_owned());
-            }
-            if name.eq_ignore_ascii_case("content-type") {
-                has_content_type = true;
-            }
-            wire_request.push_str(name);
-            wire_request.push_str(": ");
-            wire_request.push_str(value);
-            wire_request.push_str("\r\n");
-        }
-        if !request.body.is_empty() {
-            if !has_content_type {
-                wire_request.push_str("Content-Type: application/octet-stream\r\n");
-            }
-            wire_request.push_str(&format!("Content-Length: {}\r\n", request.body.len()));
-        }
-        wire_request.push_str("\r\n");
+        let wire_request = build_http_request(&request, &uri, &host, port, secure)?;
         connection
             .output_stream()
             .write_all(wire_request.as_bytes(), Some(cancellable))
@@ -194,6 +142,69 @@ fn send_http_request_inner(
         return Ok(response);
     }
     Err("o endereço excedeu o limite de redirecionamentos".to_owned())
+}
+
+fn build_http_request(
+    request: &portugol::HttpRequest,
+    uri: &gtk::glib::Uri,
+    host: &str,
+    port: u16,
+    secure: bool,
+) -> Result<String, String> {
+    let mut target = uri.path().to_string();
+    if target.is_empty() {
+        target.push('/');
+    }
+    if let Some(query) = uri.query() {
+        target.push('?');
+        target.push_str(query.as_str());
+    }
+    if target.contains(['\r', '\n', ' ']) {
+        return Err("o caminho do endereço contém caracteres inválidos".to_owned());
+    }
+    let display_host = if host.contains(':') && !host.starts_with('[') {
+        format!("[{host}]")
+    } else {
+        host.to_owned()
+    };
+    let default_port = if secure { 443 } else { 80 };
+    let host_header = if port == default_port {
+        display_host
+    } else {
+        format!("{display_host}:{port}")
+    };
+
+    let mut wire_request = format!(
+        "{} {} HTTP/1.1\r\nHost: {}\r\nUser-Agent: PotooIDE/0.1\r\nAccept-Encoding: identity\r\nConnection: close\r\n",
+        request.method, target, host_header
+    );
+    let mut has_content_type = false;
+    for (name, value) in &request.headers {
+        if !is_http_header_name(name)
+            || value.contains(['\r', '\n'])
+            || name.eq_ignore_ascii_case("host")
+            || name.eq_ignore_ascii_case("content-length")
+            || name.eq_ignore_ascii_case("transfer-encoding")
+            || name.eq_ignore_ascii_case("connection")
+        {
+            return Err("cabeçalho HTTP inválido ou reservado".to_owned());
+        }
+        if name.eq_ignore_ascii_case("content-type") {
+            has_content_type = true;
+        }
+        wire_request.push_str(name);
+        wire_request.push_str(": ");
+        wire_request.push_str(value);
+        wire_request.push_str("\r\n");
+    }
+    if !request.body.is_empty() {
+        if !has_content_type {
+            wire_request.push_str("Content-Type: application/octet-stream\r\n");
+        }
+        wire_request.push_str(&format!("Content-Length: {}\r\n", request.body.len()));
+    }
+    wire_request.push_str("\r\n");
+    Ok(wire_request)
 }
 
 fn is_http_header_name(name: &str) -> bool {

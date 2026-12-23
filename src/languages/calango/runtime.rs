@@ -101,8 +101,7 @@ fn convert_calango_diagnostics(diagnostics: Vec<calango::Diagnostic>) -> Vec<Exe
                 calango::DiagnosticKind::Runtime => DiagnosticKind::Runtime,
             },
             message: diagnostic.message,
-            line: diagnostic.line,
-            column: diagnostic.column,
+            location: Some((diagnostic.line, diagnostic.column)),
         })
         .collect()
 }

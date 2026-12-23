@@ -56,7 +56,7 @@ Pseudolanguages use educational notation to express algorithms. They run in Poto
 | [AlgoBox (French algorithm-building notation)](https://github.com/diegopn/potoo-algobox-interpreter) | `.algobox` |
 | [LSE (historical French teaching language)](https://github.com/diegopn/potoo-lse-interpreter) | `.lse` |
 
-The four new profiles support execution, diagnostics, completion and learning guidance. They do not yet support step debugging. Cambridge uses the shared core of the 2026 and 2027–2029 guides, with the latter selected by default. Its random-record files and compound input are unavailable. LSE graphics, system functions and external program execution are unavailable. AlgoBox supports point and segment plotting.
+All listed profiles support execution, diagnostics, completion and learning guidance. Glossa supports step debugging. Cambridge, AlgoBox and LSE currently lack step debugging. Cambridge uses the shared core of the 2026 and 2027–2029 guides, with the latter selected by default. Its random-record files and compound input are unavailable. LSE graphics, system functions and external program execution are unavailable. AlgoBox supports point and segment plotting.
 
 AP CSP robot commands use the IDE's robot simulator.
 

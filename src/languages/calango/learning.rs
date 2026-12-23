@@ -1,14 +1,15 @@
 use std::collections::{HashMap, HashSet};
 
 use crate::features::learning::source_call;
+use crate::features::source::{RecoveryStatus, SourceIndex, recover_parse};
 use crate::languages::{
     array_bounds::insert_unique_bounds,
     model::{
         SourceCall, SourceConstruct, SourceDiagnostic, SourceDiagnosticKind, SourceDimension,
         SourceLineAnalysis, SourceLineAnalysisOutcome, SourceSymbol,
     },
-    source::{RecoveryStatus, SourceIndex, recover_parse},
 };
+
 use potoo_calango_interpreter::{Diagnostic, DiagnosticKind, ast::*, parse};
 
 pub(crate) fn profile_adapter(

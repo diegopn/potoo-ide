@@ -1,21 +1,6 @@
 use std::path::Path;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum Language {
-    Portugol,
-    Visualg,
-    Potigol,
-    GPortugol,
-    Calango,
-    Mapler,
-    PseInt,
-    Sl,
-    ApCsp,
-    Glossa,
-    Cambridge,
-    AlgoBox,
-    Lse,
-}
+pub(crate) use crate::language_api::{Language, SourceDiagnostic, SourceDiagnosticKind};
 
 impl Language {
     pub(crate) const ALL: [Self; 13] = [
@@ -206,43 +191,6 @@ pub(crate) enum SourceLineAnalysisOutcome {
     },
     Cancelled,
 }
-use std::ops::Range;
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum SourceDiagnosticKind {
-    Lexical,
-    Syntax,
-    Type,
-    Runtime,
-    StaticAnalysis,
-}
-
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub(crate) struct SourceDiagnostic {
-    pub(crate) kind: SourceDiagnosticKind,
-    pub(crate) message: String,
-    pub(crate) line: usize,
-    pub(crate) column: usize,
-    pub(crate) byte_range: Option<Range<usize>>,
-}
-
-impl SourceDiagnostic {
-    pub(crate) fn at_line(
-        kind: SourceDiagnosticKind,
-        message: String,
-        line: usize,
-        column: usize,
-    ) -> Self {
-        Self {
-            kind,
-            message,
-            line,
-            column,
-            byte_range: None,
-        }
-    }
-}
-
 #[cfg(test)]
 mod language_profile_tests {
     use super::{Language, ProjectTemplate};
@@ -260,7 +208,7 @@ mod language_profile_tests {
                 crate::languages::portugol::studio_20::completion::LANGUAGE_KEYWORDS,
                 8,
                 "programa",
-                ProjectTemplate::GPortugol,
+                ProjectTemplate::Portugol20,
             ),
             (
                 Language::Visualg,
@@ -579,7 +527,7 @@ mod project_template_catalog_tests {
         assert_eq!(ProjectTemplate::ALL, expected.map(|entry| entry.0));
         for (template, language, group, order, sample, new_file_sample) in expected {
             let profile = template.profile();
-            assert_eq!(profile.template, template);
+            assert!(!profile.name.is_empty());
             assert_eq!(profile.language, language);
             assert_eq!(profile.group, group);
             assert_eq!(

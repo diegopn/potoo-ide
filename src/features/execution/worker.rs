@@ -1,4 +1,3 @@
-use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, mpsc};
 
@@ -60,10 +59,19 @@ pub(crate) fn start_shared(
             output_pending: String::new(),
             output_truncated: false,
             stopped: false,
-            last_visualg_line: None,
-            open_portugol_files: HashMap::new(),
         };
-        let result = execute_source(language, &source, &mut io);
+        let result = if debugging {
+            match language.profile().step_debugging {
+                Some(debugger) => debugger(&source, &mut io),
+                None => Err(vec![ExecutionDiagnostic {
+                    kind: DiagnosticKind::Runtime,
+                    message: "Step debugging is unavailable for this language.".to_owned(),
+                    location: None,
+                }]),
+            }
+        } else {
+            execute_source(language, &source, &mut io)
+        };
         let result = match result {
             Err(diagnostics)
                 if debugging
@@ -140,7 +148,9 @@ fn execute_debugger_prefix(
         Err(prefix_diagnostics)
             if prefix_diagnostics.iter().any(|diagnostic| {
                 diagnostic.kind == DiagnosticKind::Runtime
-                    && (diagnostic.line.max(1), diagnostic.column.max(1)) < location
+                    && diagnostic
+                        .location
+                        .is_some_and(|position| position < location)
             }) =>
         {
             Err(prefix_diagnostics)
@@ -167,8 +177,7 @@ fn pause_at_location(
         Err(message) => Err(vec![ExecutionDiagnostic {
             kind: DiagnosticKind::Runtime,
             message,
-            line: location.0,
-            column: location.1,
+            location: Some((location.0, location.1)),
         }]),
     }
 }

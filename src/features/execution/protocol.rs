@@ -2,7 +2,7 @@ use std::sync::mpsc::{Receiver, Sender};
 
 use crate::features::media::audio::{AudioCommand, AudioResponse};
 use crate::features::robot::RobotWorld;
-use potoo_portugol_interpreter as portugol;
+use crate::language_api::HostValue;
 
 pub(crate) const MAX_FILE_BYTES: u64 = 1024 * 1024;
 pub(crate) const STOP_SENTINEL: &str = "__potoo_execution_stopped__";
@@ -19,8 +19,7 @@ pub(crate) enum DiagnosticKind {
 pub(crate) struct ExecutionDiagnostic {
     pub(crate) kind: DiagnosticKind,
     pub(crate) message: String,
-    pub(crate) line: usize,
-    pub(crate) column: usize,
+    pub(crate) location: Option<(usize, usize)>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -60,7 +59,7 @@ pub(crate) enum HostRequest {
     JerimumPreviewStart,
     Graphics {
         function: String,
-        arguments: Vec<portugol::HostValue>,
+        arguments: Vec<HostValue>,
     },
 }
 
@@ -77,7 +76,7 @@ pub(crate) enum ExecutionEvent {
     },
     HostRequest {
         request: HostRequest,
-        response: Sender<Result<portugol::HostValue, String>>,
+        response: Sender<Result<HostValue, String>>,
     },
     AudioRequest {
         command: AudioCommand,

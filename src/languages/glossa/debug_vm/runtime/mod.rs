@@ -154,6 +154,13 @@ impl Cell {
     }
 }
 
+struct CallFrame {
+    cells: HashMap<String, Cell>,
+    constants: HashMap<String, Value>,
+    name: String,
+    snapshot: std::cell::OnceCell<Vec<(String, String)>>,
+}
+
 struct Machine<'a> {
     cells: HashMap<String, Cell>,
     constants: HashMap<String, Value>,
@@ -162,7 +169,7 @@ struct Machine<'a> {
     steps: usize,
     call_depth: usize,
     allocated_cells: usize,
-    frames: Vec<Vec<(String, String)>>,
+    frames: Vec<CallFrame>,
     frame_name: String,
 }
 
@@ -281,8 +288,16 @@ impl Host for ConsoleHost {
 
 impl<'a> Machine<'a> {
     fn current_cells(&self) -> Vec<(String, String)> {
+        Self::format_cells(&self.cells, &self.constants, &self.global_constants)
+    }
+
+    fn format_cells(
+        cells: &HashMap<String, Cell>,
+        constants: &HashMap<String, Value>,
+        global_constants: &HashMap<String, Value>,
+    ) -> Vec<(String, String)> {
         let mut result = Vec::new();
-        for (name, cell) in &self.cells {
+        for (name, cell) in cells {
             let value = if cell.dimensions.is_empty() {
                 cell.values
                     .first()
@@ -308,7 +323,7 @@ impl<'a> Machine<'a> {
             };
             result.push((name.clone(), value));
         }
-        for (name, value) in self.global_constants.iter().chain(self.constants.iter()) {
+        for (name, value) in global_constants.iter().chain(constants.iter()) {
             result.push((name.clone(), value.to_string()));
         }
         result.sort_by(|a, b| a.0.cmp(&b.0));
@@ -323,8 +338,15 @@ impl<'a> Machine<'a> {
                 *name = format!("{prefix}{name}");
             }
         }
-        for frame in self.frames.iter().rev() {
-            result.extend(frame.iter().cloned());
+        for (depth, frame) in self.frames.iter().enumerate().rev() {
+            let snapshot = frame.snapshot.get_or_init(|| {
+                let prefix = format!("{} [{depth}] / ", frame.name);
+                Self::format_cells(&frame.cells, &frame.constants, &self.global_constants)
+                    .into_iter()
+                    .map(|(name, value)| (format!("{prefix}{name}"), value))
+                    .collect()
+            });
+            result.extend(snapshot.iter().cloned());
         }
         result.sort_by(|a, b| a.0.cmp(&b.0));
         result

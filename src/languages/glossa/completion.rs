@@ -1,4 +1,6 @@
-use crate::languages::completion::{CompletionCatalog, CompletionSnippet};
+use crate::languages::completion::{
+    CompletionAdapter, CompletionCatalog, CompletionItem, CompletionKind, CompletionSnippet,
+};
 
 const FUNCTIONS: &[&str] = &["ΗΜ", "ΣΥΝ", "ΕΦ", "Τ_Ρ", "ΛΟΓ", "Ε", "Α_Μ", "Α_Τ"];
 
@@ -77,7 +79,7 @@ pub(crate) fn catalog() -> CompletionCatalog {
     }
 }
 
-fn identifier_char(c: char) -> bool {
+pub(super) fn identifier_char(c: char) -> bool {
     c.is_alphanumeric() || c == '_' || matches!(c as u32, 0x0300..=0x036f)
 }
 
@@ -88,14 +90,6 @@ pub(crate) fn identifier_at_start(source: &str) -> &str {
         .find_map(|(i, c)| (!identifier_char(c)).then_some(i))
         .unwrap_or(source.len());
     &source[..end]
-}
-
-pub(crate) fn current_word(chars: &[char], cursor: usize) -> (usize, String) {
-    let mut start = cursor;
-    while start > 0 && identifier_char(chars[start - 1]) {
-        start -= 1;
-    }
-    (start, chars[start..cursor].iter().collect())
 }
 
 pub(crate) fn word_end(chars: &[char], cursor: usize) -> usize {
@@ -318,5 +312,95 @@ mod tests {
                 snippet.label
             );
         }
+    }
+}
+
+pub(crate) static ADAPTER: CompletionAdapter = CompletionAdapter {
+    fold: str::to_uppercase,
+    insertion: Some(insertion),
+    ..CompletionAdapter::new(catalog, identifiers_at)
+};
+
+// Preserve the rest of an existing statement when completing its keyword.
+fn insertion(
+    source: &str,
+    start: usize,
+    cursor: usize,
+    item: &CompletionItem,
+) -> (usize, String, usize) {
+    let chars: Vec<char> = source.chars().collect();
+    let end = word_end(&chars, cursor);
+    let has_statement = chars[end..]
+        .iter()
+        .take_while(|c| **c != '\n')
+        .any(|c| !c.is_whitespace());
+    if item.kind == CompletionKind::Snippet && has_statement {
+        let word = item
+            .insert_text
+            .split_whitespace()
+            .next()
+            .unwrap_or_default()
+            .to_owned();
+        let offset = word.chars().count();
+        return (end, word, offset);
+    }
+    let indent: String = chars[..start.min(chars.len())]
+        .iter()
+        .rev()
+        .take_while(|c| **c != '\n')
+        .copied()
+        .collect::<Vec<_>>()
+        .into_iter()
+        .rev()
+        .take_while(|c| *c == ' ' || *c == '\t')
+        .collect();
+    let offset = item
+        .cursor_offset
+        .unwrap_or_else(|| item.insert_text.chars().count());
+    let before: String = item.insert_text.chars().take(offset).collect();
+    let extra = before.matches('\n').count() * indent.chars().count();
+    (
+        end,
+        item.insert_text.replace('\n', &format!("\n{indent}")),
+        offset + extra,
+    )
+}
+
+#[cfg(test)]
+mod insertion_tests {
+    use super::*;
+
+    #[test]
+    fn glossa_completion_preserves_existing_statement_and_replaces_word_suffix() {
+        let source = "  ΓΡΑΨΕ 'α!β'";
+        let item = CompletionItem {
+            label: "ΓΡΑΨΕ".into(),
+            insert_text: "ΓΡΑΨΕ x".into(),
+            detail: String::new(),
+            kind: CompletionKind::Snippet,
+            cursor_offset: Some(6),
+        };
+        let (end, text, cursor) = insertion(source, 2, 5, &item);
+        let chars: Vec<_> = source.chars().collect();
+        let remainder: String = chars[end..].iter().collect();
+        assert_eq!(end, 7);
+        assert_eq!(text, "ΓΡΑΨΕ");
+        assert_eq!(cursor, 5);
+        assert_eq!(format!("  {text}{remainder}"), source);
+    }
+
+    #[test]
+    fn glossa_multiline_snippets_keep_indentation_and_character_cursor() {
+        let item = CompletionItem {
+            label: "ΑΝ".into(),
+            insert_text: "ΑΝ x\n  ΓΡΑΨΕ x\nΤΕΛΟΣ_ΑΝ".into(),
+            detail: String::new(),
+            kind: CompletionKind::Snippet,
+            cursor_offset: Some(3),
+        };
+        let (end, text, cursor) = insertion("  ΑΝ", 2, 4, &item);
+        assert_eq!(end, 4);
+        assert_eq!(text, "ΑΝ x\n    ΓΡΑΨΕ x\n  ΤΕΛΟΣ_ΑΝ");
+        assert_eq!(cursor, 3);
     }
 }

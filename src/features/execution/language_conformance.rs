@@ -1816,7 +1816,10 @@ fn glossa_runtime_errors_keep_the_interpreter_location() {
             errors[0].message.contains(message),
             "{statement}: {errors:?}"
         );
-        assert_eq!(errors[0].line, if declarations.is_empty() { 3 } else { 5 });
+        assert_eq!(
+            errors[0].location.expect("expected diagnostic location").0,
+            if declarations.is_empty() { 3 } else { 5 }
+        );
     }
 }
 
@@ -1852,5 +1855,8 @@ fn glossa_math_functions_and_argument_errors() {
             .message
             .contains("expects 1 argument(s), received 2")
     );
-    assert_eq!(errors[0].line, 3);
+    assert_eq!(
+        errors[0].location.expect("expected diagnostic location").0,
+        3
+    );
 }

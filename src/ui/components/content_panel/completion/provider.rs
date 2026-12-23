@@ -141,13 +141,13 @@ pub(crate) mod provider_imp {
             let Some(proposals) = model.downcast_ref::<gio::ListStore>() else {
                 return;
             };
-            let fold = |text: &str| {
-                if self.language.get() == Some(Language::Glossa) {
-                    text.to_uppercase()
-                } else {
-                    text.to_lowercase()
-                }
-            };
+            let fold = self
+                .language
+                .get()
+                .and_then(|l| l.profile().completion)
+                .map_or(str::to_lowercase as fn(&str) -> String, |adapter| {
+                    adapter.fold
+                });
             let prefix = fold(&context.word());
             for index in (0..proposals.n_items()).rev() {
                 let keep = proposals
@@ -201,19 +201,23 @@ pub(crate) mod provider_imp {
                 return;
             }
 
-            let (replace_end, mut insert_text, cursor_offset) =
-                if self.language.get() == Some(Language::Glossa) {
-                    let source = buffer.text(&buffer.start_iter(), &buffer.end_iter(), true);
-                    glossa_insertion(&source, data.replace_start, end_offset, &data.item)
-                } else {
-                    (
-                        end_offset,
-                        data.item.insert_text.clone(),
-                        data.item
-                            .cursor_offset
-                            .unwrap_or_else(|| data.item.insert_text.chars().count()),
-                    )
-                };
+            let (replace_end, mut insert_text, cursor_offset) = if let Some(insertion) = self
+                .language
+                .get()
+                .and_then(|l| l.profile().completion)
+                .and_then(|adapter| adapter.insertion)
+            {
+                let source = buffer.text(&buffer.start_iter(), &buffer.end_iter(), true);
+                insertion(&source, data.replace_start, end_offset, &data.item)
+            } else {
+                (
+                    end_offset,
+                    data.item.insert_text.clone(),
+                    data.item
+                        .cursor_offset
+                        .unwrap_or_else(|| data.item.insert_text.chars().count()),
+                )
+            };
             if data.append_closing_quote && buffer_text_at_offset(&buffer, end_offset) != Some('"')
             {
                 insert_text.push('"');
@@ -266,88 +270,4 @@ fn buffer_text_at_offset(buffer: &sourceview5::Buffer, offset: usize) -> Option<
     end.forward_char()
         .then(|| buffer.text(&start, &end, true).chars().next())
         .flatten()
-}
-
-// Preserve the rest of an existing statement when completing its keyword.
-fn glossa_insertion(
-    source: &str,
-    start: usize,
-    cursor: usize,
-    item: &CompletionItem,
-) -> (usize, String, usize) {
-    let chars: Vec<char> = source.chars().collect();
-    let end = crate::languages::glossa::completion::word_end(&chars, cursor);
-    let has_statement = chars[end..]
-        .iter()
-        .take_while(|c| **c != '\n')
-        .any(|c| !c.is_whitespace());
-    if item.kind == CompletionKind::Snippet && has_statement {
-        let word = item
-            .insert_text
-            .split_whitespace()
-            .next()
-            .unwrap_or_default()
-            .to_owned();
-        let offset = word.chars().count();
-        return (end, word, offset);
-    }
-    let indent: String = chars[..start.min(chars.len())]
-        .iter()
-        .rev()
-        .take_while(|c| **c != '\n')
-        .copied()
-        .collect::<Vec<_>>()
-        .into_iter()
-        .rev()
-        .take_while(|c| *c == ' ' || *c == '\t')
-        .collect();
-    let offset = item
-        .cursor_offset
-        .unwrap_or_else(|| item.insert_text.chars().count());
-    let before: String = item.insert_text.chars().take(offset).collect();
-    let extra = before.matches('\n').count() * indent.chars().count();
-    (
-        end,
-        item.insert_text.replace('\n', &format!("\n{indent}")),
-        offset + extra,
-    )
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn glossa_completion_preserves_existing_statement_and_replaces_word_suffix() {
-        let source = "  ΓΡΑΨΕ 'α!β'";
-        let item = CompletionItem {
-            label: "ΓΡΑΨΕ".into(),
-            insert_text: "ΓΡΑΨΕ x".into(),
-            detail: String::new(),
-            kind: CompletionKind::Snippet,
-            cursor_offset: Some(6),
-        };
-        let (end, text, cursor) = glossa_insertion(source, 2, 5, &item);
-        let chars: Vec<_> = source.chars().collect();
-        let remainder: String = chars[end..].iter().collect();
-        assert_eq!(end, 7);
-        assert_eq!(text, "ΓΡΑΨΕ");
-        assert_eq!(cursor, 5);
-        assert_eq!(format!("  {text}{remainder}"), source);
-    }
-
-    #[test]
-    fn glossa_multiline_snippets_keep_indentation_and_character_cursor() {
-        let item = CompletionItem {
-            label: "ΑΝ".into(),
-            insert_text: "ΑΝ x\n  ΓΡΑΨΕ x\nΤΕΛΟΣ_ΑΝ".into(),
-            detail: String::new(),
-            kind: CompletionKind::Snippet,
-            cursor_offset: Some(3),
-        };
-        let (end, text, cursor) = glossa_insertion("  ΑΝ", 2, 4, &item);
-        assert_eq!(end, 4);
-        assert_eq!(text, "ΑΝ x\n    ΓΡΑΨΕ x\n  ΤΕΛΟΣ_ΑΝ");
-        assert_eq!(cursor, 3);
-    }
 }

@@ -121,45 +121,69 @@ pub(super) fn binary(
     right: Value,
     span: Span,
 ) -> Result<Value, RunError> {
-    use std::cmp::Ordering;
-
     if ["=", "<>", "<", "<=", ">", ">="].contains(&operator) {
-        if matches!(left, Value::Logical(_))
-            && matches!(right, Value::Logical(_))
-            && !["=", "<>"].contains(&operator)
-        {
-            return Err(Machine::error(
-                span,
-                "logical values support only equality and inequality comparisons",
-            ));
-        }
-        let ordering = compare(&left, &right, span)?;
-        let result = match operator {
-            "=" => ordering == Ordering::Equal,
-            "<>" => ordering != Ordering::Equal,
-            "<" => ordering == Ordering::Less,
-            "<=" => ordering != Ordering::Greater,
-            ">" => ordering == Ordering::Greater,
-            ">=" => ordering != Ordering::Less,
-            _ => false,
-        };
-        return Ok(Value::Logical(result));
+        return comparison_result(operator, &left, &right, span);
     }
-
     if operator == "ΚΑΙ" || operator == "Ή" {
-        let (Value::Logical(left), Value::Logical(right)) = (left, right) else {
-            return Err(Machine::error(
-                span,
-                "logical operators require logical values",
-            ));
-        };
-        return Ok(Value::Logical(if operator == "ΚΑΙ" {
-            left && right
-        } else {
-            left || right
-        }));
+        return logical_result(operator, left, right, span);
     }
+    arithmetic_result(operator, left, right, span)
+}
 
+fn comparison_result(
+    operator: &str,
+    left: &Value,
+    right: &Value,
+    span: Span,
+) -> Result<Value, RunError> {
+    use std::cmp::Ordering;
+    if matches!(left, Value::Logical(_))
+        && matches!(right, Value::Logical(_))
+        && !["=", "<>"].contains(&operator)
+    {
+        return Err(Machine::error(
+            span,
+            "logical values support only equality and inequality comparisons",
+        ));
+    }
+    let ordering = compare(left, right, span)?;
+    let result = match operator {
+        "=" => ordering == Ordering::Equal,
+        "<>" => ordering != Ordering::Equal,
+        "<" => ordering == Ordering::Less,
+        "<=" => ordering != Ordering::Greater,
+        ">" => ordering == Ordering::Greater,
+        ">=" => ordering != Ordering::Less,
+        _ => false,
+    };
+    return Ok(Value::Logical(result));
+}
+
+fn logical_result(
+    operator: &str,
+    left: Value,
+    right: Value,
+    span: Span,
+) -> Result<Value, RunError> {
+    let (Value::Logical(left), Value::Logical(right)) = (left, right) else {
+        return Err(Machine::error(
+            span,
+            "logical operators require logical values",
+        ));
+    };
+    return Ok(Value::Logical(if operator == "ΚΑΙ" {
+        left && right
+    } else {
+        left || right
+    }));
+}
+
+fn arithmetic_result(
+    operator: &str,
+    left: Value,
+    right: Value,
+    span: Span,
+) -> Result<Value, RunError> {
     match (operator, left, right) {
         ("+", Value::Integer(left), Value::Integer(right)) => left
             .checked_add(right)

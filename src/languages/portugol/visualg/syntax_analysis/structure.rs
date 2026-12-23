@@ -1,7 +1,7 @@
 use std::ops::Range;
 
 use super::lexer;
-use crate::languages::source::{
+use crate::features::source::{
     SourceIndex, StatementRules, close_open_blocks, mask_range_preserving_positions,
     statement_range as shared_statement_range,
 };

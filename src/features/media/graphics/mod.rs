@@ -18,14 +18,14 @@ use self::render::*;
 
 use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
-use std::path::{Component, Path, PathBuf};
+use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::sync::mpsc::Sender;
 use std::time::{Duration, SystemTime};
 
+use crate::features::execution::HostValue;
 use gtk::gdk::prelude::*;
 use gtk::prelude::*;
-use potoo_portugol_interpreter::HostValue;
 
 use crate::features::execution::HostRequest;
 

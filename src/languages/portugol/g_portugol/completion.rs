@@ -1,6 +1,5 @@
 use crate::languages::completion::{
-    CompletionAdapter, CompletionCatalog, CompletionSnippet, CompletionSyntax,
-    CursorLexicalContext, cursor_lexical_context_for, identifier_at_start,
+    CompletionAdapter, CompletionCatalog, CompletionSnippet, identifier_at_start,
 };
 
 pub(crate) const LANGUAGE_KEYWORDS: &[&str] = &[
@@ -92,19 +91,7 @@ const GPORTUGOL_SNIPPETS: &[CompletionSnippet] = &[
     },
 ];
 
-pub(crate) fn cursor_lexical_context(source: &str, cursor: usize) -> CursorLexicalContext {
-    cursor_lexical_context_for(
-        source,
-        cursor,
-        CompletionSyntax {
-            block_comments: true,
-            hash_comments: false,
-            brace_comments: false,
-        },
-    )
-}
-
-pub(crate) fn declared_identifiers(source: &str) -> Vec<String> {
+pub(crate) fn declared_identifiers(source: &str, _: usize) -> Vec<String> {
     let types = &[
         "inteiro",
         "reais",
@@ -146,11 +133,5 @@ pub(crate) fn declared_identifiers(source: &str) -> Vec<String> {
     names
 }
 
-pub(crate) static ADAPTER: CompletionAdapter = CompletionAdapter {
-    catalog,
-    cursor_lexical_context,
-    library_import_context: None,
-    libraries: None,
-    library_members: None,
-    declared_identifiers,
-};
+pub(crate) static ADAPTER: CompletionAdapter =
+    CompletionAdapter::new(catalog, declared_identifiers);

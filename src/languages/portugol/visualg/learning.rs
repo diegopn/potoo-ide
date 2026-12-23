@@ -1,15 +1,16 @@
 use std::collections::{HashMap, HashSet};
 
+use crate::features::source::{
+    RecoveryStatus, SourceIndex, read_identifier, read_integer, recover_parse, skip_spaces,
+};
 use crate::languages::{
     array_bounds::insert_unique_bounds,
     model::{
         SourceConstruct, SourceDiagnostic, SourceDiagnosticKind, SourceDimension,
         SourceLineAnalysis, SourceLineAnalysisOutcome, SourceSymbol,
     },
-    source::{
-        RecoveryStatus, SourceIndex, read_identifier, read_integer, recover_parse, skip_spaces,
-    },
 };
+
 use potoo_visualg_interpreter::{Diagnostic, DiagnosticKind, ast::*, parse};
 
 pub(crate) fn profile_adapter(

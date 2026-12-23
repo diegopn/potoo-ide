@@ -9,6 +9,7 @@ pub(crate) fn suggestions(
     cursor_offset: usize,
     manual: bool,
 ) -> Option<CompletionResult> {
+    let adapter = language.profile().completion?;
     let chars: Vec<char> = source.chars().collect();
     let cursor = cursor_offset.min(chars.len());
     let lexical_context = language_completion::cursor_lexical_context(language, source, cursor);
@@ -16,27 +17,20 @@ pub(crate) fn suggestions(
         return None;
     }
 
-    let (word_start, prefix) = if language == Language::Glossa {
-        crate::languages::glossa::completion::current_word(&chars, cursor)
-    } else {
-        language_completion::current_word(&chars, cursor)
-    };
+    let (word_start, prefix) =
+        language_completion::current_word_for(&chars, cursor, language.profile().identifier_char);
     let mut replace_range = word_start..cursor;
     let mut candidates = Vec::new();
 
     if let Some(context) = language_completion::library_import_context(language, &chars, cursor) {
         replace_range = context.start..cursor;
-        let detail = match language {
-            Language::Potigol => "Biblioteca Potigol",
-            _ => "Biblioteca Portugol 2.0",
-        };
         for library in language_completion::libraries(language) {
             push_item(
                 &mut candidates,
                 library,
                 library,
                 CompletionKind::Library,
-                detail,
+                context.detail,
                 None,
             );
         }
@@ -84,7 +78,7 @@ pub(crate) fn suggestions(
 
     let catalog = language_completion::catalog(language);
     for keyword in language.keywords().iter().chain(catalog.keywords.iter()) {
-        if language == Language::Glossa && catalog.functions.contains(keyword) {
+        if catalog.functions.contains(keyword) {
             continue;
         }
         if catalog
@@ -94,11 +88,7 @@ pub(crate) fn suggestions(
         {
             continue;
         }
-        let kind = if catalog.functions.contains(keyword) {
-            CompletionKind::Function
-        } else {
-            CompletionKind::Keyword
-        };
+        let kind = CompletionKind::Keyword;
         push_item(
             &mut candidates,
             keyword,
@@ -139,11 +129,7 @@ pub(crate) fn suggestions(
             Some(snippet.text[..marker].chars().count()),
         );
     }
-    let identifiers = if language == Language::Glossa {
-        crate::languages::glossa::completion::identifiers_at(source, cursor)
-    } else {
-        language_completion::declared_identifiers(language, source)
-    };
+    let identifiers = (adapter.declared_identifiers)(source, cursor);
     for identifier in identifiers {
         push_item(
             &mut candidates,
@@ -166,13 +152,7 @@ fn filtered_result(
     contextual: bool,
     language: Language,
 ) -> Option<CompletionResult> {
-    let fold = |text: &str| {
-        if language == Language::Glossa {
-            text.to_uppercase()
-        } else {
-            text.to_lowercase()
-        }
-    };
+    let fold = language.profile().completion?.fold;
     let folded_prefix = fold(&prefix);
     let items: Vec<_> = candidates
         .into_iter()

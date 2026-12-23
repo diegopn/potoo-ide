@@ -3,24 +3,7 @@ mod suggestions;
 
 use std::ops::Range;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum CompletionKind {
-    Keyword,
-    Function,
-    Library,
-    Member,
-    Snippet,
-    Identifier,
-}
-
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub(crate) struct CompletionItem {
-    pub(crate) label: String,
-    pub(crate) insert_text: String,
-    pub(crate) detail: String,
-    pub(crate) kind: CompletionKind,
-    pub(crate) cursor_offset: Option<usize>,
-}
+use crate::languages::completion::{CompletionItem, CompletionKind};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct CompletionResult {

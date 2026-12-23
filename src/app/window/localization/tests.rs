@@ -520,3 +520,28 @@ pub(in crate::app::window) fn translate_known_text(
         .iter()
         .find_map(|key| (tr(from, key) == text).then(|| tr(to, key).to_string()))
 }
+
+#[test]
+fn external_interface_messages_cover_known_keys() {
+    for key in UI_TRANSLATION_KEYS {
+        for locale in ["en", "pt-BR", "es"] {
+            assert!(
+                crate::localization::interface_text(locale, key).is_some(),
+                "{locale}: {key}"
+            );
+        }
+    }
+}
+
+#[test]
+fn project_template_names_have_interface_translations() {
+    for template in crate::languages::project_templates::ProjectTemplate::ALL {
+        let name = template.profile().name;
+        for locale in ["en", "pt-BR", "es"] {
+            assert!(
+                crate::localization::interface_text(locale, name).is_some(),
+                "{locale}: {name}"
+            );
+        }
+    }
+}

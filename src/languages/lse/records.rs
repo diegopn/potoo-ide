@@ -46,46 +46,48 @@ fn read(io: &WorkerIo, file: &str) -> Result<Records, String> {
             0 => StoredValue::Real(number(&mut input)?),
             1 => StoredValue::Text(text(&mut input)?),
             2 => StoredValue::Boolean(boolean(&mut input)?),
-            3 => {
-                let element_kind = match take(&mut input, 1)?[0] {
-                    0 => StoredElementKind::Numeric,
-                    1 => StoredElementKind::Text,
-                    2 => StoredElementKind::Boolean,
-                    _ => return Err("tipo de tabela LSE inválido".into()),
-                };
-                let rank = take(&mut input, 1)?[0] as usize;
-                if !(1..=7).contains(&rank) {
-                    return Err("dimensões LSE inválidas".into());
-                }
-                let mut dimensions = Vec::with_capacity(rank);
-                let mut count = 1usize;
-                for _ in 0..rank {
-                    let dim = size(&mut input)?;
-                    count = count
-                        .checked_mul(dim)
-                        .filter(|n| *n <= 1_000_000)
-                        .ok_or("dimensões LSE inválidas")?;
-                    dimensions.push(dim);
-                }
-                let mut elements = Vec::new();
-                for _ in 0..count {
-                    elements.push(match element_kind {
-                        StoredElementKind::Numeric => StoredScalar::Real(number(&mut input)?),
-                        StoredElementKind::Text => StoredScalar::Text(text(&mut input)?),
-                        StoredElementKind::Boolean => StoredScalar::Boolean(boolean(&mut input)?),
-                    });
-                }
-                StoredValue::Array {
-                    dimensions,
-                    element_kind,
-                    elements,
-                }
-            }
+            3 => read_array(&mut input)?,
             _ => return Err("tipo de registro LSE inválido".into()),
         };
         records.push((key, value));
     }
     Ok(records)
+}
+
+fn read_array(input: &mut &[u8]) -> Result<StoredValue, String> {
+    let element_kind = match take(input, 1)?[0] {
+        0 => StoredElementKind::Numeric,
+        1 => StoredElementKind::Text,
+        2 => StoredElementKind::Boolean,
+        _ => return Err("tipo de tabela LSE inválido".into()),
+    };
+    let rank = take(input, 1)?[0] as usize;
+    if !(1..=7).contains(&rank) {
+        return Err("dimensões LSE inválidas".into());
+    }
+    let mut dimensions = Vec::with_capacity(rank);
+    let mut count = 1usize;
+    for _ in 0..rank {
+        let dim = size(input)?;
+        count = count
+            .checked_mul(dim)
+            .filter(|n| *n <= 1_000_000)
+            .ok_or("dimensões LSE inválidas")?;
+        dimensions.push(dim);
+    }
+    let mut elements = Vec::new();
+    for _ in 0..count {
+        elements.push(match element_kind {
+            StoredElementKind::Numeric => StoredScalar::Real(number(input)?),
+            StoredElementKind::Text => StoredScalar::Text(text(input)?),
+            StoredElementKind::Boolean => StoredScalar::Boolean(boolean(input)?),
+        });
+    }
+    Ok(StoredValue::Array {
+        dimensions,
+        element_kind,
+        elements,
+    })
 }
 
 fn take<'a>(input: &mut &'a [u8], n: usize) -> Result<&'a [u8], String> {

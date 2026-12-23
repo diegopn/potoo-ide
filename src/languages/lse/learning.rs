@@ -21,14 +21,9 @@ pub(crate) fn profile_adapter(
 }
 
 fn classify_line(code: &str) -> (SourceConstruct, Option<String>) {
-    let line = code.trim().trim_start_matches('?').trim_start();
-    let Some((label, body)) = line.split_once(char::is_whitespace) else {
+    let Some(body) = super::views::statement(code) else {
         return (SourceConstruct::Unrecognized, None);
     };
-    if label.parse::<u32>().is_err() || body.trim_start().starts_with('*') {
-        return (SourceConstruct::Unrecognized, None);
-    }
-    let body = body.trim();
     let upper = body.to_ascii_uppercase();
     let first = upper.split_whitespace().next().unwrap_or_default();
     let construct = match first {

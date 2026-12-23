@@ -77,8 +77,7 @@ fn convert_mapler_diagnostics(diagnostics: Vec<mapler::Diagnostic>) -> Vec<Execu
                 mapler::DiagnosticKind::Runtime => DiagnosticKind::Runtime,
             },
             message: diagnostic.message,
-            line: diagnostic.line,
-            column: diagnostic.column,
+            location: Some((diagnostic.line, diagnostic.column)),
         })
         .collect()
 }

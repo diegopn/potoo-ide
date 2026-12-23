@@ -1,9 +1,10 @@
-use crate::languages::source::{
+use crate::features::source::{
     LexerConfig, LineCommentTerminator, LineEndingPolicy, QuoteRule, SourceToken, tokenize,
 };
 
-pub(super) const SHARED_CONFIG: LexerConfig<'static> = LexerConfig {
+pub(crate) const SHARED_CONFIG: LexerConfig<'static> = LexerConfig {
     line_comments: &["//"],
+    line_comment_filter: None,
     line_comment_terminator: LineCommentTerminator::AnyNewline,
     line_endings: LineEndingPolicy::Universal,
     bare_cr_advances_line_without_separator: false,
@@ -135,6 +136,7 @@ pub(super) fn tokens(source: &str) -> Vec<Token> {
 
         if matches!(character, '"' | '\'') {
             let delimiter = character;
+            let (start_line, start_column) = (line, column);
             let mut text = String::new();
             cursor += 1;
             column += 1;
@@ -169,8 +171,8 @@ pub(super) fn tokens(source: &str) -> Vec<Token> {
                 text,
                 start,
                 end,
-                line: line_for_offset(source, start),
-                column: column_for_offset(source, start),
+                line: start_line,
+                column: start_column,
             });
             continue;
         }
@@ -374,17 +376,25 @@ fn next_is(characters: &[(usize, char)], cursor: usize, expected: char) -> bool 
         .is_some_and(|(_, character)| *character == expected)
 }
 
-fn line_for_offset(source: &str, offset: usize) -> usize {
-    source[..offset.min(source.len())]
-        .chars()
-        .filter(|character| *character == '\n')
-        .count()
-        + 1
-}
+#[cfg(test)]
+mod tests {
+    use super::*;
 
-fn column_for_offset(source: &str, offset: usize) -> usize {
-    source[..offset.min(source.len())]
-        .rsplit('\n')
-        .next()
-        .map_or(1, |line| line.chars().count() + 1)
+    #[test]
+    fn string_positions_follow_unicode_and_multiline_comments() {
+        let source = "ação \"um\"\n/* comentário\n */ 🦉 \"dois\ntrês\" \"fim\"";
+        for token in tokens(source)
+            .iter()
+            .filter(|token| token.kind == TokenKind::String)
+        {
+            let prefix = &source[..token.start];
+            let line = prefix
+                .chars()
+                .filter(|character| *character == '\n')
+                .count()
+                + 1;
+            let column = prefix.rsplit('\n').next().unwrap().chars().count() + 1;
+            assert_eq!((token.line, token.column), (line, column));
+        }
+    }
 }

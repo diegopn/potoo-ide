@@ -134,6 +134,7 @@ pub(super) fn init(
         word_wrap: preferences.word_wrap,
         indent_width: preferences.indent_width,
         recovery_generation: 0,
+        session_writer: SessionWriter::new(),
         settings_visible: false,
         output_text: tr(
             preferences.ui_language,

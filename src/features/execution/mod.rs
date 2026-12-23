@@ -25,3 +25,5 @@ pub(crate) use protocol::{
 #[cfg(test)]
 pub(crate) use worker::start;
 pub(crate) use worker::start_shared;
+
+pub(crate) use crate::language_api::HostValue;

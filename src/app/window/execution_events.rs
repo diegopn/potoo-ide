@@ -1,4 +1,12 @@
 use super::*;
+
+fn debug_source_was_edited(
+    debugging: bool,
+    debug_document: Option<u64>,
+    edited_document: Option<u64>,
+) -> bool {
+    debugging && edited_document.is_some() && debug_document == edited_document
+}
 use std::hash::{Hash, Hasher};
 use std::sync::Arc;
 
@@ -71,164 +79,14 @@ impl MainWindow {
                 }
                 ExecutionEvent::RobotWorldChanged(world) => self.robot_world = world,
                 ExecutionEvent::HostRequest { request, response } => {
-                    let result = match request {
-                        execution::HostRequest::GraphicsWindowIsOpen => {
-                            Ok(Some(potoo_portugol_interpreter::HostValue::Logical(
-                                self.graphics_host.is_open(),
-                            )))
-                        }
-                        execution::HostRequest::JerimumPreviewStart => {
-                            self.graphics_host.start_jerimum_preview().map(|value| {
-                                self.right_panel_section = RightPanelSection::GamePreview;
-                                self.right_panel_collapsed = false;
-                                self.game_preview_active = true;
-                                Some(value)
-                            })
-                        }
-                        execution::HostRequest::Graphics {
-                            function,
-                            arguments,
-                        } => {
-                            let root = self.execution_project_root.clone();
-                            self.graphics_host
-                                .graphics(root.as_deref(), &function, &arguments)
-                                .map(Some)
-                        }
-                        request => self
-                            .graphics_host
-                            .handle_input_request(request, response.clone()),
-                    };
-                    match result {
-                        Ok(Some(value)) => {
-                            let _ = response.send(Ok(value));
-                        }
-                        Ok(None) => {}
-                        Err(error) => {
-                            let _ = response.send(Err(error));
-                        }
-                    }
+                    self.handle_host_request(request, response)
                 }
                 ExecutionEvent::LineChanged(line) => self.execution_line = Some(line),
                 ExecutionEvent::Debugger(snapshot) => {
-                    self.debugging_active = true;
-                    self.debugger_document_id = self.execution_document_id;
-                    self.right_panel_section = RightPanelSection::Debugger;
-                    self.right_panel_collapsed = false;
-                    self.output_status =
-                        format!("{} {}", self.text("Pausado na linha"), snapshot.line);
-                    if self.execution_document_id == self.active_document_id {
-                        self.debugger_learning_hint = self
-                            .learning_hint
-                            .as_ref()
-                            .filter(|hint| hint.line == snapshot.line)
-                            .cloned();
-                        if self.learning_cursor_line != snapshot.line
-                            || (self.debugger_learning_hint.is_none() && !self.learning_loading)
-                        {
-                            self.learning_cursor_line = snapshot.line;
-                            self.schedule_learning_refresh(
-                                sender.clone(),
-                                Duration::from_millis(40),
-                            );
-                        }
-                    } else {
-                        self.debugger_learning_hint = None;
-                    }
-                    self.debugger_snapshot = Some(snapshot);
+                    self.handle_debugger_snapshot(snapshot, sender)
                 }
                 ExecutionEvent::Finished { result, stopped } => {
-                    self.cancel_file_selection(execution_id);
-                    self.audio_host.stop_all();
-                    self.graphics_host.finish();
-                    self.game_preview_active = false;
-                    let finished_document_id = self.execution_document_id;
-                    let debugger_run = self.debugger_document_id == finished_document_id;
-                    if debugger_run {
-                        self.debugger_snapshot = None;
-                        self.debugger_learning_hint = None;
-                    }
-                    let source_matches_execution = finished_document_id
-                        .and_then(|id| self.documents.iter().find(|document| document.id == id))
-                        .is_some_and(|document| {
-                            self.execution_source_fingerprint
-                                == Some(Self::source_fingerprint(&document.contents))
-                        });
-                    self.active_execution_id = None;
-                    self.debugging_active = false;
-                    self.execution_document_id = None;
-                    self.execution_line = None;
-                    self.execution_project_root = None;
-                    self.debugger_document_id = None;
-                    self.execution_source_fingerprint = None;
-                    self.execution_input = None;
-                    self.execution_control = None;
-                    self.execution_cancellable = None;
-                    self.input_requested = false;
-                    self.input_prompt = None;
-                    match result {
-                        Ok(()) => {
-                            if source_matches_execution
-                                && let Some(document) = finished_document_id.and_then(|id| {
-                                    self.documents.iter_mut().find(|document| document.id == id)
-                                })
-                            {
-                                document.runtime_diagnostics = Arc::from([]);
-                            }
-                            self.clear_execution_diagnostics();
-                            self.output_status = if stopped {
-                                self.text("Execução interrompida.").to_string()
-                            } else {
-                                self.text("Execução concluída.").to_string()
-                            };
-                        }
-                        Err(diagnostics) => {
-                            let diagnostic_source = if source_matches_execution {
-                                finished_document_id.and_then(|id| {
-                                    self.documents
-                                        .iter()
-                                        .find(|document| document.id == id)
-                                        .map(|document| {
-                                            (document.language, document.contents.clone())
-                                        })
-                                })
-                            } else {
-                                None
-                            };
-                            let diagnostic_text = format_diagnostics(
-                                &diagnostics,
-                                diagnostic_source
-                                    .as_ref()
-                                    .map(|(language, source)| (*language, source.as_str())),
-                            );
-                            self.problem_text.clone_from(&diagnostic_text);
-                            self.debugger_error = debugger_run;
-                            self.output_status =
-                                self.text("O programa terminou com um erro.").to_string();
-                            if source_matches_execution {
-                                if let Some(document) = finished_document_id.and_then(|id| {
-                                    self.documents.iter_mut().find(|document| document.id == id)
-                                }) {
-                                    document.runtime_diagnostics =
-                                        Arc::from(crate::features::diagnostics::from_execution(
-                                            document.id,
-                                            &document.name,
-                                            document.path.as_deref(),
-                                            document.language,
-                                            &document.contents,
-                                            &diagnostics,
-                                        ));
-                                }
-                                self.execution_diagnostics = Arc::from(diagnostics);
-                                self.execution_diagnostics_document_id = finished_document_id;
-                                self.schedule_learning_refresh(
-                                    sender.clone(),
-                                    Duration::from_millis(20),
-                                );
-                            } else {
-                                self.clear_execution_diagnostics();
-                            }
-                        }
-                    }
+                    self.handle_execution_finished(execution_id, result, stopped, sender)
                 }
             }
         }
@@ -249,6 +107,38 @@ impl MainWindow {
                     .to_string();
             }
         }
+    }
+
+    pub(super) fn end_debug_on_edit(&mut self, document_id: Option<u64>) {
+        if !debug_source_was_edited(
+            self.debugging_active,
+            self.debugger_document_id,
+            document_id,
+        ) {
+            return;
+        }
+        self.send_execution_control(ControlAction::Stop);
+        if let Some(id) = self.active_execution_id.take() {
+            self.cancel_file_selection(id);
+        }
+        self.audio_host.stop_all();
+        self.graphics_host.finish();
+        self.game_preview_active = false;
+        self.debugging_active = false;
+        self.debugger_document_id = None;
+        self.debugger_snapshot = None;
+        self.debugger_learning_hint = None;
+        self.debugger_error = false;
+        self.execution_document_id = None;
+        self.execution_line = None;
+        self.execution_project_root = None;
+        self.execution_source_fingerprint = None;
+        self.execution_input = None;
+        self.execution_control = None;
+        self.execution_cancellable = None;
+        self.input_requested = false;
+        self.input_prompt = None;
+        self.output_status = self.text("Execução interrompida.").to_string();
     }
 
     pub(super) fn handle_execution_lost(&mut self, execution_id: u64) {
@@ -433,9 +323,17 @@ impl MainWindow {
 mod tests {
     use std::sync::Arc;
 
-    use super::execution_snapshot;
+    use super::{debug_source_was_edited, execution_snapshot};
     use crate::app::window::SourceDocument;
     use crate::languages::model::Language;
+
+    #[test]
+    fn editing_only_the_debugged_document_ends_its_session() {
+        assert!(debug_source_was_edited(true, Some(7), Some(7)));
+        assert!(!debug_source_was_edited(true, Some(7), Some(8)));
+        assert!(!debug_source_was_edited(true, Some(7), None));
+        assert!(!debug_source_was_edited(false, Some(7), Some(7)));
+    }
 
     #[test]
     fn execution_snapshot_carries_current_source_and_required_metadata() {
@@ -459,3 +357,7 @@ mod tests {
         assert!(Arc::ptr_eq(&snapshot.contents, &document.contents));
     }
 }
+
+mod debugger;
+mod finished;
+mod host;

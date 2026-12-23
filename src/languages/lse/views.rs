@@ -6,6 +6,22 @@ pub(crate) fn source_line_code(source: &str, line: usize) -> String {
         .to_owned()
 }
 
+pub(super) fn starts_comment(source: &str, offset: usize) -> bool {
+    source[..offset]
+        .chars()
+        .rev()
+        .take_while(|c| !matches!(c, '\n' | '\r'))
+        .all(|c| c.is_ascii_digit() || c.is_whitespace() || c == '?' || c == '\u{feff}')
+}
+
+pub(super) fn statement(line: &str) -> Option<&str> {
+    let line = line.trim().trim_start_matches('?').trim_start();
+    let (label, body) = line.split_once(char::is_whitespace)?;
+    label.parse::<u32>().ok()?;
+    let body = body.trim();
+    (!body.starts_with('*')).then_some(body)
+}
+
 fn is_comment(line: &str) -> bool {
     let text = line.trim_start();
     if text.starts_with('*') {

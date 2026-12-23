@@ -1,13 +1,11 @@
-use std::collections::HashMap;
 use std::fs;
 use std::io::Read;
-use std::path::{Component, Path, PathBuf};
+use std::path::PathBuf;
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender, SyncSender};
 use std::time::{Duration, Instant};
 
 use crate::features::media::audio::{AudioCommand, AudioResponse};
 use gtk::gio::prelude::*;
-use potoo_portugol_interpreter as portugol;
 
 use super::{
     ControlAction, DebugPauseReason, DebuggerSnapshot, ExecutionEvent, HostRequest, InputPrompt,
@@ -31,28 +29,9 @@ pub(crate) struct WorkerIo {
     pub(crate) output_pending: String,
     pub(crate) output_truncated: bool,
     pub(crate) stopped: bool,
-    pub(crate) last_visualg_line: Option<usize>,
-    pub(crate) open_portugol_files:
-        HashMap<i64, crate::languages::portugol::studio_20::files::OpenPortugolFile>,
 }
 
 impl WorkerIo {
-    pub(crate) fn http_request(
-        &mut self,
-        request: portugol::HttpRequest,
-    ) -> Result<portugol::HttpResponse, String> {
-        let result = crate::languages::portugol::studio_20::http::send_http_request_cancellable(
-            request,
-            Some(&self.cancellable),
-        );
-        if self.cancellable.is_cancelled() {
-            self.stopped = true;
-            Err(STOP_SENTINEL.to_owned())
-        } else {
-            result
-        }
-    }
-
     pub(crate) fn flush_output(&mut self) {
         if !self.output_pending.is_empty() {
             let output = std::mem::take(&mut self.output_pending);
@@ -63,7 +42,7 @@ impl WorkerIo {
     pub(crate) fn request_host(
         &mut self,
         request: HostRequest,
-    ) -> Result<portugol::HostValue, String> {
+    ) -> Result<super::HostValue, String> {
         self.request_host_response(|response| ExecutionEvent::HostRequest { request, response })
     }
 
@@ -294,70 +273,17 @@ impl WorkerIo {
     }
 
     pub(crate) fn safe_data_path(&self, relative: &str) -> Result<PathBuf, String> {
-        let root = self
-            .project_root
-            .as_deref()
-            .ok_or_else(|| "abra um projeto para usar arquivos de dados".to_owned())?;
-        let root = fs::canonicalize(root)
-            .map_err(|error| format!("pasta do projeto indisponível: {error}"))?;
-        let relative_path = Path::new(relative);
-        if relative_path.is_absolute()
-            || relative_path.components().any(|component| {
-                matches!(
-                    component,
-                    Component::ParentDir | Component::RootDir | Component::Prefix(_)
-                )
+        use crate::features::project_paths::{PathError, PathPolicy, resolve};
+        resolve(self.project_root.as_deref(), relative, PathPolicy::Data)
+            .map(|path| path.expect("data paths may be created"))
+            .map_err(|error| match error {
+                PathError::NoRoot => "abra um projeto para usar arquivos de dados".to_owned(),
+                PathError::Outside => {
+                    "o caminho do arquivo de dados sai da pasta do projeto".to_owned()
+                }
+                PathError::Io(error) => format!("caminho do arquivo inválido: {error}"),
+                PathError::Invalid | PathError::Missing => "caminho do arquivo inválido".to_owned(),
             })
-        {
-            return Err(
-                "o caminho do arquivo de dados deve permanecer dentro do projeto".to_owned(),
-            );
-        }
-        let candidate = root.join(relative_path);
-        match fs::symlink_metadata(&candidate) {
-            Ok(_) => {
-                let canonical = fs::canonicalize(&candidate)
-                    .map_err(|error| format!("caminho do arquivo inválido: {error}"))?;
-                if !canonical.starts_with(&root) {
-                    return Err("o caminho do arquivo de dados sai da pasta do projeto".to_owned());
-                }
-                Ok(canonical)
-            }
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
-                let mut cursor = candidate.as_path();
-                let mut missing_components = Vec::new();
-                loop {
-                    match fs::canonicalize(cursor) {
-                        Ok(canonical_parent) => {
-                            if !canonical_parent.starts_with(&root) {
-                                return Err(
-                                    "o caminho do arquivo de dados sai da pasta do projeto"
-                                        .to_owned(),
-                                );
-                            }
-                            let mut safe_path = canonical_parent;
-                            for component in missing_components.iter().rev() {
-                                safe_path.push(component);
-                            }
-                            return Ok(safe_path);
-                        }
-                        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
-                            let component = cursor
-                                .file_name()
-                                .ok_or_else(|| "caminho do arquivo inválido".to_owned())?;
-                            missing_components.push(component.to_os_string());
-                            cursor = cursor
-                                .parent()
-                                .ok_or_else(|| "caminho do arquivo inválido".to_owned())?;
-                        }
-                        Err(error) => {
-                            return Err(format!("pasta do arquivo indisponível: {error}"));
-                        }
-                    }
-                }
-            }
-            Err(error) => Err(format!("caminho do arquivo inválido: {error}")),
-        }
     }
 }
 
@@ -365,7 +291,6 @@ impl WorkerIo {
 mod tests {
     use super::{MAX_OUTPUT_BYTES, OUTPUT_LIMIT_MESSAGE, WorkerIo};
     use crate::features::execution::{ControlAction, ExecutionEvent};
-    use std::collections::HashMap;
     use std::sync::mpsc;
 
     fn worker_io() -> (WorkerIo, mpsc::Receiver<ExecutionEvent>) {
@@ -385,8 +310,6 @@ mod tests {
                 output_pending: String::new(),
                 output_truncated: false,
                 stopped: false,
-                last_visualg_line: None,
-                open_portugol_files: HashMap::new(),
             },
             receiver,
         )

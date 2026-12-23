@@ -145,8 +145,7 @@ pub(crate) fn execute(source: &str, io: &mut WorkerIo) -> Result<(), Vec<Executi
         return Err(vec![ExecutionDiagnostic {
             kind: crate::features::execution::DiagnosticKind::Syntax,
             message: diagnostic.message,
-            line: diagnostic.line,
-            column: diagnostic.column,
+            location: Some((diagnostic.line, diagnostic.column)),
         }]);
     }
 
@@ -170,8 +169,7 @@ pub(crate) fn execute(source: &str, io: &mut WorkerIo) -> Result<(), Vec<Executi
         vec![ExecutionDiagnostic {
             kind: crate::features::execution::DiagnosticKind::Runtime,
             message: diagnostic.message,
-            line: diagnostic.line,
-            column: diagnostic.column,
+            location: Some((diagnostic.line, diagnostic.column)),
         }]
     })
 }

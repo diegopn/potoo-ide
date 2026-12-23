@@ -446,76 +446,7 @@ fn check_body(
                         ),
                     );
                 }
-                let args = if next == Some("(") {
-                    close(tokens, i + 1, "(", ")").map(|end| parts(&tokens[i + 2..end]))
-                } else {
-                    Some(vec![])
-                };
-                if let Some(args) = args {
-                    if args.len() != r.params.len() {
-                        issue(
-                            out,
-                            t,
-                            SourceDiagnosticKind::StaticAnalysis,
-                            format!(
-                                "{} expects {} argument(s), received {}",
-                                t.text,
-                                r.params.len(),
-                                args.len()
-                            ),
-                        );
-                    } else {
-                        for (arg, param) in args.iter().zip(&r.params) {
-                            if let Some(expected) = r.scope.symbols.get(param) {
-                                if let [name] = arg
-                                    && let Some(actual) = symbol(&name.text, scope, global)
-                                    && !actual.dimensions.is_empty()
-                                {
-                                    if actual.ty != expected.ty
-                                        || actual
-                                            .dimensions
-                                            .iter()
-                                            .zip(&expected.dimensions)
-                                            .any(|(a, b)| a.is_some() && b.is_some() && a != b)
-                                        || actual.dimensions.len() != expected.dimensions.len()
-                                    {
-                                        issue(
-                                            out,
-                                            name,
-                                            SourceDiagnosticKind::Type,
-                                            format!(
-                                                "argument shape does not match parameter {param}"
-                                            ),
-                                        );
-                                    }
-                                } else if !expected.dimensions.is_empty() {
-                                    if atom_type(arg, scope, global, routines).is_some() {
-                                        issue(
-                                            out,
-                                            &arg[0],
-                                            SourceDiagnosticKind::Type,
-                                            format!(
-                                                "argument shape does not match parameter {param}"
-                                            ),
-                                        );
-                                    }
-                                } else if let Some(actual) = atom_type(arg, scope, global, routines)
-                                    && actual != expected.ty
-                                {
-                                    issue(
-                                        out,
-                                        &arg[0],
-                                        SourceDiagnosticKind::Type,
-                                        format!(
-                                            "argument for {param} has type {actual}, expected {}",
-                                            expected.ty
-                                        ),
-                                    );
-                                }
-                            }
-                        }
-                    }
-                }
+                check_call_arguments(tokens, i, scope, global, routines, r, out);
             } else {
                 issue(
                     out,
@@ -609,6 +540,85 @@ fn check_body(
                     SourceDiagnosticKind::Type,
                     format!("value of type {actual} cannot be assigned to {}", s.ty),
                 );
+            }
+        }
+    }
+}
+
+fn check_call_arguments(
+    tokens: &[Token],
+    i: usize,
+    scope: &Scope,
+    global: &Scope,
+    routines: &HashMap<String, Routine>,
+    r: &Routine,
+    out: &mut Vec<SourceDiagnostic>,
+) {
+    let t = &tokens[i];
+    let next = tokens.get(i + 1).map(|token| token.text.as_str());
+    let args = if next == Some("(") {
+        close(tokens, i + 1, "(", ")").map(|end| parts(&tokens[i + 2..end]))
+    } else {
+        Some(vec![])
+    };
+    if let Some(args) = args {
+        if args.len() != r.params.len() {
+            issue(
+                out,
+                t,
+                SourceDiagnosticKind::StaticAnalysis,
+                format!(
+                    "{} expects {} argument(s), received {}",
+                    t.text,
+                    r.params.len(),
+                    args.len()
+                ),
+            );
+        } else {
+            for (arg, param) in args.iter().zip(&r.params) {
+                if let Some(expected) = r.scope.symbols.get(param) {
+                    if let [name] = arg
+                        && let Some(actual) = symbol(&name.text, scope, global)
+                        && !actual.dimensions.is_empty()
+                    {
+                        if actual.ty != expected.ty
+                            || actual
+                                .dimensions
+                                .iter()
+                                .zip(&expected.dimensions)
+                                .any(|(a, b)| a.is_some() && b.is_some() && a != b)
+                            || actual.dimensions.len() != expected.dimensions.len()
+                        {
+                            issue(
+                                out,
+                                name,
+                                SourceDiagnosticKind::Type,
+                                format!("argument shape does not match parameter {param}"),
+                            );
+                        }
+                    } else if !expected.dimensions.is_empty() {
+                        if atom_type(arg, scope, global, routines).is_some() {
+                            issue(
+                                out,
+                                &arg[0],
+                                SourceDiagnosticKind::Type,
+                                format!("argument shape does not match parameter {param}"),
+                            );
+                        }
+                    } else if let Some(actual) = atom_type(arg, scope, global, routines)
+                        && actual != expected.ty
+                    {
+                        issue(
+                            out,
+                            &arg[0],
+                            SourceDiagnosticKind::Type,
+                            format!(
+                                "argument for {param} has type {actual}, expected {}",
+                                expected.ty
+                            ),
+                        );
+                    }
+                }
             }
         }
     }

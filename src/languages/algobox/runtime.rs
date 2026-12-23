@@ -1,10 +1,10 @@
 use std::time::{SystemTime, UNIX_EPOCH};
 
+use crate::features::execution::HostValue;
 use crate::features::execution::{
     DiagnosticKind, ExecutionDiagnostic, HostRequest, InputPrompt, STOP_SENTINEL, WorkerIo,
 };
 use potoo_algobox_interpreter::{self as algobox, Value};
-use potoo_portugol_interpreter::HostValue;
 
 struct AlgoBoxHost<'a> {
     io: &'a mut WorkerIo,
@@ -149,8 +149,7 @@ pub(crate) fn execute(source: &str, io: &mut WorkerIo) -> Result<(), Vec<Executi
             .map(|diagnostic| ExecutionDiagnostic {
                 kind: DiagnosticKind::Syntax,
                 message: diagnostic.message,
-                line: diagnostic.span.line,
-                column: diagnostic.span.column,
+                location: Some((diagnostic.span.line, diagnostic.span.column)),
             })
             .collect::<Vec<_>>()
     })?;
@@ -170,8 +169,7 @@ pub(crate) fn execute(source: &str, io: &mut WorkerIo) -> Result<(), Vec<Executi
             kind: DiagnosticKind::Runtime,
             message: error.message,
             // Runtime errors currently have no source location.
-            line: 1,
-            column: 1,
+            location: None,
         }]
     })
 }

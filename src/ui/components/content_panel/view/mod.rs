@@ -5,8 +5,6 @@ mod robot;
 mod syntax;
 
 pub(crate) use diagnostics::{apply_diagnostics, install_diagnostic_markers, show_diagnostics};
-#[cfg(test)]
-pub(crate) use learning::localize_learning_problem;
 pub(crate) use learning::{build_learning_panel, show_learning_problems};
 pub(crate) use output::build_output_panel;
 pub(crate) use syntax::{

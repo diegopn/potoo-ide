@@ -1,9 +1,9 @@
-use crate::features::learning::{catalog, source_call};
+use crate::features::learning::source_call;
+use crate::features::source::{RecoveryStatus, SourceIndex, recover_parse};
 use crate::languages::model::{
-    Language, SourceCall, SourceConstruct, SourceDiagnostic, SourceDiagnosticKind, SourceDimension,
+    SourceCall, SourceConstruct, SourceDiagnostic, SourceDiagnosticKind, SourceDimension,
     SourceLineAnalysis, SourceLineAnalysisOutcome, SourceSymbol,
 };
-use crate::languages::source::{RecoveryStatus, SourceIndex, recover_parse};
 use potoo_potigol_interpreter::{Diagnostic, DiagnosticKind, TypeInfo, ValueType, ast::*, parse};
 
 pub(crate) fn profile_adapter(
@@ -131,7 +131,7 @@ fn missing_jerimum_import_diagnostic(
         return None;
     }
     let call = analysis.call.as_ref()?;
-    if !catalog::is_jerimum_call_candidate(Language::Potigol, call) {
+    if !super::learning_catalog::is_jerimum_call_candidate(call) {
         return None;
     }
     let confirmed_jerimum_call = match (call.receiver.as_deref(), call.member.as_str()) {

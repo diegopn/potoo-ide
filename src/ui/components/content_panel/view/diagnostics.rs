@@ -44,10 +44,11 @@ pub(crate) fn show_diagnostics(
         button.set_hexpand(true);
         button.add_css_class("potoo-problem-row");
         button.add_css_class(severity.2);
-        let glossa = diagnostic.language == Language::Glossa;
-        let localized = glossa
-            .then(|| super::learning::localize_glossa_diagnostic(&diagnostic.message, language))
-            .flatten();
+        let localized = crate::features::diagnostics::localized_message(
+            diagnostic.language,
+            &diagnostic.message,
+            language,
+        );
         let display_message = localized.as_deref().unwrap_or(&diagnostic.message);
         button.set_tooltip_text(Some(display_message));
 
@@ -83,10 +84,10 @@ pub(crate) fn show_diagnostics(
         message.set_selectable(true);
         message.add_css_class("potoo-problem-message");
         content.append(&message);
-        if glossa
-            && let Some(suggestion) =
-                crate::languages::glossa::diagnostics::suggestion(&diagnostic.message)
-        {
+        if let Some(suggestion) = crate::features::diagnostics::localized_suggestion(
+            diagnostic.language,
+            &diagnostic.message,
+        ) {
             let hint = gtk::Label::new(Some(tr(language, suggestion)));
             hint.set_xalign(0.0);
             hint.set_wrap(true);

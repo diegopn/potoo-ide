@@ -120,6 +120,64 @@ impl<'a> Machine<'a> {
             ));
         }
 
+        let (frame, active_constants, frame_cells) =
+            self.prepare_call_frame(routine, arguments, span)?;
+
+        let caller = CallFrame {
+            name: std::mem::replace(&mut self.frame_name, routine.name.clone()),
+            cells: std::mem::replace(&mut self.cells, frame),
+            constants: std::mem::replace(&mut self.constants, active_constants),
+            snapshot: std::cell::OnceCell::new(),
+        };
+        self.frames.push(caller);
+        self.allocated_cells += frame_cells;
+        self.call_depth += 1;
+        let execution = self.block(&routine.statements, host);
+
+        let returned = match (execution.is_ok(), routine.kind) {
+            (true, RoutineKind::Function(_)) => self
+                .cells
+                .get(&routine.name)
+                .and_then(|cell| cell.values.first())
+                .and_then(Option::as_ref)
+                .cloned()
+                .map(Some)
+                .ok_or_else(|| {
+                    Self::error(
+                        span,
+                        format!("function {} did not assign its result", routine.name),
+                    )
+                }),
+            _ => Ok(None),
+        };
+        let returned_parameters = if execution.is_ok() && routine.kind == RoutineKind::Procedure {
+            self.collect_returned_arguments(routine, arguments)
+        } else {
+            Vec::new()
+        };
+
+        self.restore_after_call(frame_cells);
+        execution?;
+        let returned = returned?;
+        for returned in returned_parameters {
+            match returned {
+                ReturnedArgument::Scalar(target, value) => {
+                    self.assign_resolved(&target.name, &target.indexes, value, target.span)?;
+                }
+                ReturnedArgument::Array(target, cell) => {
+                    self.assign_array_resolved(&target, cell)?;
+                }
+            }
+        }
+        Ok(returned)
+    }
+
+    fn prepare_call_frame(
+        &self,
+        routine: &Routine,
+        arguments: &[RuntimeArgument],
+        span: Span,
+    ) -> Result<(HashMap<String, Cell>, HashMap<String, Value>, usize), RunError> {
         let mut frame = HashMap::with_capacity(routine.declarations.len());
         let mut frame_cells = 0usize;
         for declaration in &routine.declarations {
@@ -200,100 +258,39 @@ impl<'a> Machine<'a> {
             active_constants.insert(constant.name.clone(), constant.value.clone());
         }
 
-        let prefix = format!("{} [{}] / ", self.frame_name, self.call_depth);
-        let caller = self
-            .current_cells()
-            .into_iter()
-            .map(|(name, value)| (format!("{prefix}{name}"), value))
-            .collect();
-        let previous_name = std::mem::replace(&mut self.frame_name, routine.name.clone());
-        self.frames.push(caller);
-        let previous_cells = std::mem::replace(&mut self.cells, frame);
-        let previous_constants = std::mem::replace(&mut self.constants, active_constants);
-        self.allocated_cells += frame_cells;
-        self.call_depth += 1;
-        let execution = self.block(&routine.statements, host);
-
-        let returned = match (execution.is_ok(), routine.kind) {
-            (true, RoutineKind::Function(_)) => {
-                match self
-                    .cells
-                    .get(&routine.name)
-                    .and_then(|cell| cell.values.first())
-                {
-                    Some(Some(value)) => Some(value.clone()),
-                    _ => {
-                        return self.restore_after_call(
-                            previous_cells,
-                            previous_constants,
-                            previous_name,
-                            frame_cells,
-                            Err(Self::error(
-                                span,
-                                format!("function {} did not assign its result", routine.name),
-                            )),
-                        );
-                    }
-                }
-            }
-            _ => None,
-        };
-        let returned_parameters = if execution.is_ok() && routine.kind == RoutineKind::Procedure {
-            let mut returned = Vec::new();
-            for (parameter, argument) in routine.parameters.iter().zip(arguments) {
-                let Some(target) = argument.output.clone() else {
-                    continue;
-                };
-                let Some(cell) = self.cells.get(parameter) else {
-                    continue;
-                };
-                if cell.dimensions.is_empty() {
-                    if let Some(value) = cell.values.first().cloned().flatten() {
-                        returned.push(ReturnedArgument::Scalar(target, value));
-                    }
-                } else {
-                    returned.push(ReturnedArgument::Array(target, cell.clone()));
-                }
-            }
-            returned
-        } else {
-            Vec::new()
-        };
-
-        self.frames.pop();
-        self.frame_name = previous_name;
-        self.cells = previous_cells;
-        self.constants = previous_constants;
-        self.allocated_cells -= frame_cells;
-        self.call_depth -= 1;
-        execution?;
-        for returned in returned_parameters {
-            match returned {
-                ReturnedArgument::Scalar(target, value) => {
-                    self.assign_resolved(&target.name, &target.indexes, value, target.span)?;
-                }
-                ReturnedArgument::Array(target, cell) => {
-                    self.assign_array_resolved(&target, cell)?;
-                }
-            }
-        }
-        Ok(returned)
+        Ok((frame, active_constants, frame_cells))
     }
 
-    fn restore_after_call(
-        &mut self,
-        cells: HashMap<String, Cell>,
-        constants: HashMap<String, Value>,
-        previous_name: String,
-        frame_cells: usize,
-        result: Result<Option<Value>, RunError>,
-    ) -> Result<Option<Value>, RunError> {
-        self.frames.pop();
-        self.frame_name = previous_name;
-        self.cells = cells;
-        self.constants = constants;
+    fn collect_returned_arguments(
+        &self,
+        routine: &Routine,
+        arguments: &[RuntimeArgument],
+    ) -> Vec<ReturnedArgument> {
+        let mut returned = Vec::new();
+        for (parameter, argument) in routine.parameters.iter().zip(arguments) {
+            let Some(target) = argument.output.clone() else {
+                continue;
+            };
+            let Some(cell) = self.cells.get(parameter) else {
+                continue;
+            };
+            if cell.dimensions.is_empty() {
+                if let Some(value) = cell.values.first().cloned().flatten() {
+                    returned.push(ReturnedArgument::Scalar(target, value));
+                }
+            } else {
+                returned.push(ReturnedArgument::Array(target, cell.clone()));
+            }
+        }
+        returned
+    }
+
+    fn restore_after_call(&mut self, frame_cells: usize) {
+        let caller = self.frames.pop().expect("active call has a caller");
+        self.frame_name = caller.name;
+        self.cells = caller.cells;
+        self.constants = caller.constants;
         self.allocated_cells -= frame_cells;
         self.call_depth -= 1;
-        result
     }
 }

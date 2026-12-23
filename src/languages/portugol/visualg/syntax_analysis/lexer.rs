@@ -1,10 +1,11 @@
-use crate::languages::source::{
+use crate::features::source::{
     LexerConfig, LineCommentTerminator, LineEndingPolicy, QuoteRule, SourceIndex, SourceToken,
     source_view, tokenize,
 };
 
-pub(super) const CONFIG: LexerConfig<'static> = LexerConfig {
+pub(crate) const CONFIG: LexerConfig<'static> = LexerConfig {
     line_comments: &["//"],
+    line_comment_filter: None,
     line_comment_terminator: LineCommentTerminator::AnyNewline,
     line_endings: LineEndingPolicy::Universal,
     bare_cr_advances_line_without_separator: false,
@@ -27,11 +28,15 @@ pub(super) fn tokens(source: &str) -> Vec<SourceToken> {
 }
 
 pub(crate) fn source_line_code(source: &str, line: usize) -> String {
-    let view = source_view(source, &tokens(source), true);
+    let view = source_code_view(source);
     SourceIndex::new(&view)
         .line_text(line)
         .unwrap_or("")
         .to_owned()
+}
+
+pub(crate) fn source_code_view(source: &str) -> String {
+    source_view(source, &tokens(source), true)
 }
 
 pub(crate) fn without_literals_and_comments(source: &str) -> String {
@@ -41,7 +46,7 @@ pub(crate) fn without_literals_and_comments(source: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::tokens;
-    use crate::languages::source::{SourceTokenKind, token_text};
+    use crate::features::source::{SourceTokenKind, token_text};
     use potoo_visualg_interpreter::parse;
 
     #[test]

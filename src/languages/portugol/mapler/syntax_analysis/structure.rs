@@ -1,6 +1,6 @@
 use std::ops::Range;
 
-use crate::languages::source::{
+use crate::features::source::{
     SourceIndex, StatementRules, close_open_blocks, mask_range_preserving_positions,
     statement_range_with_index,
 };

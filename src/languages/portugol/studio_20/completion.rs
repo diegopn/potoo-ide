@@ -1,6 +1,5 @@
 use crate::languages::completion::{
-    CompletionAdapter, CompletionCatalog, CompletionSnippet, CompletionSyntax,
-    CursorLexicalContext, LibraryImportContext, current_word, cursor_lexical_context_for,
+    CompletionAdapter, CompletionCatalog, CompletionSnippet, LibraryImportContext, current_word,
     identifier_at_start, line_bounds,
 };
 
@@ -72,19 +71,7 @@ const PORTUGOL_SNIPPETS: &[CompletionSnippet] = &[
     },
 ];
 
-pub(crate) fn cursor_lexical_context(source: &str, cursor: usize) -> CursorLexicalContext {
-    cursor_lexical_context_for(
-        source,
-        cursor,
-        CompletionSyntax {
-            block_comments: true,
-            hash_comments: false,
-            brace_comments: false,
-        },
-    )
-}
-
-pub(crate) fn declared_identifiers(source: &str) -> Vec<String> {
+pub(crate) fn declared_identifiers(source: &str, _: usize) -> Vec<String> {
     let types = &["inteiro", "real", "logico", "caracter", "cadeia"][..];
     let mut names = Vec::new();
     for line in source.lines() {
@@ -125,6 +112,7 @@ pub(crate) fn library_import_context(
 ) -> Option<LibraryImportContext> {
     let (start, prefix) = portugol_library_context(chars, cursor)?;
     Some(LibraryImportContext {
+        detail: "Biblioteca Portugol 2.0",
         start,
         prefix,
         needs_quote: false,
@@ -341,10 +329,8 @@ fn portugol_library_members(library: &str) -> &'static [&'static str] {
 }
 
 pub(crate) static ADAPTER: CompletionAdapter = CompletionAdapter {
-    catalog,
-    cursor_lexical_context,
     library_import_context: Some(library_import_context),
     libraries: Some(libraries),
     library_members: Some(library_members),
-    declared_identifiers,
+    ..CompletionAdapter::new(catalog, declared_identifiers)
 };

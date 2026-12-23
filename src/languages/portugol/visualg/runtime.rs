@@ -9,7 +9,34 @@ use crate::features::execution::{
 };
 use potoo_visualg_interpreter as visualg;
 
-impl visualg::RuntimeIo for WorkerIo {
+pub(crate) struct VisualgHost<'a> {
+    io: &'a mut WorkerIo,
+    last_line: Option<usize>,
+}
+
+impl<'a> VisualgHost<'a> {
+    pub(crate) fn new(io: &'a mut WorkerIo) -> Self {
+        Self {
+            io,
+            last_line: None,
+        }
+    }
+}
+
+impl std::ops::Deref for VisualgHost<'_> {
+    type Target = WorkerIo;
+    fn deref(&self) -> &Self::Target {
+        self.io
+    }
+}
+
+impl std::ops::DerefMut for VisualgHost<'_> {
+    fn deref_mut(&mut self) -> &mut Self::Target {
+        self.io
+    }
+}
+
+impl visualg::RuntimeIo for VisualgHost<'_> {
     fn write(&mut self, text: &str) {
         self.write_limited(text);
     }
@@ -38,8 +65,8 @@ impl visualg::RuntimeIo for WorkerIo {
     fn clear_screen(&mut self) {}
 
     fn on_line_changed(&mut self, line: usize) {
-        if self.last_visualg_line != Some(line) {
-            self.last_visualg_line = Some(line);
+        if self.last_line != Some(line) {
+            self.last_line = Some(line);
             let _ = self.events.send(ExecutionEvent::LineChanged(line));
         }
     }
@@ -54,7 +81,7 @@ impl visualg::RuntimeIo for WorkerIo {
     }
 
     fn read_data_file(&mut self, path: &str) -> Result<Option<Vec<String>>, String> {
-        WorkerIo::read_data_file(self, path)
+        WorkerIo::read_data_file(self.io, path)
     }
 
     fn create_data_file(&mut self, path: &str) -> Result<(), String> {
@@ -138,7 +165,7 @@ impl visualg::RuntimeIo for WorkerIo {
             visualg::PauseReason::Pause => DebugPauseReason::Pause,
             visualg::PauseReason::Debug => DebugPauseReason::Debug,
         });
-        let action = self.await_action(Self::execution_snapshot(
+        let action = self.await_action(WorkerIo::execution_snapshot(
             event.location.line,
             event.location.column,
             event
@@ -168,12 +195,12 @@ fn convert_visualg_diagnostics(diagnostics: Vec<visualg::Diagnostic>) -> Vec<Exe
                 visualg::DiagnosticKind::Runtime => DiagnosticKind::Runtime,
             },
             message: diagnostic.message,
-            line: diagnostic.line,
-            column: diagnostic.column,
+            location: Some((diagnostic.line, diagnostic.column)),
         })
         .collect()
 }
 
 pub(crate) fn execute(source: &str, io: &mut WorkerIo) -> Result<(), Vec<ExecutionDiagnostic>> {
-    visualg::execute(source, io).map_err(convert_visualg_diagnostics)
+    let mut host = VisualgHost::new(io);
+    visualg::execute(source, &mut host).map_err(convert_visualg_diagnostics)
 }

@@ -103,8 +103,7 @@ pub(crate) fn execute(source: &str, io: &mut WorkerIo) -> Result<(), Vec<Executi
             .map(|diagnostic| ExecutionDiagnostic {
                 kind: DiagnosticKind::Syntax,
                 message: diagnostic.message,
-                line: diagnostic.span.line.max(1),
-                column: diagnostic.span.column.max(1),
+                location: Some((diagnostic.span.line.max(1), diagnostic.span.column.max(1))),
             })
             .collect::<Vec<_>>()
     })?;
@@ -125,8 +124,7 @@ pub(crate) fn execute(source: &str, io: &mut WorkerIo) -> Result<(), Vec<Executi
         vec![ExecutionDiagnostic {
             kind: DiagnosticKind::Runtime,
             message: error.message,
-            line: 1,
-            column: 1,
+            location: None,
         }]
     })
 }

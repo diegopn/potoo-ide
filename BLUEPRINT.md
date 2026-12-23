@@ -1,83 +1,174 @@
 # Technical Blueprint
 
-## Purpose and product boundaries
+## Approved architecture and migration status
 
-Potoo IDE is a desktop environment for teaching and learning programming logic. It lets students and teachers create projects, edit source files, run educational programs, and inspect the result in one workspace.
+This document records the approved architecture and its implementation boundaries. The root project guide is [AGENTS.md](AGENTS.md). Documentation adoption is the first migration step, T00. The local implementation checklist is maintained at `docs/revisao-arquitetural/plano.md` when available in the workspace.
 
-The current application has thirteen language profiles: the Portugol dialects Portugol Studio 2.0, VisuAlg, G-Portugol, and Portugol Mapler; the pseudolanguages and notations Calango, PSeInt, AP CSP pseudocode, Glossa, Cambridge pseudocode, AlgoBox, and LSE; and the educational languages SL/SLE and Potigol. AP CSP and Cambridge are assessment notations. The candidates listed separately in `README.md` are not active IDE integrations.
+The following boundaries are implemented in the working tree. Platform packaging and performance verification remain subject to the checks recorded in the local plan.
 
-Execution, code completion, learning guidance, and step debugging are profile capabilities. Shared UI must query or follow the language profile instead of assuming every integration provides the same tools.
+| Responsibility | Owner and behavior |
+|---|---|
+| Identity and diagnostic data | Independent types in `language_api/` |
+| Execution host values | `language_api/execution.rs` and conversions in the language adapters |
+| Source operations | Pure utilities in `features/source/` |
+| Profile capabilities | Static registration in `languages/profile.rs` with optional adapters |
+| Background analysis | Revision-bound workers in `app/window/analysis.rs`; separate analysis results |
+| Learning selection | Integration teaching rules and catalogs with shared presentation |
+| Translation | Fluent resources in `data/locales/` and each integration's `messages/` |
+| Editing during Debug | End the edited document's session and reject late events |
+| Flatpak HTTP | Network permission in the manifest and bounded HTTP host operations |
+| Installer signing | Workflow requires verified signatures and macOS notarization before upload |
 
-## Startup and application shell
+## Product and technology
 
-`src/main.rs` loads GTK and Relm4, registers bundled fonts and icons, configures bundled runtime paths where required, loads `data/potoo.css`, and starts the application. Platform-specific bootstrap and runtime setup remain behind Rust `cfg` boundaries.
+Potoo IDE is a desktop environment for students learning programming logic and the teachers supporting them. It uses Rust, GTK 4.20 and Relm4 0.11. Platform-specific behavior is isolated for Linux, Windows and macOS. Cross-platform readiness depends on platform builds and runtime checks.
 
-The main window is the central state owner. Its Relm4 component connects initialization, messages, and view updates:
+Thirteen profiles are registered. The Portugol group contains Studio 2.0, VisuAlg, G-Portugol and Mapler. The other integrations are Calango, Potigol, PSeInt, SL/SLE, AP CSP pseudocode, Glossa, Cambridge pseudocode, AlgoBox and LSE. Keep each educational language or notation accurately classified.
 
-- `src/app/window/component/init.rs` builds the initial window state and widgets.
-- `src/app/window/component/update/` handles messages for documents, projects, analysis, execution, and preferences.
-- `src/app/window/component/view/` synchronizes document, project, panel, and settings views with that state.
-- Other `src/app/window/` modules hold project and document state, persistence, settings, dialogs, localization, and execution events.
+Potigol Classic and Jerimum are starter models of one profile. Cambridge uses a single profile with the existing interpreter API. Fourteen starter models are currently registered. Step debugging is implemented for ten profiles. Cambridge, AlgoBox and LSE remain eligible for later debugging expansion.
 
-The main window composes reusable widgets from `src/ui/components/`. The content panel owns the editor and related completion, syntax, diagnostics, learning, output, and robot views. The header, sidebar, and start page provide the surrounding workspace and project actions.
+Interpreter repositories remain independent. This architecture governs the IDE adapters and services. Limits of an interpreter API are recorded and handled inside the authorized IDE scope.
 
-## Main data and runtime flow
+## Ownership and dependencies
+
+The architecture combines language-owned semantics with shared application services. Contracts describe only data and operations required by real consumers. Static profile registration keeps discovery and distribution predictable.
 
 ```mermaid
-flowchart LR
-    User[User actions] --> Window[Relm4 main window]
-    Window --> Project[Project and document state]
-    Window --> Profile[Language profile]
-    Profile --> Editor[Editor capabilities]
-    Profile --> Analysis[Diagnostics and learning adapters]
-    Profile --> Runtime[Language runtime adapter]
-    Runtime --> Worker[Execution worker thread]
-    Worker --> Protocol[Output, input, debug, and result events]
-    Protocol --> Window
-    Window --> Panels[Workspace panels]
+flowchart TD
+    A[Application and UI] --> F[Feature coordinators]
+    A --> C[Independent contracts]
+    F --> L[Profile registry and integrations]
+    F --> C
+    L --> C
+    F --> S[Pure source utilities]
+    L --> S
+    S --> C
+    L --> I[Independent interpreters]
 ```
 
-GTK widgets are created and updated on the UI thread. Long-running project scans and program execution run outside it and return results through messages or execution events. A worker does not update GTK directly.
+Arrows represent code dependencies. Integrations can invoke host operations declared by the independent contracts and implemented by the IDE. Workers return events to the application through channels.
 
-## Language profile boundary
+| Owner | Responsibility |
+|---|---|
+| `src/main.rs` | GTK startup, bundled fonts and icons, stylesheet, platform runtime setup and Relm4 launch |
+| `src/language_api/` | Small identity, capability, source, diagnostic, learning, debugging and execution contracts introduced during migration |
+| `src/languages/` | Registry, interpreter adapters, syntax rules, examples, completion, exclusive libraries and pedagogical behavior |
+| `src/features/source/` | Pure coordinate, scanning and source operations shared by integrations and features |
+| Other `src/features/` modules | Diagnostic, learning, execution, debugging, media and simulator coordination |
+| `src/localization/` | Resource loading, validation, message formatting and locale selection |
+| `src/app/window/` | Projects, documents, preferences, persistence, sessions and application workflows |
+| `src/ui/components/` | Widget construction, component state and presentation |
+| `data/` | General translations, stylesheet, metadata, fonts, icons and packaged resources |
+| `packaging/` | Platform runtime assembly, installers and signing operations |
 
-`src/languages/model.rs` defines the supported `Language` values, their stable ordering, file recognition, and common identity. `src/languages/profile.rs` maps each value to its `LanguageProfile`.
+Contracts are independent of GTK and interpreter value types. Pure source utilities depend on source contracts and explicit lexical configuration. Feature coordinators select integrations through the registry. Shared UI receives presentation data and capabilities. Keep integration-specific syntax and semantics in its language module.
 
-A profile holds the display name, source extension, starter sample, syntax keywords, diagnostics and source-analysis adapters, runtime adapter, and default project template. Completion and learning adapters are optional; debugger behavior includes profile-specific support and source-prefix handling. Add a new integration by extending the profile and its language module, then cover its declared capabilities and starter behavior in the integration tests.
+The Rust module layout and narrow visibility enforce ownership. Focused checks protect specific dependency boundaries. Introduce a new file or abstraction only when it has a distinct responsibility and active consumers.
 
-Language-specific interpreter implementations live in separate repositories and are consumed as Cargo dependencies. The IDE repository owns its adapters, UI integration, and language-specific presentation. Do not move interpreter implementation code into shared UI or change an interpreter repository as part of an IDE-only task.
+## Integration layout and registry
 
-## Editing, projects, and analysis
+A language directory contains its profile declaration in `mod.rs`, runtime adapter, diagnostics, completion, learning rules and examples. Larger lexical implementations may use `syntax_analysis/`. Exclusive services such as Studio HTTP or Jerimum audio remain near their integration. Glossa retains its local `debug_vm/` and its equivalence tests.
 
-Each open source file has document state, including its path, source text, and unsaved-change status. The editor applies source changes incrementally and shares immutable source snapshots with background analysis so diagnostics and learning checks do not need to copy the full buffer on each edit.
+Pedagogical resources will live under the integration's `messages/` directory. Each language owns every explanation and auxiliary instruction. English, Portuguese and Spanish catalogs are kept independently for each integration.
 
-Projects are directories containing supported source files and other user files. `src/app/window/project_files.rs` scans the directory outside the UI thread and returns a file tree to the main window. Generation identifiers reject scan results that belong to an older project or refresh. Folder rows are materialized as the user expands them, so collapsed folders do not keep all descendants as widgets.
+`src/languages/profile.rs` remains the static profile lookup during migration. `project_templates.rs` composes starter models. Common types move incrementally from their current owners into `language_api/`. Preserve stored identity keys, extension recognition and template behavior.
 
-Diagnostics and learning guidance are presented alongside the source. Their exact availability and detail depend on each language adapter. Project changes, document changes, and analysis results are coordinated through main-window messages rather than direct widget-to-widget state mutation.
+Optional capabilities are represented by implemented adapters. A profile with step debugging must satisfy the corresponding contracts. The capability model must allow integrations with different levels of editor, learning and runtime support.
 
-## Program execution
+## Startup, project state and interface
 
-`src/features/execution/` defines the worker protocol, I/O bridge, cancellation, and event flow. The main window starts an execution worker with a source snapshot, language, file/project paths, and optional debugging mode. The language profile selects the runtime adapter.
+`main.rs` initializes the toolkit and resources, applies the stylesheet and starts the Relm4 application. Platform setup remains behind Rust `cfg` boundaries.
 
-The worker sends output, input prompts, diagnostics, debugger snapshots, and a final result back to the UI. Input and debugger controls travel from the UI to the worker through channels. `WorkerIo` is the integration boundary for console I/O and host requests such as media or robot behavior. Execution limits and cancellation are handled at this boundary.
+The window owns document and project state. `component/init.rs` initializes it, `component/update/` handles messages and `component/view/` synchronizes views. Dialog workflows and persistence remain in `app/window/`. Components in `ui/` present results and emit actions.
 
-## Presentation, localization, and resources
+Preserve incremental buffer updates, immutable source snapshots, on-demand widget initialization and lazy project-tree materialization. Background project scans identify their generation so older results can be discarded. Session recovery and preferences retain compatibility with existing user data.
 
-- `src/ui/components/` contains the reusable GTK views; application workflows remain in `src/app/window/`.
-- `src/app/window/localization/` owns the interface translations and language selection.
-- `data/potoo.css` defines scoped Potoo styles and the light and dark theme tokens.
-- `data/` contains application metadata, icons, fonts, and other packaged resources.
-- Keep platform-neutral behavior in shared modules. Add OS-specific behavior to the existing `cfg`-gated paths and platform packaging scripts.
+The interface keeps Potoo-owned GTK styling, light and dark themes, square corners, neutral surfaces and restrained green accents. Component changes must preserve keyboard navigation and accessibility.
 
-## Packaging and release workflow
+## Source analysis and diagnostics
 
-The Flatpak manifest is `io.github.diegopn.potooide.json`. Platform packaging scripts live in `packaging/linux/`, `packaging/windows/`, and `packaging/macos/`. `.github/workflows/release-installers.yml` builds the supported installers and assembles release assets. `.github/RELEASE_SIGNING.md` documents optional signing and verification. Missing signing credentials produce unsigned artifacts; the workflow reports their signing status.
+Each analysis request identifies the document, revision and language. The integration produces the facts and diagnostics available through its interpreter API and IDE-specific recovery. These facts can serve diagnostics, learning and completion where their semantics agree.
 
-Release readiness requires checking the version and AppStream metadata, confirming the locked dependency set, and reviewing the assets produced by the workflow. A Linux build does not establish that Windows or macOS installers work; those claims require their platform builds and checks.
+Preserve debounce, cancellation and stale-result rejection. Share immutable results only after measuring equivalent repeated work and the memory cost of retention. T13 can retain separate analysis when measurements support that choice. Incremental highlighting may continue to use a dedicated lexical path.
 
-## Maintenance and verification
+A common fact describes an actual need such as a declaration, call or source interval. Interpreter-specific syntax trees remain owned by their integrations. Coordinate types and conversions must explicitly handle byte offsets, character offsets, line conventions and GTK positions. Test Unicode and line endings.
 
-- Keep implemented profiles and candidates clearly separated in `README.md` and AppStream metadata.
-- Keep internal notes, measurements, and mockups under the local-only `docs/` directory. Do not add performance audits or one-off preview media at the repository root.
-- For relevant Rust changes, run `cargo fmt --all` and `cargo check --locked`. Run focused tests for behavior changes and report the exact checks performed.
-- Preserve the Flatpak manifest, release workflow, public root documents, and platform packaging files when making unrelated changes.
+Diagnostics preserve the original interpreter message and any reliable location. Represent missing locations explicitly. Convert severity and presentation data through the integration and common diagnostic service.
+
+## Execution and Debug lifecycle
+
+The execution worker receives a source snapshot, language and relevant paths. The profile selects its runtime adapter. Host operations provide console I/O, files, graphics, audio and simulator services through contracts.
+
+Workers send output, input prompts, diagnostics, debug snapshots and completion events. GTK updates occur on the UI thread. Commands return through channels. Keep output batching, queue limits and existing cancellation behavior under test.
+
+The approved edit behavior ends the session when its source document changes. Clear the debug highlight and discard subsequent events from the old session. Another document can be edited independently. Session identity distinguishes a new run from late events of an older one.
+
+Test cancellation during input, execution and host operations. Cambridge and LSE expose a step limit without a per-step cancellation callback. Hostless loops may run to that limit. Measure and record this limitation. Glossa's normal execution and local debug machine need tests comparing observable output, values and diagnostics for representative programs.
+
+## Learning lifecycle
+
+The common service coordinates requests and renders structured learning results. Each integration interprets the available facts and selects its own explanations, examples and instructions.
+
+Each integration supplies teaching rules and its own translated messages. The shared service renders structured results using message identifiers. The Studio 2.0 flow and the other registered profiles are covered by the learning and localization tests.
+
+Static code facts and runtime values retain their separate identities. Associate runtime observations with the running source and session. Code snippets, identifiers and student output remain literal when used in explanations.
+
+## Localization and resources
+
+English is the reference language and every application message must have an English entry. A saved interface preference takes precedence over system language detection. When no supported system language is available, use English. Missing translations fall back to the English message.
+
+The selection code lives in `src/app/window/localization/`. General resources use single-line Fluent messages under `data/locales/`; the interface indexes literal messages and formats expressions on demand. Each integration owns its Fluent catalogs under `messages/`. Add entries to all supported locales and extend the catalog tests when introducing messages.
+
+Resources are authored in FTL files and included at build time. Catalogs are loaded on demand and retained for the process lifetime. The interface catalog is initialized once.
+
+Validate resource syntax, duplicate identifiers, English coverage, parameters and references. Translation changes should require editing the resource when identifiers and parameters remain stable. A new interface language adds its general catalogs and the thirteen integration catalogs, registers locale selection and passes the coverage and fallback checks. Writing systems with additional layout requirements need corresponding UI checks.
+
+For free-form interpreter diagnostics, retain the original text and translate only recognized messages with reliable context. Student output, values, operators and source text pass through unchanged.
+
+## Performance and code quality
+
+Responsiveness and resource efficiency are architectural requirements. Preserve optimizations in memory use, latency, CPU, GPU and installed size. Favor clear ownership, small contracts and straightforward implementations. Evaluate allocation, copying, synchronization, rendering and package growth when changing critical paths.
+
+T01 records the exact compiled inputs, including local modifications and new files, along with hardware, system, toolchain, build profile, workloads and interaction sequences. Store measurements locally. Compare changes with the same inputs and conditions. Distinguish cold and warm startup, editing response, diagnostics, learning, cancellation, execution and idle activity.
+
+Measure steady-state and peak memory, CPU consumption, GPU activity where observable and installed or packaged size per platform. Report shared runtimes separately. Installation measurements exclude build directories and dependency caches.
+
+Keep blocking work off the UI thread. Cancel obsolete requests, bound queues and retained revisions, and avoid unnecessary polling or redraws. Introduce caching when evidence supports its benefit and retention cost.
+
+Derive regression tolerances from baseline variability. Record the rationale for trade-offs required by correctness or security. Report unavailable measurements and validate platform-specific behavior on the relevant platform. Verification effort follows the impact of the change.
+
+## Tests and architectural checks
+
+Tests near an integration cover its syntax, diagnostics, examples, completion, learning and exclusive services. Shared contracts in `src/languages/contract_tests.rs`, introduced by T08, exercise all thirteen profiles and each declared capability.
+
+Regression cases include lexical delimiters, Unicode coordinates, new-file extension selection, missing diagnostic positions, editing during Debug, stale events, cancellation, locale selection and preserved project state. Confirm that filtered commands actually execute the intended tests. GTK tests use the process isolation required by the toolkit and fail when an expected selection is empty.
+
+Run focused checks for local changes and shared contracts for changed boundaries. Record exact platforms and results. The local measurement report records the baseline comparison and outstanding platform checks.
+
+## Packaging and installer policy
+
+The Flatpak manifest is `io.github.diegopn.potooide.json`. Platform scripts live under `packaging/linux/`, `packaging/windows/` and `packaging/macos/`. The build and publication workflow is `.github/workflows/release-installers.yml`.
+
+The approved policy requires verified signatures for every distributable installer before artifact upload, including manual builds. Verify the expected signing identity. Linux uses the planned GPG verification for Flatpak and checksums, Windows uses Authenticode, and macOS uses Developer ID plus notarization and ticket verification.
+
+The workflow and `.github/RELEASE_SIGNING.md` enforce this policy. Missing or invalid credentials block installer distribution while compilation and tests remain available. Linux signing is tested with a temporary key locally. Positive verification with official credentials requires the corresponding platform runners. Keep signing secrets in protected storage and clean temporary material.
+
+The Flatpak manifest grants application-wide network access for Studio programs using HTTP libraries. Verify requests from an installed package and preserve response limits and cancellation. Installed-package verification requires the declared runtime and SDK.
+
+## Extension procedures and documentation
+
+| Change | Primary owner and verification |
+|---|---|
+| Add a language | Integration directory, static registry, identity, template, catalogs and capability contracts |
+| Add a starter model | Integration examples and template registration, with starter validation |
+| Add a shared capability | Minimal contract, feature service and participating adapters, with consumer tests |
+| Add an exclusive resource | Its integration and any necessary host operation |
+| Correct a syntax rule | Integration lexical or diagnostic adapter and focused regression cases |
+| Add a learning explanation | Integration selection and its own translated resources |
+| Add Debug support | Integration runtime adapter and session, cancellation and equivalence contracts |
+| Add an interface language | Locale registration, general and integration catalogs, layout and fallback checks |
+| Change a translation | Owning resource and parameter validation |
+
+AGENTS provides the operating procedure. This document owns the architecture and migration status. Update both as verified tasks change responsibilities or procedures. Public documentation stays in English. The ignored `docs/` directory holds internal plans, evidence and historical proposals.
+
+Resolve implementation details within the approved scope. Escalate discrepancies that change an approved contract, compatibility guarantee or product decision while continuing independent authorized work.

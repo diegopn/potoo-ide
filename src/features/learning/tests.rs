@@ -29,8 +29,8 @@ fn new_languages_explain_the_selected_output_line() {
         (
             Language::ApCsp,
             crate::languages::ap_csp::examples::SAMPLE,
-            1,
-            "Informe notas",
+            2,
+            "Missão: chegue ao ponto verde!",
         ),
     ];
 
@@ -875,8 +875,7 @@ fn shared_runtime_diagnostics_are_shown_only_on_their_selected_source_line() {
     let diagnostics = [ExecutionDiagnostic {
         kind: ExecutionDiagnosticKind::Runtime,
         message: "índice fora dos limites".to_owned(),
-        line: 2,
-        column: 4,
+        location: Some((2, 4)),
     }];
     let source = "linha anterior\nlinha atual";
 
@@ -1095,10 +1094,16 @@ fn real_type_diagnostics_reach_learning_for_profiles_that_report_types() {
             .unwrap_or_else(|| {
                 panic!("{fixture} fixture did not produce a real type diagnostic: {diagnostics:?}")
             });
-        let hint = learning_hint_with_runtime(source, diagnostic.line, language, &diagnostics);
+        let hint = learning_hint_with_runtime(
+            source,
+            diagnostic.location.expect("expected diagnostic location").0,
+            language,
+            &diagnostics,
+        );
         assert!(
             hint.problems.iter().any(|problem| {
-                problem.kind == LearningProblemKind::Type && problem.line == diagnostic.line
+                problem.kind == LearningProblemKind::Type
+                    && problem.line == diagnostic.location.expect("expected diagnostic location").0
             }),
             "{fixture} lost its parser/checker type diagnostic: {:?}",
             hint.problems
@@ -1109,8 +1114,9 @@ fn real_type_diagnostics_reach_learning_for_profiles_that_report_types() {
             .find(|problem| {
                 problem.kind == LearningProblemKind::Type
                     && problem.text == LearningProblemText::InterpreterDiagnostic
-                    && problem.line == diagnostic.line
-                    && problem.column == diagnostic.column
+                    && problem.line == diagnostic.location.expect("expected diagnostic location").0
+                    && problem.column
+                        == diagnostic.location.expect("expected diagnostic location").1
             })
             .unwrap_or_else(|| panic!("{fixture} changed the original type diagnostic location"));
         assert_eq!(problem.message, diagnostic.message, "{fixture}");

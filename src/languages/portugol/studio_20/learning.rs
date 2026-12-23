@@ -1,16 +1,17 @@
 use std::collections::{HashMap, HashSet};
 
+use crate::features::source::{
+    RecoveryStatus, read_identifier, read_integer, recover_parse, skip_spaces,
+    skip_to_top_level_comma,
+};
 use crate::languages::{
     array_bounds::insert_unique_bounds,
     model::{
         SourceConstruct, SourceDiagnostic, SourceDiagnosticKind, SourceDimension,
         SourceLineAnalysis, SourceLineAnalysisOutcome, SourceSymbol,
     },
-    source::{
-        RecoveryStatus, read_identifier, read_integer, recover_parse, skip_spaces,
-        skip_to_top_level_comma,
-    },
 };
+
 use potoo_portugol_interpreter::{Diagnostic, DiagnosticKind, ast::*, parse};
 
 /// Parses source with the interpreter AST and describes the construct at `one_based_line`.
