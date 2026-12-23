@@ -195,3 +195,35 @@ fn completion_large_symbol_measurements() {
         );
     }
 }
+
+#[test]
+fn completion_line_allocation_measurements() {
+    if std::env::var_os("POTOO_MEASURE_LINE").is_none() {
+        return;
+    }
+    for bytes in [100_000, 1_000_000, 5_000_000] {
+        let line = "    escreva(\"teste\")\n";
+        let source = format!("{}valor", line.repeat(bytes / line.len()));
+        let cursor = source.chars().count();
+        let (old, _) = measure(
+            || {
+                let chars: Vec<char> = black_box(&source).chars().collect();
+                black_box(chars);
+            },
+            9,
+        );
+        let (new, _) = measure(
+            || {
+                black_box(super::suggestions::completion_line(
+                    black_box(&source),
+                    cursor,
+                ));
+            },
+            9,
+        );
+        eprintln!(
+            "LINE|bytes={}|full_chars_us={old}|line_context_us={new}",
+            source.len()
+        );
+    }
+}

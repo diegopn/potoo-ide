@@ -192,10 +192,11 @@ fn potigol_library_context(chars: &[char], cursor: usize) -> Option<(usize, Stri
 }
 
 fn potigol_jerimum_imported(source: &str, cursor: usize) -> bool {
-    source
-        .chars()
-        .take(cursor)
-        .collect::<String>()
+    let end = source
+        .char_indices()
+        .nth(cursor)
+        .map_or(source.len(), |(byte, _)| byte);
+    source[..end]
         .lines()
         .any(|line| line.trim() == "use \"jerimum\"")
 }

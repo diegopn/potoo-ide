@@ -255,17 +255,29 @@ pub(super) fn build_workspace_ui(
     editor_output.set_shrink_start_child(true);
     editor_output.set_shrink_end_child(false);
     editor_output.set_position(570);
-    let window_for_output = ui.window.clone();
+    let window_for_output = ui.window.downgrade();
     editor_output.connect_map(move |paned| {
-        let paned = paned.clone();
+        let paned = paned.downgrade();
         let window = window_for_output.clone();
+        let mut attempts = 0;
         gtk::glib::timeout_add_local(Duration::from_millis(32), move || {
+            let (Some(paned), Some(window)) = (paned.upgrade(), window.upgrade()) else {
+                return gtk::glib::ControlFlow::Break;
+            };
+            if !paned.is_mapped() {
+                return gtk::glib::ControlFlow::Break;
+            }
+            attempts += 1;
             let height = paned.height();
             let window_height = window.height();
-            if height <= 0 || window_height <= 0 || height < window_height.saturating_sub(150) {
+            if attempts < 32
+                && (height <= 0 || window_height <= 0 || height < window_height.saturating_sub(150))
+            {
                 return gtk::glib::ControlFlow::Continue;
             }
-            paned.set_position(height.saturating_sub(218).max(0));
+            if height > 0 {
+                paned.set_position(height.saturating_sub(218).max(0));
+            }
             gtk::glib::ControlFlow::Break
         });
     });

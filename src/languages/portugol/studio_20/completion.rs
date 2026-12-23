@@ -121,9 +121,8 @@ pub(crate) fn library_import_context(
 
 pub(crate) fn library_members(source: &str, cursor: usize, owner: &str) -> &'static [&'static str] {
     portugol_imports(source, cursor)
-        .into_iter()
         .find(|(_, alias)| alias.eq_ignore_ascii_case(owner))
-        .map(|(library, _)| portugol_library_members(&library))
+        .map(|(library, _)| portugol_library_members(library))
         .unwrap_or(&[])
 }
 
@@ -146,27 +145,28 @@ fn portugol_library_context(chars: &[char], cursor: usize) -> Option<(usize, Str
     Some((word_start, prefix))
 }
 
-fn portugol_imports(source: &str, cursor: usize) -> Vec<(String, String)> {
-    let prefix: String = source.chars().take(cursor).collect();
-    prefix
-        .lines()
-        .filter_map(|line| {
-            let line = line.split("//").next().unwrap_or_default().trim();
-            let declaration = line.strip_prefix("inclua biblioteca ")?;
-            let mut parts = declaration.split_whitespace();
-            let library = parts.next()?.trim_end_matches(';');
-            if !PORTUGOL_LIBRARIES.contains(&library) {
-                return None;
+fn portugol_imports(source: &str, cursor: usize) -> impl Iterator<Item = (&str, &str)> {
+    let end = source
+        .char_indices()
+        .nth(cursor)
+        .map_or(source.len(), |(byte, _)| byte);
+    source[..end].lines().filter_map(|line| {
+        let line = line.split("//").next().unwrap_or_default().trim();
+        let declaration = line.strip_prefix("inclua biblioteca ")?;
+        let mut parts = declaration.split_whitespace();
+        let library = parts.next()?.trim_end_matches(';');
+        if !PORTUGOL_LIBRARIES.contains(&library) {
+            return None;
+        }
+        let mut alias = library;
+        while let Some(part) = parts.next() {
+            if part == "-->" {
+                alias = parts.next().unwrap_or(library);
+                break;
             }
-            let remaining: Vec<_> = parts.collect();
-            let alias = remaining
-                .windows(2)
-                .find(|parts| parts[0] == "-->")
-                .and_then(|parts| parts.get(1).copied())
-                .unwrap_or(library);
-            Some((library.to_owned(), alias.trim_end_matches(';').to_owned()))
-        })
-        .collect()
+        }
+        Some((library, alias.trim_end_matches(';')))
+    })
 }
 
 fn portugol_library_members(library: &str) -> &'static [&'static str] {

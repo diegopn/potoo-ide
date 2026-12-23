@@ -24,6 +24,49 @@ mod tests {
     use crate::languages::model::Language;
 
     #[test]
+    fn line_context_matches_unicode_character_positions() {
+        for source in ["", "abc\ndef\n", "aé🙂\r\nβx\nlast", "abc🙂tail"] {
+            let all: Vec<_> = source.chars().collect();
+            for requested in (0..=all.len() + 2).chain([usize::MAX]) {
+                let (line, cursor, start, byte) =
+                    super::suggestions::completion_line(source, requested);
+                let expected = requested.min(all.len());
+                assert_eq!(start + cursor, expected);
+                assert_eq!(source[..byte].chars().count(), expected);
+                assert_eq!(line, all[start..start + line.len()]);
+                assert_eq!(
+                    start,
+                    all[..expected]
+                        .iter()
+                        .rposition(|c| *c == '\n')
+                        .map_or(0, |i| i + 1)
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn completion_preserves_global_character_offsets_on_later_lines() {
+        let source = "// 🐦 é\ninclua biblioteca Mat";
+        let result = suggestions(Language::Portugol, source, source.chars().count(), true).unwrap();
+        assert_eq!(
+            result.replace_range.start,
+            "// 🐦 é\ninclua biblioteca ".chars().count()
+        );
+        assert_eq!(result.replace_range.end, source.chars().count());
+        let source = "// 🐦 é\nMatematica.sq";
+        let result = suggestions(Language::Portugol, source, source.chars().count(), true);
+        assert!(result.is_none());
+        let source = "// 🐦 é\nDECLARE Alpha : INTEGER\nAl";
+        let result = suggestions(Language::Cambridge, source, usize::MAX, false).unwrap();
+        assert_eq!(
+            result.replace_range,
+            source.chars().count() - 2..source.chars().count()
+        );
+        assert!(result.items.iter().any(|item| item.label == "Alpha"));
+    }
+
+    #[test]
     fn all_completion_catalog_entries_are_reachable() {
         for language in Language::ALL {
             let adapter = language.profile().completion.expect("completion adapter");

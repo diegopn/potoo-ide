@@ -42,10 +42,22 @@ fn project_template_selector(template: ProjectTemplate) -> String {
 pub(in crate::app::window) fn project_template_variant_labels(
     group: ProjectTemplateGroup,
 ) -> Vec<String> {
-    ProjectTemplate::in_group(group)
+    ordered_templates(group, UiLanguage::Portuguese)
         .into_iter()
         .map(project_template_selector)
         .collect()
+}
+
+fn ordered_groups() -> Vec<ProjectTemplateGroup> {
+    let mut groups = ProjectTemplateGroup::ALL.to_vec();
+    groups.sort_by_cached_key(|group| project_template_group_name(*group).to_lowercase());
+    groups
+}
+
+fn ordered_templates(group: ProjectTemplateGroup, language: UiLanguage) -> Vec<ProjectTemplate> {
+    let mut templates = ProjectTemplate::in_group(group);
+    templates.sort_by_cached_key(|template| tr(language, template.profile().name).to_lowercase());
+    templates
 }
 
 fn project_template_group_name(group: ProjectTemplateGroup) -> &'static str {
@@ -354,7 +366,7 @@ pub(in crate::app::window) fn build_new_project_wizard(
     empty_language_state.set_visible(false);
     language_page.append(&empty_language_state);
 
-    let language_groups = ProjectTemplateGroup::ALL
+    let language_groups = ordered_groups()
         .into_iter()
         .filter_map(|group| {
             let templates = ProjectTemplate::in_group(group);
@@ -473,8 +485,8 @@ pub(in crate::app::window) fn build_new_project_wizard(
     variant_field.append(&variant_label);
     let mut variant_rows = Vec::new();
     let mut variant_choices = Vec::new();
-    for group in ProjectTemplateGroup::ALL {
-        let templates = ProjectTemplate::in_group(group);
+    for group in ordered_groups() {
+        let templates = ordered_templates(group, ui_language);
         if templates.len() > 1 {
             let row = gtk::Box::new(gtk::Orientation::Horizontal, 8);
             row.set_homogeneous(true);
@@ -856,23 +868,44 @@ pub(in crate::app::window) fn project_directory_options(
 
 #[cfg(test)]
 mod template_selector_tests {
-    use super::project_template_variant_labels;
+    use super::{ordered_groups, ordered_templates, project_template_variant_labels, tr};
     use crate::languages::project_templates::ProjectTemplateGroup;
+    use crate::localization::UiLanguage;
 
     #[test]
-    fn variant_labels_follow_the_catalog_order() {
+    fn variant_labels_are_alphabetical() {
         assert_eq!(
             project_template_variant_labels(ProjectTemplateGroup::Portugol),
             [
                 "G-Portugol (.gpt)",
-                "VisuAlg (.alg)",
-                "Portugol Studio 2.0 (.por)",
                 "Mapler (.mapler)",
+                "Portugol Studio 2.0 (.por)",
+                "VisuAlg (.alg)",
             ]
         );
         assert_eq!(
             project_template_variant_labels(ProjectTemplateGroup::Potigol),
             ["Potigol Clássico", "Potigol Jerimum (Jogo 2D)"]
         );
+    }
+
+    #[test]
+    fn groups_and_visible_variants_are_alphabetical_in_every_interface_language() {
+        let groups = ordered_groups();
+        let names: Vec<_> = groups
+            .iter()
+            .map(|group| group.display_name().to_lowercase())
+            .collect();
+        assert!(names.windows(2).all(|pair| pair[0] <= pair[1]));
+        assert_eq!(groups.len(), ProjectTemplateGroup::ALL.len());
+        for language in UiLanguage::ALL {
+            for group in &groups {
+                let names: Vec<_> = ordered_templates(*group, language)
+                    .into_iter()
+                    .map(|template| tr(language, template.profile().name).to_lowercase())
+                    .collect();
+                assert!(names.windows(2).all(|pair| pair[0] <= pair[1]));
+            }
+        }
     }
 }

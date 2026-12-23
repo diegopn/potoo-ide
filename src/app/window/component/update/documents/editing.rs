@@ -33,8 +33,9 @@ impl MainWindow {
         self.recovery_generation += 1;
         let generation = self.recovery_generation;
         let sender_for_recovery = sender.clone();
-        gtk::glib::timeout_add_local_once(Duration::from_millis(800), move || {
-            sender_for_recovery.input(MainWindowMsg::PersistRecovery(generation));
-        });
+        self.recovery_debounce
+            .schedule(Duration::from_millis(800), move || {
+                sender_for_recovery.input(MainWindowMsg::PersistRecovery(generation));
+            });
     }
 }

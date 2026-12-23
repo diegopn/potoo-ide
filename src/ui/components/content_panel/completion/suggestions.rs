@@ -3,6 +3,31 @@ use crate::languages::{completion as language_completion, model::Language};
 
 const SNIPPET_CURSOR: &str = "⟪cursor⟫";
 
+// Context helpers only need the current line. Keep offsets in Unicode scalar
+// units for the editor without allocating a character vector for the document.
+pub(super) fn completion_line(source: &str, cursor: usize) -> (Vec<char>, usize, usize, usize) {
+    let candidate = cursor.min(source.len());
+    let (byte, cursor) = if source.as_bytes()[..candidate].is_ascii() {
+        (candidate, candidate)
+    } else {
+        source.char_indices().nth(cursor).map_or_else(
+            || (source.len(), source.chars().count()),
+            |(byte, _)| (byte, cursor),
+        )
+    };
+    let start = source[..byte].rfind('\n').map_or(0, |index| index + 1);
+    let end = source[byte..]
+        .find('\n')
+        .map_or(source.len(), |index| byte + index);
+    let local_cursor = source[start..byte].chars().count();
+    (
+        source[start..end].chars().collect(),
+        local_cursor,
+        cursor - local_cursor,
+        byte,
+    )
+}
+
 pub(crate) fn suggestions(
     language: Language,
     source: &str,
@@ -10,20 +35,27 @@ pub(crate) fn suggestions(
     manual: bool,
 ) -> Option<CompletionResult> {
     let adapter = language.profile().completion?;
-    let chars: Vec<char> = source.chars().collect();
-    let cursor = cursor_offset.min(chars.len());
-    let lexical_context = language_completion::cursor_lexical_context(language, source, cursor);
+    let (chars, cursor, line_start, cursor_byte) = completion_line(source, cursor_offset);
+    let (word_start, prefix) =
+        language_completion::current_word_for(&chars, cursor, language.profile().identifier_char);
+    if !manual
+        && prefix.chars().count() < 2
+        && language_completion::library_import_context(language, &chars, cursor).is_none()
+        && language_completion::dot_context(&chars, cursor).is_none()
+    {
+        return None;
+    }
+    let lexical_context =
+        language_completion::cursor_lexical_context_for_prefix(language, &source[..cursor_byte]);
     if lexical_context.in_comment {
         return None;
     }
 
-    let (word_start, prefix) =
-        language_completion::current_word_for(&chars, cursor, language.profile().identifier_char);
-    let mut replace_range = word_start..cursor;
+    let mut replace_range = line_start + word_start..line_start + cursor;
     let mut candidates = Candidates::default();
 
     if let Some(context) = language_completion::library_import_context(language, &chars, cursor) {
-        replace_range = context.start..cursor;
+        replace_range = line_start + context.start..line_start + cursor;
         for library in language_completion::libraries(language) {
             push_item(
                 &mut candidates,
@@ -49,7 +81,8 @@ pub(crate) fn suggestions(
     }
 
     if let Some((owner, member_prefix)) = language_completion::dot_context(&chars, cursor) {
-        let members = language_completion::library_members(language, source, cursor, &owner);
+        let members =
+            language_completion::library_members(language, source, line_start + cursor, &owner);
         if !members.is_empty() {
             for member in members {
                 push_item(
@@ -141,7 +174,7 @@ pub(crate) fn suggestions(
             Some(snippet.text[..marker].chars().count()),
         );
     }
-    let identifiers = (adapter.declared_identifiers)(source, cursor);
+    let identifiers = (adapter.declared_identifiers)(source, line_start + cursor);
     for identifier in identifiers {
         push_matching(
             &identifier,

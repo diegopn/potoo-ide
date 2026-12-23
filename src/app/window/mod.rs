@@ -108,6 +108,7 @@ pub(crate) struct MainWindow {
     word_wrap: bool,
     indent_width: u32,
     recovery_generation: u64,
+    recovery_debounce: analysis::DebounceTimer,
     session_writer: SessionWriter,
     settings_visible: bool,
     output_text: String,

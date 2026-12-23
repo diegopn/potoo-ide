@@ -94,6 +94,7 @@ pub(crate) fn catalog(language: Language) -> CompletionCatalog {
         .map_or(EMPTY_CATALOG, |adapter| (adapter.catalog)())
 }
 
+#[cfg(test)]
 pub(crate) fn cursor_lexical_context(
     language: Language,
     source: &str,
@@ -103,17 +104,20 @@ pub(crate) fn cursor_lexical_context(
         .char_indices()
         .nth(cursor)
         .map_or(source.len(), |(i, _)| i);
+    cursor_lexical_context_for_prefix(language, &source[..end])
+}
+
+pub(crate) fn cursor_lexical_context_for_prefix(
+    language: Language,
+    prefix: &str,
+) -> CursorLexicalContext {
     let mut context = CursorLexicalContext::default();
-    visit_regions(
-        &source[..end],
-        &language.profile().lexer,
-        |range, kind, closed| {
-            if range.end == end && !closed {
-                context.in_comment = kind == RegionKind::Comment;
-                context.in_string = kind == RegionKind::Literal;
-            }
-        },
-    );
+    visit_regions(prefix, &language.profile().lexer, |range, kind, closed| {
+        if range.end == prefix.len() && !closed {
+            context.in_comment = kind == RegionKind::Comment;
+            context.in_string = kind == RegionKind::Literal;
+        }
+    });
     context
 }
 

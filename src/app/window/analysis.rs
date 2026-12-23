@@ -470,7 +470,7 @@ pub(super) struct DebounceTimer {
 }
 
 impl DebounceTimer {
-    fn schedule(&self, delay: Duration, callback: impl FnOnce() + 'static) {
+    pub(super) fn schedule(&self, delay: Duration, callback: impl FnOnce() + 'static) {
         self.cancel();
         let source_for_callback = self.source.clone();
         let source = gtk::glib::timeout_add_local_once(delay, move || {
