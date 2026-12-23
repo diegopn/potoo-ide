@@ -83,3 +83,51 @@ mod tests {
         assert_eq!(masked.lines().nth(2).unwrap().trim(), "20 AFFICHER");
     }
 }
+
+/// Split only simple, straight-line statements. Preserve quoted semicolons
+/// and nested expressions. Complex control flow stays on its original line.
+pub(super) fn straight_line_statements(body: &str) -> Vec<(usize, &str)> {
+    let mut parts = Vec::new();
+    let mut start = 0;
+    let mut depth = 0usize;
+    let mut quoted = false;
+    let mut chars = body.char_indices().peekable();
+    while let Some((offset, ch)) = chars.next() {
+        if ch == '\'' {
+            if quoted && chars.peek().is_some_and(|(_, next)| *next == '\'') {
+                chars.next();
+            } else {
+                quoted = !quoted;
+            }
+        } else if !quoted {
+            match ch {
+                '(' | '[' => depth += 1,
+                ')' | ']' => depth = depth.saturating_sub(1),
+                ';' if depth == 0 => {
+                    let raw = &body[start..offset];
+                    let trimmed = raw.trim_start();
+                    parts.push((start + raw.len() - trimmed.len(), trimmed.trim_end()));
+                    start = offset + 1;
+                }
+                _ => {}
+            }
+        }
+    }
+    let raw = &body[start..];
+    let trimmed = raw.trim_start();
+    parts.push((start + raw.len() - trimmed.len(), trimmed.trim_end()));
+    if quoted
+        || depth != 0
+        || parts.iter().any(|(_, part)| {
+            let upper = part.to_ascii_uppercase();
+            !(upper.starts_with("AFFICHER ")
+                || super::debug_trace::assignment_target(part).is_some())
+                || upper.starts_with("SI ")
+                || upper.contains("DEBUT")
+                || upper.contains("FIN")
+        })
+    {
+        return Vec::new();
+    }
+    parts
+}

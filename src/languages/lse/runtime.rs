@@ -1,7 +1,8 @@
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use crate::features::execution::{
-    DiagnosticKind, ExecutionDiagnostic, InputPrompt, STOP_SENTINEL, WorkerIo,
+    DiagnosticKind, ExecutionDiagnostic, HostRequest, HostValue, InputPrompt, STOP_SENTINEL,
+    WorkerIo,
 };
 use potoo_lse_interpreter::{
     GraphicType, GraphicValue, GraphicsArgument, GraphicsResult, Host, Interpreter, StoredValue,
@@ -14,11 +15,58 @@ struct LseHost<'a> {
     trace: Option<super::debug_trace::Trace>,
     external: super::external_trace::ExternalTraces,
     graphics: super::graphics::Graphics,
+    graphics_started: bool,
     checkpoint: Option<String>,
     checkpoint_newline: bool,
 }
 
 impl LseHost<'_> {
+    fn graphics_request(
+        &mut self,
+        function: &str,
+        arguments: Vec<HostValue>,
+    ) -> Result<(), String> {
+        self.check_stop()?;
+        self.io
+            .request_host(HostRequest::Graphics {
+                function: function.to_owned(),
+                arguments,
+            })
+            .map(|_| ())
+    }
+
+    fn present_graphics(&mut self, frame: super::graphics::Frame) -> Result<(), String> {
+        if !self.graphics_started {
+            self.graphics_request("iniciar_modo_grafico", vec![HostValue::Logical(true)])?;
+            self.graphics_request(
+                "definir_titulo_janela",
+                vec![HostValue::String("LSE".into())],
+            )?;
+            self.graphics_request(
+                "definir_dimensoes_janela",
+                vec![HostValue::Integer(640), HostValue::Integer(480)],
+            )?;
+            self.graphics_started = true;
+        }
+        self.graphics_request("definir_cor", vec![HostValue::Integer(0xFFFFFF)])?;
+        self.graphics_request("limpar", vec![])?;
+        self.graphics_request("definir_cor", vec![HostValue::Integer(0)])?;
+        let lines = frame
+            .pixel_lines(640.0, 480.0)
+            .into_iter()
+            .map(|(x1, y1, x2, y2)| {
+                HostValue::Array(vec![
+                    HostValue::Real(x1),
+                    HostValue::Real(y1),
+                    HostValue::Real(x2),
+                    HostValue::Real(y2),
+                ])
+            })
+            .collect();
+        self.graphics_request("desenhar_linhas", vec![HostValue::Array(lines)])?;
+        self.graphics_request("renderizar", vec![])
+    }
+
     fn check_stop(&mut self) -> Result<(), String> {
         if self.io.poll_stop() {
             self.io.stopped = true;
@@ -138,9 +186,9 @@ impl Host for LseHost<'_> {
         super::records::delete(self.io, file, key)
     }
 
-    fn declare_graphic(&mut self, _name: &str, kind: GraphicType) -> Result<GraphicValue, String> {
+    fn declare_graphic(&mut self, name: &str, kind: GraphicType) -> Result<GraphicValue, String> {
         self.check_stop()?;
-        self.graphics.declare(kind)
+        self.graphics.declare(name, kind)
     }
 
     fn define_motif(&mut self, code: &str, form: &GraphicValue) -> Result<(), String> {
@@ -160,20 +208,23 @@ impl Host for LseHost<'_> {
     fn graphics_operator(
         &mut self,
         operator: char,
-        _left: &GraphicValue,
-        _right: &GraphicValue,
+        left: &GraphicValue,
+        right: &GraphicValue,
     ) -> Result<GraphicValue, String> {
         self.check_stop()?;
-        Err(super::graphics::unavailable(&operator.to_string()))
+        self.graphics.operator(operator, left, right)
     }
 
     fn graphics_command(
         &mut self,
         name: &str,
-        _arguments: &[GraphicsArgument],
+        arguments: &[GraphicsArgument],
     ) -> Result<(), String> {
         self.check_stop()?;
-        Err(super::graphics::unavailable(name))
+        if let Some(frame) = self.graphics.command(name, arguments)? {
+            self.present_graphics(frame)?;
+        }
+        Ok(())
     }
 
     fn load_procedure_source(&mut self, name: &str) -> Result<Option<String>, String> {
@@ -254,6 +305,7 @@ pub(crate) fn execute(source: &str, io: &mut WorkerIo) -> Result<(), Vec<Executi
         trace,
         external,
         graphics: Default::default(),
+        graphics_started: false,
         checkpoint,
         checkpoint_newline: false,
     });
@@ -318,6 +370,7 @@ mod tests {
             trace: None,
             external: Default::default(),
             graphics: Default::default(),
+            graphics_started: false,
             checkpoint: Some(marker.clone()),
             checkpoint_newline: false,
         };
@@ -361,6 +414,7 @@ mod tests {
             trace: None,
             external: Default::default(),
             graphics: Default::default(),
+            graphics_started: false,
             checkpoint: Some(marker),
             checkpoint_newline: false,
         };
@@ -398,6 +452,7 @@ mod tests {
             trace: None,
             external: Default::default(),
             graphics: Default::default(),
+            graphics_started: false,
             checkpoint: None,
             checkpoint_newline: false,
         };

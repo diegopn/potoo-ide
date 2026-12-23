@@ -7,6 +7,44 @@ impl GraphicsHost {
         arguments: &[HostValue],
     ) -> Result<Option<HostValue>, String> {
         match function {
+            "desenhar_linhas" => {
+                let [HostValue::Array(lines)] = arguments else {
+                    return Err("as linhas devem formar uma matriz".into());
+                };
+                if lines.len() > 16_384 {
+                    return Err("limite de linhas atingido".into());
+                }
+                let mut segments = Vec::with_capacity(lines.len());
+                for line in lines {
+                    let HostValue::Array(values) = line else {
+                        return Err("cada linha deve conter quatro coordenadas".into());
+                    };
+                    if values.len() != 4 {
+                        return Err("cada linha deve conter quatro coordenadas".into());
+                    }
+                    let mut coordinates = [0.0; 4];
+                    for (index, coordinate) in coordinates.iter_mut().enumerate() {
+                        *coordinate = real_argument(values, index)?;
+                        if !coordinate.is_finite() || coordinate.abs() > 1e12 {
+                            return Err("coordenada de linha inválida".into());
+                        }
+                    }
+                    segments.push(coordinates);
+                }
+                self.with_draw_context(|context, state| {
+                    set_graphics_source(
+                        context,
+                        state,
+                        (0.0, 0.0, f64::from(state.width), f64::from(state.height)),
+                    )?;
+                    for [x1, y1, x2, y2] in segments {
+                        context.move_to(x1, y1);
+                        context.line_to(x2, y2);
+                    }
+                    context.stroke().map_err(|error| error.to_string())
+                })?;
+                Ok(Some(HostValue::Null))
+            }
             "desenhar_ponto" => {
                 let x = real_argument(arguments, 0)?;
                 let y = real_argument(arguments, 1)?;

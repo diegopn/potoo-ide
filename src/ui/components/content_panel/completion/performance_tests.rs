@@ -163,3 +163,35 @@ fn profile_performance_measurements() {
         );
     }
 }
+
+#[test]
+fn completion_large_symbol_measurements() {
+    if std::env::var_os("POTOO_MEASURE_SYMBOLS").is_none() {
+        return;
+    }
+    let language = crate::languages::model::Language::Cambridge;
+    for count in [1_000, 5_000, 10_000] {
+        let mut source = String::new();
+        for index in 0..count {
+            use std::fmt::Write;
+            writeln!(source, "DECLARE variable{index} : INTEGER").unwrap();
+        }
+        source.push_str("variable99");
+        let cursor = source.chars().count();
+        let (median, p95) = measure(
+            || {
+                black_box(super::suggestions::suggestions(
+                    language,
+                    black_box(&source),
+                    cursor,
+                    false,
+                ));
+            },
+            5,
+        );
+        eprintln!(
+            "SYMBOLS|count={count}|bytes={}|median_us={median}|p95_us={p95}",
+            source.len()
+        );
+    }
+}

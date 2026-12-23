@@ -129,6 +129,7 @@ pub(super) fn requires_initialized_graphics(function: &str) -> bool {
             | "sair_modo_tela_cheia"
             | "desenhar_ponto"
             | "desenhar_linha"
+            | "desenhar_linhas"
             | "desenhar_retangulo"
             | "desenhar_elipse"
             | "desenhar_poligono"

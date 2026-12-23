@@ -132,3 +132,26 @@ fn profiles_preserve_identity_templates_and_capabilities() {
         assert!(!template.sample().trim().is_empty(), "{template:?}");
     }
 }
+
+#[test]
+fn every_starter_line_can_be_analyzed_for_learning() {
+    use crate::languages::model::SourceLineAnalysisOutcome;
+
+    for template in ProjectTemplate::ALL {
+        let source = template.sample();
+        let analyze = template
+            .language()
+            .profile()
+            .learning
+            .expect("learning adapter");
+        for line in 1..=source.lines().count().max(1) {
+            assert!(
+                !matches!(
+                    analyze(source, line, &|| false),
+                    SourceLineAnalysisOutcome::Cancelled
+                ),
+                "{template:?}: line {line}"
+            );
+        }
+    }
+}

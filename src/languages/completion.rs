@@ -151,13 +151,14 @@ pub(crate) fn collect_identifiers(
     inspect: impl Fn(&str, &mut dyn FnMut(&str)),
 ) -> Vec<String> {
     let mut names = Vec::<String>::new();
+    let mut seen = std::collections::HashSet::new();
     let mut add = |candidate: &str| {
         let name = identifier_at_start(candidate);
         if name
             .chars()
             .next()
             .is_some_and(|c| c.is_alphabetic() || c == '_')
-            && !names.iter().any(|known| known.eq_ignore_ascii_case(name))
+            && seen.insert(name.to_ascii_lowercase())
         {
             names.push(name.to_owned());
         }
@@ -238,6 +239,15 @@ mod tests {
     use super::*;
     fn identifiers(language: Language, source: &str) -> Vec<String> {
         (language.profile().completion.unwrap().declared_identifiers)(source, 0)
+    }
+
+    #[test]
+    fn collected_identifiers_preserve_first_spelling_and_order() {
+        let names = collect_identifiers(
+            "Alpha\nBETA\nalpha\nbeta\nκόσμος\nκόσμος\nΚΌΣΜΟΣ",
+            |line, add| add(line),
+        );
+        assert_eq!(names, ["Alpha", "BETA", "κόσμος", "ΚΌΣΜΟΣ"]);
     }
 
     #[test]

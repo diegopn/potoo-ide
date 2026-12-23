@@ -177,6 +177,7 @@ impl Trace {
                 .collect();
             scopes[index + 1] = names.clone();
             result.push_str(label);
+            let trace_start = result.len();
             result.push_str(&format!(" AFFICHER '{prefix}B{}:1';", index + 1));
             for (number, name) in names.iter().enumerate() {
                 if let Some(helper) = dynamic.indexed_helpers.get(&compact_name(name)) {
@@ -199,7 +200,28 @@ impl Trace {
                     result.push_str(&format!(" AFFICHER '{prefix}V{number}'; AFFICHER {name};"));
                 }
             }
-            result.push_str(&format!(" AFFICHER '{prefix}S'; {body}"));
+            result.push_str(&format!(" AFFICHER '{prefix}S';"));
+            // Straight-line statements can be stepped separately without
+            // changing the meaning of conditional or compound statements.
+            let parts = super::views::straight_line_statements(body);
+            if parts.len() > 1 {
+                let trace = result[trace_start..].to_owned();
+                let body_offset = line.find(body).unwrap_or(0);
+                for (part_index, (offset, statement)) in parts.iter().enumerate() {
+                    if part_index > 0 {
+                        let column = line[..body_offset + offset].chars().count() + 1;
+                        let marker = format!("{prefix}B{}:1", index + 1);
+                        let replacement = format!("{prefix}B{}:{column}", index + 1);
+                        result.push(';');
+                        result.push_str(&trace.replace(&marker, &replacement));
+                    }
+                    result.push(' ');
+                    result.push_str(statement);
+                }
+            } else {
+                result.push(' ');
+                result.push_str(body);
+            }
             if let Some(guards) = dynamic.guards.get(&(index + 1)) {
                 for (helper, dimensions) in guards {
                     result.push_str(&format!(

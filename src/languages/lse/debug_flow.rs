@@ -111,6 +111,13 @@ pub(super) fn initialized_before(lines: &[&str]) -> Vec<Vec<String>> {
 }
 
 fn initialized_by(body: &str) -> Vec<String> {
+    let statements = super::views::straight_line_statements(body);
+    if statements.len() > 1 {
+        return statements
+            .into_iter()
+            .flat_map(|(_, statement)| initialized_by(statement))
+            .collect();
+    }
     // Only the first statement is unconditional. Later statements can follow
     // a conditional jump, return, or termination.
     let body = body.split(';').next().unwrap_or("").trim();

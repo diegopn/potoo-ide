@@ -27,6 +27,7 @@ struct CambridgeHost<'a> {
     paths: HashMap<String, PathBuf>,
     trace: Option<super::debug_trace::Trace>,
     checkpoint: Option<String>,
+    references: super::input::References,
 }
 
 fn same_file(left: &Path, right: &Path) -> bool {
@@ -64,9 +65,13 @@ impl Host for CambridgeHost<'_> {
     }
 
     fn input_value(&mut self, expected: &cambridge::Value) -> Result<cambridge::Value, String> {
-        super::input::read_value(expected, |name, kind| {
-            self.poll_stop()?;
-            self.io.send_input_prompt(InputPrompt {
+        let io = &mut self.io;
+        super::input::read_with_references(expected, &mut self.references, |name, kind| {
+            if io.poll_stop() {
+                io.stopped = true;
+                return Err(STOP_SENTINEL.to_owned());
+            }
+            io.send_input_prompt(InputPrompt {
                 variable_name: (!name.is_empty()).then(|| name.to_owned()),
                 data_type: Some(kind.to_owned()),
                 immediate_character: false,
@@ -276,6 +281,7 @@ pub(crate) fn execute(source: &str, io: &mut WorkerIo) -> Result<(), Vec<Executi
         paths: HashMap::new(),
         trace,
         checkpoint,
+        references: Default::default(),
     });
     let result = interpreter.run_owned(program).map(|_| ());
     drop(interpreter);
@@ -413,6 +419,7 @@ mod tests {
             paths: HashMap::new(),
             trace: None,
             checkpoint: Some(marker),
+            references: Default::default(),
         };
         let error = cambridge::Interpreter::new(host).run(&program).unwrap_err();
         assert_eq!(error.message, STOP_SENTINEL);
@@ -669,6 +676,76 @@ mod tests {
     }
 
     #[test]
+    fn input_can_copy_a_reference_observed_in_the_same_execution() {
+        use crate::features::execution::start;
+        use crate::languages::model::Language;
+        use std::time::Duration;
+
+        let source = "TYPE IntPointer = ^INTEGER\nDECLARE number : INTEGER\nDECLARE first : IntPointer\nDECLARE second : IntPointer\nnumber <- 42\nfirst <- ^number\nINPUT first\nINPUT second\nOUTPUT second^";
+        let program = start(source.to_owned(), Language::Cambridge, None, None, false);
+        let mut prompts = 0;
+        let mut output = String::new();
+        loop {
+            match program
+                .events
+                .recv_timeout(Duration::from_secs(10))
+                .unwrap()
+            {
+                ExecutionEvent::InputRequested(_) => {
+                    program
+                        .input
+                        .send(if prompts == 0 { "CURRENT" } else { "REF 1" }.into())
+                        .unwrap();
+                    prompts += 1;
+                }
+                ExecutionEvent::Output(text) => output.push_str(&text),
+                ExecutionEvent::Finished { result, stopped } => {
+                    result.unwrap();
+                    assert!(!stopped);
+                    break;
+                }
+                event => panic!("Evento inesperado: {event:?}"),
+            }
+        }
+        assert_eq!(prompts, 2);
+        assert_eq!(output.trim(), "42");
+    }
+
+    #[test]
+    fn stepping_identifies_named_type_pointer_targets() {
+        use crate::features::execution::{ControlAction, start};
+        use crate::languages::model::Language;
+
+        let source = "TYPE Season = (Spring, Summer)\nTYPE SeasonPointer = ^Season\nDECLARE currentSeason : Season\nDECLARE pointer : SeasonPointer\ncurrentSeason <- Summer\npointer <- ^currentSeason\nOUTPUT pointer^";
+        let program = start(source.to_owned(), Language::Cambridge, None, None, true);
+        let mut output = String::new();
+        let mut identified = false;
+        loop {
+            match program
+                .events
+                .recv_timeout(std::time::Duration::from_secs(5))
+                .unwrap()
+            {
+                ExecutionEvent::Output(text) => output.push_str(&text),
+                ExecutionEvent::Debugger(snapshot) => {
+                    identified |= snapshot.variables.iter().any(|(name, value)| {
+                        name == "pointer" && value == "<pointer: currentSeason>"
+                    });
+                    program.control.send(ControlAction::Step).unwrap();
+                }
+                ExecutionEvent::Finished { result, stopped } => {
+                    result.unwrap();
+                    assert!(!stopped);
+                    break;
+                }
+                event => panic!("Evento inesperado: {event:?}"),
+            }
+        }
+        assert!(identified);
+        assert!(output.contains("Summer"), "{output}");
+    }
+
+    #[test]
     fn stop_is_observed_at_host_operations() {
         let (mut io, _, control) = worker();
         control
@@ -681,6 +758,7 @@ mod tests {
             paths: HashMap::new(),
             trace: None,
             checkpoint: None,
+            references: Default::default(),
         };
         assert_eq!(host.output("1").unwrap_err(), STOP_SENTINEL);
         assert!(io.stopped);
@@ -700,6 +778,7 @@ mod tests {
             paths: HashMap::new(),
             trace: None,
             checkpoint: None,
+            references: Default::default(),
         };
         host.open_file("data.txt", FileMode::Write).unwrap();
         host.write_file_line("data.txt", "preservado").unwrap();
@@ -921,6 +1000,7 @@ CLOSEFILE "students.dat"
             paths: HashMap::new(),
             trace: None,
             checkpoint: None,
+            references: Default::default(),
         };
         assert_eq!(host.seek_record("missing", 1).unwrap_err(), STOP_SENTINEL);
         assert!(io.stopped);

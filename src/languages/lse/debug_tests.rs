@@ -145,3 +145,70 @@ fn lse_cpu_loop_is_bounded_by_the_interpreter_step_limit() {
         .unwrap_err();
     assert!(error.message.contains("limite"));
 }
+
+#[test]
+fn lse_steps_each_straight_line_statement_on_the_same_label() {
+    let source = "10 X <- 0\n20 X <- 1; X <- 2; AFFICHER 'a; b', X\n30 TERMINER";
+    let mut outputs = Vec::new();
+    for debugging in [false, true] {
+        let program = start(source.to_owned(), Language::Lse, None, None, debugging);
+        let mut output = String::new();
+        let mut columns = Vec::new();
+        loop {
+            match program.events.recv_timeout(Duration::from_secs(5)).unwrap() {
+                ExecutionEvent::Output(text) => output.push_str(&text),
+                ExecutionEvent::Debugger(snapshot) => {
+                    if snapshot.line == 2 {
+                        columns.push(snapshot.column);
+                    }
+                    program.control.send(ControlAction::Step).unwrap();
+                }
+                ExecutionEvent::Finished { result, stopped } => {
+                    result.unwrap();
+                    assert!(!stopped);
+                    break;
+                }
+                event => panic!("evento inesperado: {event:?}"),
+            }
+        }
+        if debugging {
+            assert_eq!(columns, [1, 12, 20]);
+        }
+        outputs.push(output);
+    }
+    assert_eq!(outputs[0], outputs[1]);
+    assert!(outputs[0].contains("a; b"));
+}
+
+#[test]
+fn lse_tracks_straight_line_initializations_for_the_next_label() {
+    let program = start(
+        "10 X <- 1; Y <- 2\n20 AFFICHER X + Y".to_owned(),
+        Language::Lse,
+        None,
+        None,
+        true,
+    );
+    let mut found = false;
+    loop {
+        match program.events.recv_timeout(Duration::from_secs(5)).unwrap() {
+            ExecutionEvent::Debugger(snapshot) => {
+                if snapshot.line == 2 {
+                    found = snapshot
+                        .variables
+                        .iter()
+                        .any(|(name, value)| name == "Y" && value.trim() == "2");
+                }
+                program.control.send(ControlAction::Step).unwrap();
+            }
+            ExecutionEvent::Output(_) => {}
+            ExecutionEvent::Finished { result, stopped } => {
+                result.unwrap();
+                assert!(!stopped);
+                break;
+            }
+            event => panic!("evento inesperado: {event:?}"),
+        }
+    }
+    assert!(found);
+}

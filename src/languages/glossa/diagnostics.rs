@@ -1,13 +1,12 @@
 use crate::languages::model::{SourceDiagnostic, SourceDiagnosticKind};
 
 pub(crate) fn analyze(source: &str) -> Vec<SourceDiagnostic> {
-    if potoo_glossa_interpreter::parse(source).is_ok() {
-        return super::semantic::analyze(source);
-    }
-    potoo_glossa_interpreter::parse(source)
-        .err()
+    let errors = match potoo_glossa_interpreter::parse(source) {
+        Ok(_) => return super::semantic::analyze(source),
+        Err(errors) => errors,
+    };
+    errors
         .into_iter()
-        .flatten()
         .map(|diagnostic| {
             SourceDiagnostic::at_line(
                 if diagnostic.message.starts_with("unexpected character")
@@ -116,6 +115,40 @@ pub(crate) fn suggestion_key(text: &str) -> Option<&'static str> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn invalid_source_parse_measurement() {
+        if std::env::var_os("POTOO_MEASURE_GLOSSA_ERRORS").is_none() {
+            return;
+        }
+        use std::hint::black_box;
+        use std::time::Instant;
+
+        let source = format!(
+            "ΠΡΟΓΡΑΜΜΑ P\nΑΡΧΗ\n{}ΓΡΑΨΕ (\nΤΕΛΟΣ_ΠΡΟΓΡΑΜΜΑΤΟΣ",
+            "ΓΡΑΨΕ 1\n".repeat(2_000)
+        );
+        assert!(potoo_glossa_interpreter::parse(&source).is_err());
+        let mut previous = Vec::new();
+        let mut current = Vec::new();
+        for _ in 0..7 {
+            let start = Instant::now();
+            if black_box(potoo_glossa_interpreter::parse(black_box(&source))).is_err() {
+                let _ = black_box(potoo_glossa_interpreter::parse(black_box(&source)));
+            }
+            previous.push(start.elapsed().as_micros());
+            let start = Instant::now();
+            let diagnostics = analyze(black_box(&source));
+            assert!(!black_box(diagnostics).is_empty());
+            current.push(start.elapsed().as_micros());
+        }
+        previous.sort_unstable();
+        current.sort_unstable();
+        eprintln!(
+            "GLOSSA_INVALID|previous_us={}|current_us={}",
+            previous[3], current[3]
+        );
+    }
 
     #[test]
     fn parser_errors_receive_distinct_pedagogical_suggestions() {

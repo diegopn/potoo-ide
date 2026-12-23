@@ -376,7 +376,6 @@ impl Trace {
 }
 
 // Fields have static types and are initialized with their containing value.
-// Pointer targets cannot be inspected safely through the interpreter host.
 struct FieldView {
     name: String,
     ty: String,
@@ -463,10 +462,7 @@ impl RecordViews {
             if let Some(name) = strip_word(body, "TYPE ") {
                 if let Some((name, ty)) = name.split_once('=')
                     && let Some(target) = ty.trim().strip_prefix('^')
-                    && matches!(
-                        target.trim().to_ascii_lowercase().as_str(),
-                        "integer" | "real" | "boolean" | "char" | "string" | "date"
-                    )
+                    && identifier(target.trim())
                 {
                     pointers.insert(
                         name.trim().to_ascii_lowercase(),
@@ -524,8 +520,8 @@ impl RecordViews {
         }
     }
 
-    // Compare a pointer only with addresses of visible, unambiguous scalar
-    // variables. Dereferencing an expired pointer would interrupt execution.
+    // Compare addresses of visible variables of the declared target type.
+    // Dereferencing an expired pointer would interrupt execution.
     fn pointer_aliases(&self, names: &[String]) -> Vec<(usize, usize)> {
         let mut aliases = Vec::new();
         for (pointer, name) in names.iter().enumerate() {

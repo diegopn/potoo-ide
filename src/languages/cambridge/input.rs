@@ -2,13 +2,56 @@ use potoo_cambridge_pseudocode_interpreter::{CalendarDate, Value};
 
 const MAX_INPUT_VALUES: usize = 4096;
 const MAX_INPUT_DEPTH: usize = 32;
+const MAX_REFERENCES: usize = 256;
 
-pub(super) fn read_value(
+/// References are obtained from values supplied by the interpreter during
+/// input. The interpreter remains responsible for validating their lifetime.
+#[derive(Default)]
+pub(super) struct References {
+    values: Vec<(String, u64)>,
+}
+
+impl References {
+    fn remember(&mut self, target_type: &str, address: u64) {
+        if self.values.len() < MAX_REFERENCES
+            && !self
+                .values
+                .iter()
+                .any(|(kind, value)| kind == target_type && *value == address)
+        {
+            self.values.push((target_type.to_owned(), address));
+        }
+    }
+
+    fn choices(&self, target_type: &str) -> Vec<usize> {
+        self.values
+            .iter()
+            .enumerate()
+            .filter_map(|(index, (kind, _))| (kind == target_type).then_some(index + 1))
+            .collect()
+    }
+
+    fn resolve(&self, target_type: &str, index: usize) -> Option<u64> {
+        let (kind, address) = self.values.get(index.checked_sub(1)?)?;
+        (kind == target_type).then_some(*address)
+    }
+}
+
+#[cfg(test)]
+fn read_value(
     expected: &Value,
+    read: impl FnMut(&str, &str) -> Result<String, String>,
+) -> Result<Value, String> {
+    read_with_references(expected, &mut References::default(), read)
+}
+
+pub(super) fn read_with_references(
+    expected: &Value,
+    references: &mut References,
     mut read: impl FnMut(&str, &str) -> Result<String, String>,
 ) -> Result<Value, String> {
     let mut remaining = MAX_INPUT_VALUES;
-    read_at(expected, "", 0, &mut remaining, &mut read)
+    read_at(expected, "", 0, &mut remaining, references, &mut read)
 }
 
 fn read_at(
@@ -16,6 +59,7 @@ fn read_at(
     name: &str,
     depth: usize,
     remaining: &mut usize,
+    references: &mut References,
     read: &mut impl FnMut(&str, &str) -> Result<String, String>,
 ) -> Result<Value, String> {
     if depth > MAX_INPUT_DEPTH || *remaining == 0 {
@@ -50,6 +94,7 @@ fn read_at(
                     &format!("{name}[{index}]"),
                     depth + 1,
                     remaining,
+                    references,
                     read,
                 )?);
             }
@@ -68,7 +113,7 @@ fn read_at(
                 };
                 result.push((
                     field.clone(),
-                    read_at(value, &field_path, depth + 1, remaining, read)?,
+                    read_at(value, &field_path, depth + 1, remaining, references, read)?,
                 ));
             }
             Ok(Value::Record {
@@ -86,7 +131,7 @@ fn read_at(
                 };
                 result.push((
                     field.clone(),
-                    read_at(value, &field_path, depth + 1, remaining, read)?,
+                    read_at(value, &field_path, depth + 1, remaining, references, read)?,
                 ));
             }
             Ok(Value::Object {
@@ -99,16 +144,40 @@ fn read_at(
             target_type,
             address,
         } => {
-            // Only the interpreter can create a valid address. Accept NULL or
-            // the existing reference without manufacturing an address.
-            let choice = read(name, "POINTER (NULL/CURRENT)")?;
-            let address = if choice.trim().eq_ignore_ascii_case("NULL") {
-                None
-            } else if choice.trim().eq_ignore_ascii_case("CURRENT") && address.is_some() {
-                *address
+            if let Some(address) = address {
+                references.remember(target_type, *address);
+            }
+            let choices = references.choices(target_type);
+            let prompt = if choices.is_empty() {
+                "POINTER (NULL/CURRENT)".to_owned()
             } else {
-                return Err("Informe NULL ou CURRENT para uma referência existente.".to_owned());
+                let indices = choices
+                    .iter()
+                    .map(ToString::to_string)
+                    .collect::<Vec<_>>()
+                    .join(", ");
+                format!("POINTER (NULL/CURRENT/REF n; n: {indices})")
             };
+            let choice = read(name, &prompt)?;
+            let choice = choice.trim();
+            let address =
+                if choice.eq_ignore_ascii_case("NULL") {
+                    None
+                } else if choice.eq_ignore_ascii_case("CURRENT") && address.is_some() {
+                    *address
+                } else if let Some(index) = choice
+                    .split_once(char::is_whitespace)
+                    .filter(|(command, _)| command.eq_ignore_ascii_case("REF"))
+                    .and_then(|(_, index)| index.trim().parse::<usize>().ok())
+                {
+                    Some(references.resolve(target_type, index).ok_or_else(|| {
+                        "Referência desconhecida ou de tipo incompatível.".to_owned()
+                    })?)
+                } else {
+                    return Err(
+                        "Informe NULL, CURRENT ou REF n para uma referência conhecida.".to_owned(),
+                    );
+                };
             Ok(Value::Pointer {
                 type_name: type_name.clone(),
                 target_type: target_type.clone(),
@@ -133,6 +202,7 @@ fn read_at(
                     &format!("{name}[{}]", index + 1),
                     depth + 1,
                     remaining,
+                    references,
                     read,
                 )?;
                 if !values.contains(&value) {
@@ -236,6 +306,43 @@ fn scalar(expected: &Value, raw: &str) -> Result<Value, String> {
 mod tests {
     use super::*;
     use std::collections::VecDeque;
+
+    #[test]
+    fn references_are_scoped_to_the_session_and_target_type() {
+        let mut references = References::default();
+        let integer = Value::Pointer {
+            type_name: "IntPointer".into(),
+            target_type: "INTEGER".into(),
+            address: Some(7),
+        };
+        read_with_references(&integer, &mut references, |_, _| Ok("CURRENT".into())).unwrap();
+        let empty = Value::Pointer {
+            type_name: "IntPointer".into(),
+            target_type: "INTEGER".into(),
+            address: None,
+        };
+        let copied = read_with_references(&empty, &mut references, |_, prompt| {
+            assert!(prompt.contains("REF n"));
+            Ok("REF 1".into())
+        })
+        .unwrap();
+        assert_eq!(copied, integer);
+        let other = Value::Pointer {
+            type_name: "RealPointer".into(),
+            target_type: "REAL".into(),
+            address: None,
+        };
+        assert!(read_with_references(&other, &mut references, |_, _| Ok("REF 1".into())).is_err());
+        assert!(
+            read_with_references(
+                &empty,
+                &mut References::default(),
+                |_, _| Ok("REF 1".into())
+            )
+            .is_err()
+        );
+        assert!(read_with_references(&empty, &mut references, |_, _| Ok("999".into())).is_err());
+    }
 
     #[test]
     fn reads_object_fields_and_preserves_only_valid_pointer_choices() {

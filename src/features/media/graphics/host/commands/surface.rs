@@ -16,6 +16,7 @@ impl GraphicsHost {
                 self.queue_draw();
                 Ok(Some(HostValue::Null))
             }
+            "desenhar_linhas" => self.surface_shapes_command(function, arguments),
             "desenhar_ponto" | "desenhar_linha" | "desenhar_retangulo" | "desenhar_elipse"
             | "desenhar_poligono" => self.surface_shapes_command(function, arguments),
             "desenhar_texto" | "jerimum_desenhar_texto" | "largura_texto" | "altura_texto" => {

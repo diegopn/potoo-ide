@@ -57,4 +57,38 @@ mod tests {
             Ok(())
         );
     }
+
+    #[test]
+    #[ignore = "requires a GTK display"]
+    fn batched_lines_are_visible_in_the_presented_surface() {
+        gtk::init().expect("GTK should initialize under Xvfb");
+        let mut host = GraphicsHost::new(gtk::ApplicationWindow::builder().build(), || {});
+        host.state.borrow_mut().preview_active = true;
+        let mut command = |name: &str, arguments: &[HostValue]| {
+            host.graphics(None, name, arguments).unwrap();
+        };
+        command("definir_cor", &[HostValue::Integer(0xFFFFFF)]);
+        command("limpar", &[]);
+        command("definir_cor", &[HostValue::Integer(0)]);
+        command(
+            "desenhar_linhas",
+            &[HostValue::Array(vec![HostValue::Array(vec![
+                HostValue::Real(10.0),
+                HostValue::Real(10.5),
+                HostValue::Real(30.0),
+                HostValue::Real(10.5),
+            ])])],
+        );
+        command("renderizar", &[]);
+        let state = host.state.borrow();
+        let surface = state.presented_surface.as_ref().unwrap();
+        let stride = surface.stride() as usize;
+        surface
+            .with_data(|data| {
+                let line = 10 * stride + 20 * 4;
+                let background = 5 * stride + 5 * 4;
+                assert_ne!(&data[line..line + 4], &data[background..background + 4]);
+            })
+            .unwrap();
+    }
 }

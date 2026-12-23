@@ -24,6 +24,51 @@ mod tests {
     use crate::languages::model::Language;
 
     #[test]
+    fn all_completion_catalog_entries_are_reachable() {
+        for language in Language::ALL {
+            let adapter = language.profile().completion.expect("completion adapter");
+            let catalog = (adapter.catalog)();
+            let result = suggestions(language, "", 0, true).expect("manual completion");
+            for label in catalog
+                .keywords
+                .iter()
+                .copied()
+                .chain(catalog.functions.iter().copied())
+                .chain(catalog.snippets.iter().map(|snippet| snippet.label))
+            {
+                assert!(
+                    result
+                        .items
+                        .iter()
+                        .any(|item| (adapter.fold)(&item.label) == (adapter.fold)(label)),
+                    "{language:?}: missing completion {label}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn completion_preserves_identifier_order_and_filters_before_presentation() {
+        let source =
+            "DECLARE Alpha : INTEGER\nDECLARE Beta : INTEGER\nDECLARE Alpine : INTEGER\nAl";
+        let result =
+            suggestions(Language::Cambridge, source, source.chars().count(), false).unwrap();
+        let identifiers: Vec<_> = result
+            .items
+            .iter()
+            .filter(|item| item.kind == CompletionKind::Identifier)
+            .map(|item| item.label.as_str())
+            .collect();
+        assert_eq!(identifiers, ["Alpha", "Alpine"]);
+        assert!(
+            result
+                .items
+                .iter()
+                .all(|item| item.label.to_lowercase().starts_with("al"))
+        );
+    }
+
+    #[test]
     fn glossa_completion_matches_final_sigma_in_either_case() {
         let source = "ΠΡΟΓΡΑΜΜΑ P\nΜΕΤΑΒΛΗΤΕΣ\nΑΚΕΡΑΙΕΣ: κόσμος\nΑΡΧΗ\nΚΌΣ";
         let result = suggestions(Language::Glossa, source, source.chars().count(), false).unwrap();

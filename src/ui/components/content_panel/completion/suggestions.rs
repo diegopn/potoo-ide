@@ -20,7 +20,7 @@ pub(crate) fn suggestions(
     let (word_start, prefix) =
         language_completion::current_word_for(&chars, cursor, language.profile().identifier_char);
     let mut replace_range = word_start..cursor;
-    let mut candidates = Vec::new();
+    let mut candidates = Candidates::default();
 
     if let Some(context) = language_completion::library_import_context(language, &chars, cursor) {
         replace_range = context.start..cursor;
@@ -77,6 +77,24 @@ pub(crate) fn suggestions(
     }
 
     let catalog = language_completion::catalog(language);
+    let fold = language.profile().completion?.fold;
+    let folded_prefix = fold(&prefix);
+    let mut push_matching = |label: &str,
+                             insertion: &str,
+                             kind: CompletionKind,
+                             detail: &str,
+                             cursor_offset: Option<usize>| {
+        if fold(label).starts_with(&folded_prefix) {
+            push_item(
+                &mut candidates,
+                label,
+                insertion,
+                kind,
+                detail,
+                cursor_offset,
+            );
+        }
+    };
     for keyword in language.keywords().iter().chain(catalog.keywords.iter()) {
         if catalog.functions.contains(keyword) {
             continue;
@@ -89,14 +107,7 @@ pub(crate) fn suggestions(
             continue;
         }
         let kind = CompletionKind::Keyword;
-        push_item(
-            &mut candidates,
-            keyword,
-            keyword,
-            kind,
-            description_for_kind(kind),
-            None,
-        );
+        push_matching(keyword, keyword, kind, description_for_kind(kind), None);
     }
     for function in catalog.functions {
         if catalog
@@ -106,8 +117,7 @@ pub(crate) fn suggestions(
         {
             continue;
         }
-        push_item(
-            &mut candidates,
+        push_matching(
             function,
             function,
             CompletionKind::Function,
@@ -116,12 +126,14 @@ pub(crate) fn suggestions(
         );
     }
     for snippet in catalog.snippets {
+        if !fold(snippet.label).starts_with(&folded_prefix) {
+            continue;
+        }
         let Some(marker) = snippet.text.find(SNIPPET_CURSOR) else {
             continue;
         };
         let insertion = snippet.text.replace(SNIPPET_CURSOR, "");
-        push_item(
-            &mut candidates,
+        push_matching(
             snippet.label,
             &insertion,
             CompletionKind::Snippet,
@@ -131,8 +143,7 @@ pub(crate) fn suggestions(
     }
     let identifiers = (adapter.declared_identifiers)(source, cursor);
     for identifier in identifiers {
-        push_item(
-            &mut candidates,
+        push_matching(
             &identifier,
             &identifier,
             CompletionKind::Identifier,
@@ -145,7 +156,7 @@ pub(crate) fn suggestions(
 }
 
 fn filtered_result(
-    candidates: Vec<CompletionItem>,
+    candidates: Candidates,
     prefix: String,
     replace_range: Range<usize>,
     append_closing_quote: bool,
@@ -155,6 +166,7 @@ fn filtered_result(
     let fold = language.profile().completion?.fold;
     let folded_prefix = fold(&prefix);
     let items: Vec<_> = candidates
+        .items
         .into_iter()
         .filter(|item| fold(&item.label).starts_with(&folded_prefix))
         .collect();
@@ -168,18 +180,24 @@ fn filtered_result(
     })
 }
 
+#[derive(Default)]
+struct Candidates {
+    items: Vec<CompletionItem>,
+    labels: std::collections::HashSet<String>,
+}
+
 fn push_item(
-    items: &mut Vec<CompletionItem>,
+    items: &mut Candidates,
     label: &str,
     insert_text: &str,
     kind: CompletionKind,
     detail: &str,
     cursor_offset: Option<usize>,
 ) {
-    if items.iter().any(|item| item.label == label) {
+    if !items.labels.insert(label.to_owned()) {
         return;
     }
-    items.push(CompletionItem {
+    items.items.push(CompletionItem {
         label: label.to_owned(),
         insert_text: insert_text.to_owned(),
         detail: detail.to_owned(),
