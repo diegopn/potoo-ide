@@ -19,8 +19,10 @@ impl GraphicsHost {
                     let HostValue::Array(values) = line else {
                         return Err("cada linha deve conter quatro coordenadas".into());
                     };
-                    if values.len() != 4 {
-                        return Err("cada linha deve conter quatro coordenadas".into());
+                    if !matches!(values.len(), 4 | 5) {
+                        return Err(
+                            "cada linha deve conter quatro coordenadas e uma cor opcional".into(),
+                        );
                     }
                     let mut coordinates = [0.0; 4];
                     for (index, coordinate) in coordinates.iter_mut().enumerate() {
@@ -29,15 +31,36 @@ impl GraphicsHost {
                             return Err("coordenada de linha inválida".into());
                         }
                     }
-                    segments.push(coordinates);
+                    let color = if values.len() == 5 {
+                        let color = integer_argument(values, 4)?;
+                        if !(0..=0xffffff).contains(&color) {
+                            return Err("cor de linha inválida".into());
+                        }
+                        Some(color)
+                    } else {
+                        None
+                    };
+                    segments.push((coordinates, color));
                 }
                 self.with_draw_context(|context, state| {
-                    set_graphics_source(
-                        context,
-                        state,
-                        (0.0, 0.0, f64::from(state.width), f64::from(state.height)),
-                    )?;
-                    for [x1, y1, x2, y2] in segments {
+                    let mut previous = None;
+                    for ([x1, y1, x2, y2], color) in segments {
+                        if previous != Some(color) {
+                            if previous.is_some() {
+                                context.stroke().map_err(|error| error.to_string())?;
+                            }
+                            if let Some(color) = color {
+                                let (r, g, b, a) = rgba(color, state.opacity as f64 / 255.0);
+                                context.set_source_rgba(r, g, b, a);
+                            } else {
+                                set_graphics_source(
+                                    context,
+                                    state,
+                                    (0.0, 0.0, f64::from(state.width), f64::from(state.height)),
+                                )?;
+                            }
+                            previous = Some(color);
+                        }
                         context.move_to(x1, y1);
                         context.line_to(x2, y2);
                     }

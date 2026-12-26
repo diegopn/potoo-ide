@@ -50,16 +50,15 @@ impl LseHost<'_> {
         }
         self.graphics_request("definir_cor", vec![HostValue::Integer(0xFFFFFF)])?;
         self.graphics_request("limpar", vec![])?;
-        self.graphics_request("definir_cor", vec![HostValue::Integer(0)])?;
         let lines = frame
-            .pixel_lines(640.0, 480.0)
-            .into_iter()
-            .map(|(x1, y1, x2, y2)| {
+            .colored_pixel_lines(640.0, 480.0)
+            .map(|(color, (x1, y1, x2, y2))| {
                 HostValue::Array(vec![
                     HostValue::Real(x1),
                     HostValue::Real(y1),
                     HostValue::Real(x2),
                     HostValue::Real(y2),
+                    HostValue::Integer(color),
                 ])
             })
             .collect();

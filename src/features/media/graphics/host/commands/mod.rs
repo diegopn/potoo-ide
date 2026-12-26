@@ -72,12 +72,28 @@ mod tests {
         command("definir_cor", &[HostValue::Integer(0)]);
         command(
             "desenhar_linhas",
-            &[HostValue::Array(vec![HostValue::Array(vec![
-                HostValue::Real(10.0),
-                HostValue::Real(10.5),
-                HostValue::Real(30.0),
-                HostValue::Real(10.5),
-            ])])],
+            &[HostValue::Array(vec![
+                HostValue::Array(vec![
+                    HostValue::Real(10.0),
+                    HostValue::Real(10.5),
+                    HostValue::Real(30.0),
+                    HostValue::Real(10.5),
+                ]),
+                HostValue::Array(vec![
+                    HostValue::Real(10.0),
+                    HostValue::Real(20.5),
+                    HostValue::Real(30.0),
+                    HostValue::Real(20.5),
+                    HostValue::Integer(0xff0000),
+                ]),
+                HostValue::Array(vec![
+                    HostValue::Real(10.0),
+                    HostValue::Real(30.5),
+                    HostValue::Real(30.0),
+                    HostValue::Real(30.5),
+                    HostValue::Integer(0x0000ff),
+                ]),
+            ])],
         );
         command("renderizar", &[]);
         let state = host.state.borrow();
@@ -88,6 +104,11 @@ mod tests {
                 let line = 10 * stride + 20 * 4;
                 let background = 5 * stride + 5 * 4;
                 assert_ne!(&data[line..line + 4], &data[background..background + 4]);
+                for (row, expected) in [(20, 0xff0000), (30, 0x0000ff)] {
+                    let offset = row * stride + 20 * 4;
+                    let pixel = u32::from_ne_bytes(data[offset..offset + 4].try_into().unwrap());
+                    assert_eq!(pixel & 0xffffff, expected);
+                }
             })
             .unwrap();
     }

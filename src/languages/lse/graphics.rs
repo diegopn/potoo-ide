@@ -19,6 +19,7 @@ enum Object {
 #[derive(Default)]
 struct Page {
     form: Form,
+    colors: Vec<i64>,
     viewport: Viewport,
 }
 
@@ -30,6 +31,7 @@ pub(super) struct Graphics {
     devices: HashMap<u8, Frame>,
     switched_off: HashSet<u8>,
     retained_segments: usize,
+    trace_color: i64,
 }
 
 impl Graphics {
@@ -225,7 +227,11 @@ impl Graphics {
                     return Err("LSE: limite de memória gráfica atingido.".into());
                 }
                 self.retained_segments = total;
-                self.page_mut(page)?.form = next;
+                let color = self.trace_color;
+                let page = self.page_mut(page)?;
+                page.colors
+                    .extend(std::iter::repeat_n(color, form.segments.len()));
+                page.form = next;
                 Ok(None)
             }
             ("CADRER", [O(page), N(x1), N(y1), N(x2), N(y2)]) => {
@@ -248,10 +254,31 @@ impl Graphics {
                 self.devices.insert(device, frame.clone());
                 Ok((!self.switched_off.contains(&device)).then_some(frame))
             }
-            ("TRACE", [T(_)]) => Err(
-                "LSE: o formato do estilo TRACE não está especificado na referência disponível."
-                    .into(),
-            ),
+            ("TRACE", [T(style)]) => {
+                // The documented examples use RGB channel letters followed by 1.
+                let style = style.to_ascii_uppercase();
+                let channels = style
+                    .strip_suffix('1')
+                    .ok_or("LSE: estilo TRACE não suportado.")?;
+                let mut color = 0;
+                for channel in channels.chars() {
+                    let bit = match channel {
+                        'R' => 0xff0000,
+                        'V' => 0x00ff00,
+                        'B' => 0x0000ff,
+                        _ => return Err("LSE: estilo TRACE não suportado.".into()),
+                    };
+                    if color & bit != 0 {
+                        return Err("LSE: estilo TRACE inválido.".into());
+                    }
+                    color |= bit;
+                }
+                if color == 0 {
+                    return Err("LSE: estilo TRACE inválido.".into());
+                }
+                self.trace_color = color;
+                Ok(None)
+            }
             ("ALLUMER", [N(device)]) => {
                 let device = device_number(*device)?;
                 self.switched_off.remove(&device);
@@ -282,6 +309,7 @@ impl Graphics {
         let page = self.page(value)?;
         Ok(Frame {
             segments: page.form.segments.clone(),
+            colors: page.colors.clone(),
             viewport: page.viewport,
             margins: self
                 .margins
@@ -295,6 +323,7 @@ impl Graphics {
 #[derive(Clone, Default)]
 pub(super) struct Frame {
     segments: Vec<(Point, Point)>,
+    colors: Vec<i64>,
     viewport: Viewport,
     margins: Viewport,
 }
@@ -308,10 +337,29 @@ fn device_number(value: f64) -> Result<u8, String> {
 }
 
 impl Frame {
-    pub(super) fn pixel_lines(&self, width: f64, height: f64) -> Vec<(f64, f64, f64, f64)> {
+    pub(super) fn colored_pixel_lines(
+        &self,
+        width: f64,
+        height: f64,
+    ) -> impl Iterator<Item = (i64, (f64, f64, f64, f64))> + '_ {
+        let valid = width.is_finite() && height.is_finite() && width >= 1.0 && height >= 1.0;
         self.segments
             .iter()
-            .filter_map(|&(a, b)| self.viewport.pixel_line(a, b, width, height, self.margins))
+            .zip(&self.colors)
+            .filter_map(move |(&(a, b), &color)| {
+                if !valid {
+                    return None;
+                }
+                self.viewport
+                    .pixel_line(a, b, width, height, self.margins)
+                    .map(|line| (color, line))
+            })
+    }
+
+    #[cfg(test)]
+    pub(super) fn pixel_lines(&self, width: f64, height: f64) -> Vec<(f64, f64, f64, f64)> {
+        self.colored_pixel_lines(width, height)
+            .map(|(_, line)| line)
             .collect()
     }
 }
@@ -325,6 +373,89 @@ mod tests {
             panic!("forma esperada")
         };
         value
+    }
+
+    #[test]
+    fn curve_trace_uses_relative_vectors_and_clips_to_the_frame() {
+        use GraphicsArgument::{Number as N, Object as O, Text as T};
+        // The published LSE curve example positions with E, then joins A deltas.
+        let mut graphics = Graphics::default();
+        let start = object(
+            graphics
+                .function("VEC", &[T("E".into()), N(2.0), N(3.0)])
+                .unwrap(),
+        );
+        let first = object(
+            graphics
+                .function("VEC", &[T("A".into()), N(4.0), N(-1.0)])
+                .unwrap(),
+        );
+        let second = object(
+            graphics
+                .function("VEC", &[T("A".into()), N(-8.0), N(5.0)])
+                .unwrap(),
+        );
+        let partial = graphics.operator(':', &start, &first).unwrap();
+        let curve = graphics.operator(':', &partial, &second).unwrap();
+        let page = graphics.declare("P", GraphicType::Page).unwrap();
+        graphics
+            .command("INSERER", &[O(page.clone()), O(curve)])
+            .unwrap();
+        graphics
+            .command(
+                "CADRER",
+                &[O(page.clone()), N(0.0), N(0.0), N(10.0), N(10.0)],
+            )
+            .unwrap();
+        let frame = graphics
+            .command("TRANSFERER", &[O(page), N(0.0)])
+            .unwrap()
+            .unwrap();
+        let lines = frame.pixel_lines(101.0, 101.0);
+        assert_eq!(lines.len(), 2);
+        for (line, expected) in lines
+            .iter()
+            .zip([(20.0, 70.0, 60.0, 80.0), (60.0, 80.0, 0.0, 42.5)])
+        {
+            for (actual, expected) in [line.0, line.1, line.2, line.3]
+                .into_iter()
+                .zip([expected.0, expected.1, expected.2, expected.3])
+            {
+                assert!((actual - expected).abs() < 1e-9);
+            }
+        }
+        assert!(frame.pixel_lines(0.0, 100.0).is_empty());
+        assert!(frame.pixel_lines(100.0, f64::NAN).is_empty());
+    }
+
+    #[test]
+    fn trace_colors_are_captured_per_inserted_form() {
+        use GraphicsArgument::{Number as N, Object as O, Text as T};
+        let mut graphics = Graphics::default();
+        let page = graphics.declare("P", GraphicType::Page).unwrap();
+        let vector = object(
+            graphics
+                .function("VEC", &[T("A".into()), N(10.0), N(20.0)])
+                .unwrap(),
+        );
+        for style in ["R1", "RV1", "B1"] {
+            graphics.command("TRACE", &[T(style.into())]).unwrap();
+            graphics
+                .command("INSERER", &[O(page.clone()), O(vector.clone())])
+                .unwrap();
+        }
+        for invalid in ["", "R", "RR1", "R2", "R1S", "X1"] {
+            assert!(graphics.command("TRACE", &[T(invalid.into())]).is_err());
+        }
+        let frame = graphics
+            .command("TRANSFERER", &[O(page), N(0.0)])
+            .unwrap()
+            .unwrap();
+        let colors: Vec<_> = frame
+            .colored_pixel_lines(101.0, 101.0)
+            .map(|(color, _)| color)
+            .collect();
+        assert_eq!(colors, [0xff0000, 0xffff00, 0x0000ff]);
     }
 
     #[test]
@@ -485,7 +616,7 @@ mod tests {
         use crate::features::execution::{ExecutionEvent, HostRequest, HostValue, start};
         use crate::languages::model::Language;
         use std::time::Duration;
-        let source = "10 FORME F\n20 PAGE P\n30 F <- VEC('A', 10, 20)\n40 INSERER P,F\n50 CADRER P,0,0,100,100\n60 TRANSFERER P,0\n70 AFFICHER 'ok'";
+        let source = "10 FORME F\n20 PAGE P\n30 F <- VEC('A', 10, 20)\n35 TRACE 'R1'\n40 INSERER P,F\n50 CADRER P,0,0,100,100\n60 TRANSFERER P,0\n70 AFFICHER 'ok'";
         let program = start(source.into(), Language::Lse, None, None, false);
         let mut drawn = false;
         let mut output = String::new();
@@ -501,7 +632,7 @@ mod tests {
                 } => {
                     if function == "desenhar_linhas" {
                         assert!(
-                            matches!(arguments.as_slice(), [HostValue::Array(lines)] if lines.len() == 1)
+                            matches!(arguments.as_slice(), [HostValue::Array(lines)] if matches!(lines.as_slice(), [HostValue::Array(line)] if line.len() == 5 && matches!(line[4], HostValue::Integer(0xff0000))))
                         );
                         drawn = true;
                     }
