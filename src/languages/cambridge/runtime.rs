@@ -767,6 +767,73 @@ OUTPUT group1.rows[1].score, group1.rows[2].score"#;
     }
 
     #[test]
+    fn stepping_identifies_pointers_to_visible_record_fields_and_array_elements() {
+        use crate::features::execution::{ControlAction, start};
+        use crate::languages::model::Language;
+        let source = "TYPE IntPointer = ^INTEGER\nTYPE Row\nDECLARE score : INTEGER\nDECLARE link : IntPointer\nENDTYPE\nDECLARE rows : ARRAY[1:2] OF Row\nDECLARE pointer : IntPointer\nrows[2].score <- 42\nrows[1].link <- ^rows[2].score\npointer <- ^rows[1].score\nOUTPUT rows[1].link^";
+        let program = start(source.into(), Language::Cambridge, None, None, true);
+        let mut output = String::new();
+        let mut identified = false;
+        loop {
+            match program
+                .events
+                .recv_timeout(std::time::Duration::from_secs(10))
+                .unwrap()
+            {
+                ExecutionEvent::Output(text) => output.push_str(&text),
+                ExecutionEvent::Debugger(snapshot) => {
+                    identified |= snapshot.variables.iter().any(|(name, value)| {
+                        name == "rows[1].link" && value == "<pointer: rows[2].score>"
+                    });
+                    program.control.send(ControlAction::Step).unwrap();
+                }
+                ExecutionEvent::Finished { result, stopped } => {
+                    result.unwrap();
+                    assert!(!stopped);
+                    break;
+                }
+                event => panic!("Evento inesperado: {event:?}"),
+            }
+        }
+        assert!(identified);
+        assert_eq!(output, "42\n");
+    }
+
+    #[test]
+    fn stepping_marks_values_that_cannot_be_safely_captured() {
+        use crate::features::execution::{ControlAction, start};
+        use crate::languages::model::Language;
+        let source = "DECLARE values : ARRAY[1:33] OF INTEGER\nOUTPUT 7";
+        let program = start(source.into(), Language::Cambridge, None, None, true);
+        let mut output = String::new();
+        let mut marked = false;
+        loop {
+            match program
+                .events
+                .recv_timeout(std::time::Duration::from_secs(10))
+                .unwrap()
+            {
+                ExecutionEvent::Output(text) => output.push_str(&text),
+                ExecutionEvent::Debugger(snapshot) => {
+                    marked |= snapshot
+                        .variables
+                        .iter()
+                        .any(|(name, value)| name == "…" && value == "…");
+                    program.control.send(ControlAction::Step).unwrap();
+                }
+                ExecutionEvent::Finished { result, stopped } => {
+                    result.unwrap();
+                    assert!(!stopped);
+                    break;
+                }
+                event => panic!("Evento inesperado: {event:?}"),
+            }
+        }
+        assert!(marked);
+        assert_eq!(output, "7\n");
+    }
+
+    #[test]
     fn input_can_copy_a_reference_observed_in_the_same_execution() {
         use crate::features::execution::start;
         use crate::languages::model::Language;

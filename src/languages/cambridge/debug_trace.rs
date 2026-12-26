@@ -1,10 +1,13 @@
 use crate::features::execution::{ControlAction, DebugPauseReason, STOP_SENTINEL, WorkerIo};
 
+const MAX_CAPTURED_VALUES: usize = 128;
+
 pub(super) struct Trace {
     prefix: String,
     location: Option<(usize, usize)>,
     variables: Vec<(String, String)>,
     scopes: Vec<Vec<String>>,
+    truncated: Vec<bool>,
 }
 
 impl Trace {
@@ -118,6 +121,7 @@ impl Trace {
             }
         }
         let mut scopes = vec![Vec::new(); lines.len() + 1];
+        let mut truncated = vec![false; lines.len() + 1];
         let mut result = String::new();
         let mut in_type = false;
         let mut case_depth = 0usize;
@@ -243,11 +247,10 @@ impl Trace {
                     add_name(&mut names, name);
                 }
             }
-            names = record_views.expand(&names, class_at[index].as_deref());
-            if names.len() > 128 {
-                return Err(unsupported(index + 1));
-            }
-            let aliases = record_views.pointer_aliases(&names);
+            let (values, omitted) = record_views.expand(&names, class_at[index].as_deref());
+            let aliases = record_views.pointer_aliases(&values);
+            names = values.into_iter().map(|(name, _)| name).collect();
+            truncated[index + 1] = omitted;
             scopes[index + 1] = names.clone();
             result.push_str(&format!("OUTPUT \"{prefix}B{}:{column}\"\n", index + 1));
             for (number, name) in names.iter().enumerate() {
@@ -293,6 +296,7 @@ impl Trace {
                 location: None,
                 variables: Vec::new(),
                 scopes,
+                truncated,
             },
         ))
     }
@@ -353,10 +357,14 @@ impl Trace {
                 return Err(STOP_SENTINEL.to_owned());
             }
             if io.debugging {
+                let mut variables = std::mem::take(&mut self.variables);
+                if self.truncated.get(line).copied().unwrap_or(false) {
+                    variables.push(("…".into(), "…".into()));
+                }
                 let snapshot = WorkerIo::execution_snapshot(
                     line,
                     column,
-                    std::mem::take(&mut self.variables),
+                    variables,
                     Some(DebugPauseReason::Step),
                 );
                 match io.await_action(snapshot)? {
@@ -522,28 +530,16 @@ impl RecordViews {
 
     // Compare addresses of visible variables of the declared target type.
     // Dereferencing an expired pointer would interrupt execution.
-    fn pointer_aliases(&self, names: &[String]) -> Vec<(usize, usize)> {
+    fn pointer_aliases(&self, values: &[(String, String)]) -> Vec<(usize, usize)> {
         let mut aliases = Vec::new();
-        for (pointer, name) in names.iter().enumerate() {
-            let Some(ty) = self
-                .types
-                .get(&name.to_ascii_lowercase())
-                .and_then(Option::as_ref)
-            else {
-                continue;
-            };
+        for (pointer, (_, ty)) in values.iter().enumerate() {
             let Some(target_type) = self.pointers.get(ty) else {
                 continue;
             };
-            for (target, candidate) in names.iter().enumerate() {
-                if self
-                    .types
-                    .get(&candidate.to_ascii_lowercase())
-                    .and_then(Option::as_ref)
-                    == Some(target_type)
-                {
+            for (target, (_, candidate_type)) in values.iter().enumerate() {
+                if candidate_type == target_type {
                     aliases.push((pointer, target));
-                    if aliases.len() >= 16 {
+                    if aliases.len() >= 64 {
                         return aliases;
                     }
                 }
@@ -552,23 +548,29 @@ impl RecordViews {
         aliases
     }
 
-    fn expand(&self, names: &[String], current_class: Option<&str>) -> Vec<String> {
+    fn expand(
+        &self,
+        names: &[String],
+        current_class: Option<&str>,
+    ) -> (Vec<(String, String)>, bool) {
         fn append_value(
             views: &RecordViews,
-            out: &mut Vec<String>,
+            out: &mut Vec<(String, String)>,
+            truncated: &mut bool,
             name: &str,
             ty: &str,
             current_class: Option<&str>,
             depth: usize,
         ) {
-            if depth >= 8 || out.len() >= 128 {
+            if depth >= 8 || out.len() >= MAX_CAPTURED_VALUES {
+                *truncated = true;
                 return;
             }
             // Printing an entire array or record can copy an arbitrarily large
             // value and can expose nested members. Expand only bounded arrays.
             if let Some((bounds, element)) = array_type(ty) {
                 if matches!(element, "integer" | "real" | "boolean" | "char" | "string") {
-                    out.push(name.to_owned());
+                    out.push((name.to_owned(), ty.to_owned()));
                 }
                 fn indices(
                     bounds: &[(i64, i64)],
@@ -593,6 +595,7 @@ impl RecordViews {
                     append_value(
                         views,
                         out,
+                        truncated,
                         &format!("{name}[{position}]"),
                         element,
                         current_class,
@@ -602,10 +605,11 @@ impl RecordViews {
                 return;
             }
             if ty.starts_with("array[") {
+                *truncated = true;
                 return;
             }
             if !views.fields.contains_key(ty) && !views.parents.contains_key(ty) {
-                out.push(name.to_owned());
+                out.push((name.to_owned(), ty.to_owned()));
                 return;
             }
             let mut lineage = Vec::new();
@@ -619,32 +623,46 @@ impl RecordViews {
             }
             for ty in lineage.into_iter().rev() {
                 for field in views.fields.get(ty).into_iter().flatten() {
-                    if out.len() >= 128 {
-                        break;
-                    }
                     if field.private_owner.as_deref().is_some_and(|owner| {
                         !current_class.is_some_and(|class| class.eq_ignore_ascii_case(owner))
                     }) {
                         continue;
                     }
+                    if out.len() >= MAX_CAPTURED_VALUES {
+                        *truncated = true;
+                        break;
+                    }
                     let field_name = format!("{name}.{}", field.name);
-                    append_value(views, out, &field_name, &field.ty, current_class, depth + 1);
+                    append_value(
+                        views,
+                        out,
+                        truncated,
+                        &field_name,
+                        &field.ty,
+                        current_class,
+                        depth + 1,
+                    );
                 }
             }
         }
         let mut out = Vec::new();
+        let mut truncated = false;
         for name in names {
+            if out.len() >= MAX_CAPTURED_VALUES {
+                truncated = true;
+                break;
+            }
             if let Some(ty) = self
                 .types
                 .get(&name.to_ascii_lowercase())
                 .and_then(Option::as_deref)
             {
-                append_value(self, &mut out, name, ty, current_class, 0);
+                append_value(self, &mut out, &mut truncated, name, ty, current_class, 0);
             } else {
-                out.push(name.clone());
+                out.push((name.clone(), String::new()));
             }
         }
-        out
+        (out, truncated)
     }
 }
 
@@ -849,7 +867,12 @@ mod tests {
         ];
         let views = RecordViews::from_source(&lines);
         assert_eq!(
-            views.expand(&["rows".into()], None),
+            views
+                .expand(&["rows".into()], None)
+                .0
+                .into_iter()
+                .map(|(name, _)| name)
+                .collect::<Vec<_>>(),
             [
                 "rows[-1,2].score",
                 "rows[-1,3].score",
@@ -857,5 +880,43 @@ mod tests {
                 "rows[0,3].score"
             ]
         );
+    }
+
+    #[test]
+    fn pointer_candidates_include_typed_visible_fields_and_array_elements() {
+        let lines = [
+            "TYPE IntPointer = ^INTEGER",
+            "TYPE Row",
+            "DECLARE score : INTEGER",
+            "DECLARE link : IntPointer",
+            "ENDTYPE",
+            "DECLARE rows : ARRAY[1:2] OF Row",
+            "DECLARE pointer : IntPointer",
+        ];
+        let views = RecordViews::from_source(&lines);
+        let (values, truncated) = views.expand(&["rows".into(), "pointer".into()], None);
+        assert!(!truncated);
+        let aliases = views.pointer_aliases(&values);
+        assert!(
+            aliases
+                .iter()
+                .any(|&(p, t)| { values[p].0 == "rows[1].link" && values[t].0 == "rows[2].score" })
+        );
+        assert!(
+            aliases
+                .iter()
+                .any(|&(p, t)| { values[p].0 == "pointer" && values[t].0 == "rows[1].score" })
+        );
+    }
+
+    #[test]
+    fn capture_limits_report_omissions_without_rejecting_the_trace() {
+        let lines = ["DECLARE large : ARRAY[1:100] OF INTEGER"];
+        let views = RecordViews::from_source(&lines);
+        let names: Vec<_> = (0..130).map(|n| format!("x{n}")).collect();
+        let (values, truncated) = views.expand(&names, None);
+        assert_eq!(values.len(), super::MAX_CAPTURED_VALUES);
+        assert!(truncated);
+        assert!(views.expand(&["large".into()], None).1);
     }
 }
