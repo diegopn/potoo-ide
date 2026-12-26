@@ -185,3 +185,10 @@ m-fd43388c72a16e4e = Ce type représente du texte.
 m-fdc0ae1a494e57cc = Modifiez la valeur à droite de l’opérateur et observez la variable.
 m-fe8a71075f92a2de = compare la valeur sélectionnée à chaque cas et exécute le bloc correspondant
 m-ffac4b3fbfad5f7f = La fonction renvoie une valeur de type
+
+m-8d6b110000000001 = Un cas compare un motif à la valeur sélectionnée.
+m-8d6b110000000002 = Les cas sont vérifiés dans l’ordre. Si une garde est présente, sa condition doit aussi être vraie.
+m-8d6b110000000003 = Modifiez la valeur ou la garde et observez quel cas s’exécute.
+m-8d6b110000000004 = Une compréhension génère une liste avec `para` et `gere`.
+m-8d6b110000000005 = Chaque élément accepté produit une valeur pour la liste résultante.
+m-8d6b110000000006 = Modifiez l’intervalle ou le filtre et observez la liste obtenue.

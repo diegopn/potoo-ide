@@ -185,3 +185,10 @@ m-fd43388c72a16e4e = Dieser Typ stellt Text dar.
 m-fdc0ae1a494e57cc = Ändere den Wert rechts vom Operator und beobachte die Variable.
 m-fe8a71075f92a2de = vergleicht den ausgewählten Wert mit jedem Fall und führt den passenden Block aus
 m-ffac4b3fbfad5f7f = Die Funktion gibt einen Wert vom Typ zurück
+
+m-8d6b110000000001 = Ein Fall vergleicht ein Muster mit dem ausgewählten Wert.
+m-8d6b110000000002 = Die Fälle werden der Reihe nach geprüft. Eine vorhandene Zusatzbedingung muss ebenfalls wahr sein.
+m-8d6b110000000003 = Ändere den Wert oder die Zusatzbedingung und beobachte, welcher Fall ausgeführt wird.
+m-8d6b110000000004 = Ein Listenausdruck erzeugt mit `para` und `gere` eine Liste.
+m-8d6b110000000005 = Jedes akzeptierte Element erzeugt einen Wert für die Ergebnisliste.
+m-8d6b110000000006 = Ändere den Bereich oder den Filter und untersuche die Ergebnisliste.

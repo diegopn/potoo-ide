@@ -429,3 +429,7 @@ escreva "{mouse.x},{mouse.y}"
         }
     }
 }
+
+#[cfg(test)]
+#[path = "runtime_tests.rs"]
+mod classic_runtime_tests;

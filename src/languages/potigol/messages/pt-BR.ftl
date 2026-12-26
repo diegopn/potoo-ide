@@ -185,3 +185,10 @@ m-fd43388c72a16e4e = Esse tipo representa texto.
 m-fdc0ae1a494e57cc = Altere o valor à direita do operador e observe a variável.
 m-fe8a71075f92a2de = compara o valor selecionado com cada caso e executa o bloco correspondente
 m-ffac4b3fbfad5f7f = A função devolve um resultado do tipo
+
+m-8d6b110000000001 = Um caso compara um padrão com o valor selecionado.
+m-8d6b110000000002 = Os casos são verificados em ordem. Se houver uma guarda, sua condição também deve ser verdadeira.
+m-8d6b110000000003 = Altere o valor ou a guarda e observe qual caso executa.
+m-8d6b110000000004 = Uma compreensão gera uma lista com `para` e `gere`.
+m-8d6b110000000005 = Cada elemento aceito produz um valor para a lista resultante.
+m-8d6b110000000006 = Altere o intervalo ou o filtro e observe a lista resultante.

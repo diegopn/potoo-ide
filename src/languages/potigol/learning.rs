@@ -208,54 +208,222 @@ fn analyze_nested_statement(
     type_info: Option<&TypeInfo>,
 ) -> Option<SourceLineAnalysis> {
     match &statement.kind {
-        StmtKind::Function(function) => match &function.body {
-            FunctionBody::Block(block) => {
-                analyze_statements(source, &block.statements, line, jerimum_imported, type_info)
+        StmtKind::Function(function) => {
+            analyze_function_body(source, &function.body, line, jerimum_imported, type_info)
+        }
+        StmtKind::Type(declaration) => declaration.methods.iter().find_map(|method| {
+            if method.span.start.line == line {
+                let mut analysis =
+                    empty_analysis(line, method.span.start.column, SourceConstruct::Function);
+                analysis.name = Some(method.name.clone());
+                analysis.return_type = method.return_type.as_ref().map(type_name);
+                return Some(analysis);
             }
-            FunctionBody::Expression(expression) => (expression.span.start.line == line)
-                .then(|| analyze_expression(source, expression, jerimum_imported)),
-            FunctionBody::Abstract => None,
-        },
+            analyze_function_body(source, &method.body, line, jerimum_imported, type_info)
+        }),
         StmtKind::Block(block) => {
             analyze_statements(source, &block.statements, line, jerimum_imported, type_info)
         }
-        StmtKind::While { body, .. } | StmtKind::For { body, .. } => {
-            analyze_statements(source, &body.statements, line, jerimum_imported, type_info)
+        StmtKind::While { condition, body } => {
+            analyze_nested_expression(source, condition, line, jerimum_imported, type_info).or_else(
+                || analyze_statements(source, &body.statements, line, jerimum_imported, type_info),
+            )
         }
-        StmtKind::Expression(expression) => {
-            expression.nested_block_at_line(line).and_then(|block| {
-                analyze_statements(source, &block.statements, line, jerimum_imported, type_info)
-            })
+        StmtKind::For { generators, body } => {
+            analyze_generators(source, generators, line, jerimum_imported, type_info).or_else(
+                || analyze_statements(source, &body.statements, line, jerimum_imported, type_info),
+            )
+        }
+        StmtKind::Expression(expression)
+        | StmtKind::Binding {
+            value: expression, ..
+        }
+        | StmtKind::Assignment {
+            value: expression, ..
+        }
+        | StmtKind::Output {
+            value: expression, ..
+        }
+        | StmtKind::Return(Some(expression)) => {
+            analyze_nested_expression(source, expression, line, jerimum_imported, type_info)
         }
         _ => None,
     }
 }
 
-trait ExpressionBlocks {
-    fn nested_block_at_line(&self, line: usize) -> Option<&Block>;
-}
-
-impl ExpressionBlocks for Expr {
-    fn nested_block_at_line(&self, line: usize) -> Option<&Block> {
-        match &self.kind {
-            ExprKind::Conditional {
-                then_branch,
-                else_branch,
-                ..
-            } => {
-                if then_branch.span.start.line <= line && then_branch.span.end.line >= line {
-                    Some(then_branch)
-                } else {
-                    else_branch.as_ref().filter(|block| {
-                        block.span.start.line <= line && block.span.end.line >= line
-                    })
+fn analyze_function_body(
+    source: &str,
+    body: &FunctionBody,
+    line: usize,
+    jerimum_imported: bool,
+    type_info: Option<&TypeInfo>,
+) -> Option<SourceLineAnalysis> {
+    match body {
+        FunctionBody::Block(block) => {
+            analyze_statements(source, &block.statements, line, jerimum_imported, type_info)
+        }
+        FunctionBody::Expression(expression) => {
+            if expression.span.start.line == line {
+                let analysis = analyze_expression(source, expression, jerimum_imported);
+                if analysis.construct != SourceConstruct::Unrecognized {
+                    return Some(analysis);
                 }
             }
-            ExprKind::While { body, .. } | ExprKind::For { body, .. } | ExprKind::Block(body) => {
-                (body.span.start.line <= line && body.span.end.line >= line).then_some(body)
-            }
-            _ => None,
+            analyze_nested_expression(source, expression, line, jerimum_imported, type_info)
         }
+        FunctionBody::Abstract => None,
+    }
+}
+
+fn analyze_generators(
+    source: &str,
+    generators: &[ForGenerator],
+    line: usize,
+    jerimum_imported: bool,
+    type_info: Option<&TypeInfo>,
+) -> Option<SourceLineAnalysis> {
+    generators.iter().find_map(|generator| {
+        let expressions: Vec<&Expr> = match &generator.source {
+            ForSource::Range { start, end, step } => {
+                let mut expressions = vec![start, end];
+                expressions.extend(step.iter());
+                expressions
+            }
+            ForSource::Iterable(expression) => vec![expression],
+        };
+        if let Some(condition) = &generator.condition
+            && condition.span.start.line == line
+        {
+            let mut analysis =
+                empty_analysis(line, condition.span.start.column, SourceConstruct::Decision);
+            analysis.name = Some("se".to_owned());
+            return Some(analysis);
+        }
+        expressions.into_iter().find_map(|expression| {
+            analyze_nested_expression(source, expression, line, jerimum_imported, type_info)
+        })
+    })
+}
+
+fn analyze_nested_expression(
+    source: &str,
+    expression: &Expr,
+    line: usize,
+    jerimum_imported: bool,
+    type_info: Option<&TypeInfo>,
+) -> Option<SourceLineAnalysis> {
+    if line < expression.span.start.line || line > expression.span.end.line {
+        return None;
+    }
+    match &expression.kind {
+        ExprKind::Match { value, cases } => {
+            if expression.span.start.line == line {
+                let mut analysis = empty_analysis(
+                    line,
+                    expression.span.start.column,
+                    SourceConstruct::Decision,
+                );
+                analysis.name = Some("escolha".to_owned());
+                return Some(analysis);
+            }
+            analyze_nested_expression(source, value, line, jerimum_imported, type_info).or_else(
+                || {
+                    cases.iter().find_map(|case| {
+                        if case.span.start.line == line {
+                            let mut analysis = empty_analysis(
+                                line,
+                                case.span.start.column,
+                                SourceConstruct::Decision,
+                            );
+                            analysis.name = Some("caso".to_owned());
+                            return Some(analysis);
+                        }
+                        analyze_statements(
+                            source,
+                            &case.value.statements,
+                            line,
+                            jerimum_imported,
+                            type_info,
+                        )
+                    })
+                },
+            )
+        }
+        ExprKind::Comprehension { generators, body } | ExprKind::For { generators, body } => {
+            if expression.span.start.line == line {
+                let mut analysis =
+                    empty_analysis(line, expression.span.start.column, SourceConstruct::Loop);
+                analysis.name = Some("gere".to_owned());
+                return Some(analysis);
+            }
+            analyze_generators(source, generators, line, jerimum_imported, type_info).or_else(
+                || analyze_statements(source, &body.statements, line, jerimum_imported, type_info),
+            )
+        }
+        ExprKind::Lambda { body, .. } => {
+            analyze_function_body(source, body, line, jerimum_imported, type_info)
+        }
+        ExprKind::Conditional {
+            condition,
+            then_branch,
+            else_branch,
+        } => analyze_nested_expression(source, condition, line, jerimum_imported, type_info)
+            .or_else(|| {
+                analyze_statements(
+                    source,
+                    &then_branch.statements,
+                    line,
+                    jerimum_imported,
+                    type_info,
+                )
+            })
+            .or_else(|| {
+                else_branch.as_ref().and_then(|block| {
+                    analyze_statements(source, &block.statements, line, jerimum_imported, type_info)
+                })
+            }),
+        ExprKind::While { condition, body } => {
+            analyze_nested_expression(source, condition, line, jerimum_imported, type_info).or_else(
+                || analyze_statements(source, &body.statements, line, jerimum_imported, type_info),
+            )
+        }
+        ExprKind::Block(block) => {
+            analyze_statements(source, &block.statements, line, jerimum_imported, type_info)
+        }
+        ExprKind::Binary { left, right, .. } => {
+            analyze_nested_expression(source, left, line, jerimum_imported, type_info).or_else(
+                || analyze_nested_expression(source, right, line, jerimum_imported, type_info),
+            )
+        }
+        ExprKind::Unary { operand, .. }
+        | ExprKind::Member {
+            receiver: operand, ..
+        } => analyze_nested_expression(source, operand, line, jerimum_imported, type_info),
+        ExprKind::Call { callee, arguments } => analyze_nested_expression(
+            source,
+            callee,
+            line,
+            jerimum_imported,
+            type_info,
+        )
+        .or_else(|| {
+            arguments.iter().find_map(|argument| {
+                analyze_nested_expression(source, argument, line, jerimum_imported, type_info)
+            })
+        }),
+        ExprKind::Index { receiver, indices } => {
+            analyze_nested_expression(source, receiver, line, jerimum_imported, type_info).or_else(
+                || {
+                    indices.iter().find_map(|index| {
+                        analyze_nested_expression(source, index, line, jerimum_imported, type_info)
+                    })
+                },
+            )
+        }
+        ExprKind::Tuple(items) | ExprKind::List(items) => items.iter().find_map(|item| {
+            analyze_nested_expression(source, item, line, jerimum_imported, type_info)
+        }),
+        _ => None,
     }
 }
 
@@ -279,7 +447,17 @@ fn analyze_statement(
             analysis.construct = if input_call.as_ref().is_some_and(is_potigol_input) {
                 SourceConstruct::Input
             } else {
-                SourceConstruct::VariableDeclaration
+                match &value.kind {
+                    ExprKind::Match { .. } => {
+                        analysis.name = Some("escolha".to_owned());
+                        SourceConstruct::Decision
+                    }
+                    ExprKind::Comprehension { .. } => {
+                        analysis.name = Some("gere".to_owned());
+                        SourceConstruct::Loop
+                    }
+                    _ => SourceConstruct::VariableDeclaration,
+                }
             };
             analysis.variables = pattern_symbols(pattern, annotation.as_ref(), *mutable, type_info);
             analysis.call = input_call;
@@ -375,6 +553,14 @@ fn analyze_expression(
                 analysis.name = Some(call.member.clone());
             }
             analysis.call = Some(call);
+        }
+        ExprKind::Match { .. } => {
+            analysis.construct = SourceConstruct::Decision;
+            analysis.name = Some("escolha".to_owned());
+        }
+        ExprKind::Comprehension { .. } => {
+            analysis.construct = SourceConstruct::Loop;
+            analysis.name = Some("gere".to_owned());
         }
         ExprKind::Conditional { .. } => {
             analysis.construct = SourceConstruct::Decision;
@@ -602,3 +788,7 @@ fn empty_analysis(line: usize, column: usize, construct: SourceConstruct) -> Sou
 #[cfg(test)]
 #[path = "../../../tests/learning/potigol_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "learning_tests.rs"]
+mod structure_tests;

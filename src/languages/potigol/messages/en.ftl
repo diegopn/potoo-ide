@@ -185,3 +185,10 @@ m-fd43388c72a16e4e = This type represents text.
 m-fdc0ae1a494e57cc = Change the value to the right of the operator and observe the variable.
 m-fe8a71075f92a2de = compares the selected value with each case and executes the matching block
 m-ffac4b3fbfad5f7f = The function returns a value of type
+
+m-8d6b110000000001 = A case matches a pattern against the selected value.
+m-8d6b110000000002 = Cases are checked in order. If a guard is present, its condition must also be true.
+m-8d6b110000000003 = Change the value or the guard and observe which case runs.
+m-8d6b110000000004 = A list comprehension generates a list with `para` and `gere`.
+m-8d6b110000000005 = Each accepted element produces a value for the resulting list.
+m-8d6b110000000006 = Change the range or filter and inspect the resulting list.

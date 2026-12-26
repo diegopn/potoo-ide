@@ -1,4 +1,5 @@
-use crate::features::learning::{DimensionStyle, LearningHint, TeachingRules};
+use crate::features::learning::{DimensionStyle, LearningHint, LearningTopic, TeachingRules};
+use crate::localization::UiLanguage;
 
 fn output_line_break(hint: &LearningHint) -> Option<bool> {
     match hint.name.as_deref() {
@@ -22,6 +23,28 @@ fn input_description(command: &str) -> Option<&'static str> {
     }
 }
 
+fn structure_copy(hint: &LearningHint, language: UiLanguage) -> Option<(String, String, String)> {
+    let ids = match (hint.topic, hint.name.as_deref()) {
+        (LearningTopic::Decision, Some("caso")) => [
+            "m-8d6b110000000001",
+            "m-8d6b110000000002",
+            "m-8d6b110000000003",
+        ],
+        (LearningTopic::Loop, Some("gere")) => [
+            "m-8d6b110000000004",
+            "m-8d6b110000000005",
+            "m-8d6b110000000006",
+        ],
+        _ => return None,
+    };
+    let messages = &super::messages::MESSAGES;
+    Some((
+        messages.format_id(language.key(), ids[0]),
+        messages.format_id(language.key(), ids[1]),
+        messages.format_id(language.key(), ids[2]),
+    ))
+}
+
 pub(crate) static RULES: TeachingRules = TeachingRules {
     syntax: crate::features::learning::TeachingSyntax {
         true_literals: &["verdadeiro"],
@@ -35,6 +58,7 @@ pub(crate) static RULES: TeachingRules = TeachingRules {
         loop_ends: &[" faça", " faca", " {"],
         return_starts: &["retorne", "retorna"],
     },
+    specialized_copy: Some(structure_copy),
     assignment_operator: ":=",
     dimensions: DimensionStyle::Default,
     output_line_break,
