@@ -18,6 +18,14 @@ const SCREEN_UPDATE_COMMAND_LIMIT: usize = 512;
 // The host receives values, not reference identities or a call stack. Show the
 // actual visible values without expanding arbitrarily large nested arrays.
 fn debug_value(value: &sl::Value) -> String {
+    fn preview_indices(len: usize) -> impl Iterator<Item = Option<usize>> {
+        let split = if len > 12 { 9 } else { len };
+        (0..split)
+            .map(Some)
+            .chain((len > 12).then_some(None))
+            .chain((if len > 12 { len - 3 } else { len }..len).map(Some))
+    }
+
     fn append(value: &sl::Value, out: &mut String, remaining: &mut usize, depth: usize) {
         fn push(out: &mut String, remaining: &mut usize, text: &str) {
             for character in text.chars() {
@@ -37,17 +45,18 @@ fn debug_value(value: &sl::Value) -> String {
                 if depth >= 4 {
                     push(out, remaining, "…");
                 } else {
-                    for (index, item) in values.iter().take(12).enumerate() {
+                    for (index, item) in preview_indices(values.len()).enumerate() {
                         if index > 0 {
                             push(out, remaining, ", ");
                         }
-                        append(item, out, remaining, depth + 1);
+                        if let Some(item) = item {
+                            append(&values[item], out, remaining, depth + 1);
+                        } else {
+                            push(out, remaining, &format!("… (+{})", values.len() - 12));
+                        }
                         if *remaining == 0 {
                             break;
                         }
-                    }
-                    if values.len() > 12 {
-                        push(out, remaining, ", …");
                     }
                 }
                 push(out, remaining, "]");
@@ -57,19 +66,21 @@ fn debug_value(value: &sl::Value) -> String {
                 if depth >= 4 {
                     push(out, remaining, "…");
                 } else {
-                    for (index, (name, item)) in fields.iter().take(12).enumerate() {
+                    for (index, item) in preview_indices(fields.len()).enumerate() {
                         if index > 0 {
                             push(out, remaining, ", ");
                         }
-                        push(out, remaining, name);
-                        push(out, remaining, ": ");
-                        append(item, out, remaining, depth + 1);
+                        if let Some(item) = item {
+                            let (name, value) = &fields[item];
+                            push(out, remaining, name);
+                            push(out, remaining, ": ");
+                            append(value, out, remaining, depth + 1);
+                        } else {
+                            push(out, remaining, &format!("… (+{})", fields.len() - 12));
+                        }
                         if *remaining == 0 {
                             break;
                         }
-                    }
-                    if fields.len() > 12 {
-                        push(out, remaining, ", …");
                     }
                 }
                 push(out, remaining, "}");
@@ -525,6 +536,18 @@ mod tests {
         assert!(preview.chars().count() <= 257);
         assert!(preview.ends_with('…'));
         assert!(matches!(large, sl::Value::Array(ref values) if values.len() == 100));
+    }
+
+    #[test]
+    fn sl_debug_preview_shows_both_ends_and_the_omitted_count() {
+        let values = (0..20).map(|n| sl::Value::Number(n as f64)).collect();
+        let preview = debug_value(&sl::Value::Array(values));
+        assert_eq!(preview, "[0, 1, 2, 3, 4, 5, 6, 7, 8, … (+8), 17, 18, 19]");
+        let fields = (0..14)
+            .map(|n| (format!("f{n}"), sl::Value::Boolean(true)))
+            .collect();
+        let preview = debug_value(&sl::Value::Record(fields));
+        assert!(preview.contains("… (+2), f11: TRUE, f12: TRUE, f13: TRUE"));
     }
 
     #[derive(Default)]
