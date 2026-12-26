@@ -568,6 +568,95 @@ mod debug_tests {
 ΤΕΛΟΣ_ΔΙΑΔΙΚΑΣΙΑΣ"#;
 
     #[test]
+    fn snapshot_protocol_preserves_unicode_and_delimiters() {
+        let span = debug_vm::Span {
+            line: 19,
+            column: 7,
+        };
+        let variables = vec![
+            ("τιμή:α".to_owned(), "κείμενο: 3\nΩ".to_owned()),
+            ("πίνακας[1]".to_owned(), "".to_owned()),
+        ];
+        let encoded = encode_snapshot(span, variables.clone());
+        assert_eq!(decode_snapshot(&encoded), Some((19, 7, variables)));
+        for invalid in ["", "1:2:1:α", "1:2:99:x", "1:2:1:x", "x:2:"] {
+            assert!(decode_snapshot(invalid).is_none(), "{invalid}");
+        }
+    }
+
+    #[test]
+    fn worker_step_then_continue_keeps_protocol_out_of_output() {
+        let source = "ΠΡΟΓΡΑΜΜΑ Δοκιμή\nΜΕΤΑΒΛΗΤΕΣ\nΑΚΕΡΑΙΕΣ: τιμή\nΑΡΧΗ\nτιμή <- 1\nΓΡΑΨΕ τιμή\nΓΡΑΨΕ 'Ω:ναι'\nΤΕΛΟΣ_ΠΡΟΓΡΑΜΜΑΤΟΣ";
+        let mut input = Vec::new();
+        send_frame(&mut input, b'G', source).unwrap();
+        send_frame(&mut input, b'V', "S").unwrap();
+        send_frame(&mut input, b'V', "C").unwrap();
+        let mut output = Vec::new();
+        worker_protocol(io::Cursor::new(input), &mut output).unwrap();
+        let mut output = io::Cursor::new(output);
+        let (tag, data) = receive_frame(&mut output).unwrap();
+        assert_eq!(tag, b'B');
+        let (line, _, values) = decode_snapshot(&data).unwrap();
+        assert_eq!(line, 5);
+        assert!(values.contains(&("ΤΙΜΉ".to_owned(), "—".to_owned())));
+        let (tag, data) = receive_frame(&mut output).unwrap();
+        assert_eq!(tag, b'B');
+        let (line, _, values) = decode_snapshot(&data).unwrap();
+        assert_eq!(line, 6);
+        assert!(values.contains(&("ΤΙΜΉ".to_owned(), "1".to_owned())));
+        assert_eq!(
+            receive_frame(&mut output).unwrap(),
+            (b'O', "1\n".to_owned())
+        );
+        assert_eq!(
+            receive_frame(&mut output).unwrap(),
+            (b'O', "Ω:ναι\n".to_owned())
+        );
+        assert_eq!(receive_frame(&mut output).unwrap(), (b'F', String::new()));
+        assert_eq!(output.position() as usize, output.get_ref().len());
+    }
+
+    #[test]
+    fn shadowed_parameters_and_copy_back_match_normal_execution() {
+        let source = r#"ΠΡΟΓΡΑΜΜΑ Δοκιμή
+ΜΕΤΑΒΛΗΤΕΣ
+ΑΚΕΡΑΙΕΣ: x
+ΑΡΧΗ
+x <- 7
+ΚΑΛΕΣΕ outer(x)
+ΓΡΑΨΕ x
+ΤΕΛΟΣ_ΠΡΟΓΡΑΜΜΑΤΟΣ
+ΔΙΑΔΙΚΑΣΙΑ outer(x)
+ΜΕΤΑΒΛΗΤΕΣ
+ΑΚΕΡΑΙΕΣ: x
+ΑΡΧΗ
+x <- x + 1
+ΚΑΛΕΣΕ inner(x)
+ΤΕΛΟΣ_ΔΙΑΔΙΚΑΣΙΑΣ
+ΔΙΑΔΙΚΑΣΙΑ inner(x)
+ΜΕΤΑΒΛΗΤΕΣ
+ΑΚΕΡΑΙΕΣ: x
+ΑΡΧΗ
+x <- x + 1
+ΤΕΛΟΣ_ΔΙΑΔΙΚΑΣΙΑΣ"#;
+        let mut regular = Capture::default();
+        let mut debug = Capture::default();
+        let normal = potoo_glossa_interpreter::run(source, &mut regular);
+        let stepped = debug_vm::run(source, &mut debug);
+        assert_eq!(
+            normal.map_err(|e| e.to_string()),
+            stepped.map_err(|e| e.to_string())
+        );
+        assert_eq!(regular.output, ["9"]);
+        assert_eq!(regular.output, debug.output);
+        assert!(debug.steps.iter().any(|(_, values)| {
+            values.contains(&("main [0] / X".to_owned(), "7".to_owned()))
+                && values.contains(&("OUTER [1] / X".to_owned(), "8".to_owned()))
+                && values.contains(&("INNER [2] / X".to_owned(), "8".to_owned()))
+        }));
+    }
+
+    #[test]
     fn debug_execution_matches_regular_execution_and_retains_frames() {
         for source in [PROGRAM, super::super::examples::SAMPLE] {
             let input = if source == PROGRAM {
@@ -867,6 +956,46 @@ y <- y + 1
             }
         }
     }
+
+    #[test]
+    fn stopping_input_releases_worker_and_allows_a_new_session() {
+        use crate::features::execution::{ExecutionEvent, start};
+
+        let source =
+            "ΠΡΟΓΡΑΜΜΑ P\nΜΕΤΑΒΛΗΤΕΣ\nΑΚΕΡΑΙΕΣ: x\nΑΡΧΗ\nΔΙΑΒΑΣΕ x\nΓΡΑΨΕ x\nΤΕΛΟΣ_ΠΡΟΓΡΑΜΜΑΤΟΣ";
+        let waiting = start(source.to_owned(), Language::Glossa, None, None, false);
+        assert!(matches!(
+            waiting.events.recv_timeout(Duration::from_secs(5)).unwrap(),
+            ExecutionEvent::InputRequested(_)
+        ));
+        waiting.control.send(ControlAction::Stop).unwrap();
+        loop {
+            if let ExecutionEvent::Finished { stopped, result } =
+                waiting.events.recv_timeout(Duration::from_secs(5)).unwrap()
+            {
+                assert!(stopped);
+                assert!(result.is_ok());
+                break;
+            }
+        }
+
+        let next = start(source.to_owned(), Language::Glossa, None, None, false);
+        let mut output = String::new();
+        loop {
+            match next.events.recv_timeout(Duration::from_secs(5)).unwrap() {
+                ExecutionEvent::InputRequested(_) => next.input.send("42".to_owned()).unwrap(),
+                ExecutionEvent::Output(text) => output.push_str(&text),
+                ExecutionEvent::Finished { stopped, result } => {
+                    assert!(!stopped);
+                    assert!(result.is_ok());
+                    break;
+                }
+                _ => {}
+            }
+        }
+        assert_eq!(output, "42\n");
+    }
+
     #[test]
     fn debugger_steps_into_recursive_calls_and_stops_in_the_live_frame() {
         use crate::features::execution::{ExecutionEvent, start};

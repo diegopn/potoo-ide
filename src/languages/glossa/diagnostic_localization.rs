@@ -114,6 +114,22 @@ mod glossa_localization_tests {
     use super::*;
 
     #[test]
+    fn recognized_messages_preserve_greek_names_in_every_locale() {
+        for language in UiLanguage::ALL {
+            let message = "unknown variable ή_τιμή";
+            let translated = localize_glossa_diagnostic(message, language)
+                .expect("recognized variable diagnostic");
+            assert!(
+                translated.ends_with(": ή_τιμή"),
+                "{language:?}: {translated}"
+            );
+            assert!(
+                localize_glossa_diagnostic("unrecognized diagnostic: ή_τιμή", language).is_none()
+            );
+        }
+    }
+
+    #[test]
     fn parser_messages_are_localized_without_losing_the_original_meaning() {
         for (source, expected) in [
             (
