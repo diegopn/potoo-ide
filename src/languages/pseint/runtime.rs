@@ -104,22 +104,7 @@ impl pseint::Host for PseintHost<'_> {
             .next_pause_reason
             .take()
             .unwrap_or(DebugPauseReason::Debug);
-        let variables = step.variables().into_iter().map(|(name, variable)| {
-            let value = variable.value.unwrap_or_else(|| {
-                if variable.dimensions.is_empty() {
-                    "—".to_owned()
-                } else {
-                    let dimensions = variable
-                        .dimensions
-                        .iter()
-                        .map(|upper| format!("1..{upper}"))
-                        .collect::<Vec<_>>()
-                        .join(", ");
-                    format!("Array[{dimensions}]")
-                }
-            });
-            (name, value)
-        });
+        let variables = snapshot_variables(step);
         let action = io
             .await_action(WorkerIo::execution_snapshot(
                 step.line,
@@ -140,11 +125,73 @@ impl pseint::Host for PseintHost<'_> {
     }
 }
 
+// Step only exposes indexed reads during the callback. Bound both the number
+// of reads and the number of dimensions so large arrays cannot stall a pause.
+const MAX_ARRAY_PREVIEW_ELEMENTS: usize = 16;
+const MAX_SNAPSHOT_ARRAY_ELEMENTS: usize = 64;
+const MAX_PREVIEW_DIMENSIONS: usize = 8;
+
+fn snapshot_variables(step: &pseint::Step<'_>) -> Vec<(String, String)> {
+    let mut variables = Vec::new();
+    let mut remaining = MAX_SNAPSHOT_ARRAY_ELEMENTS;
+    for (name, variable) in step.variables() {
+        if variable.dimensions.is_empty() {
+            variables.push((name, variable.value.unwrap_or_else(|| "—".to_owned())));
+            continue;
+        }
+        let dimensions = variable
+            .dimensions
+            .iter()
+            .map(|upper| format!("1..{upper}"))
+            .collect::<Vec<_>>()
+            .join(", ");
+        variables.push((name.clone(), format!("Array[{dimensions}]")));
+        if variable.dimensions.len() > MAX_PREVIEW_DIMENSIONS
+            || variable.dimensions.iter().any(|upper| *upper < 1)
+        {
+            continue;
+        }
+        let mut indices = vec![1; variable.dimensions.len()];
+        for _ in 0..MAX_ARRAY_PREVIEW_ELEMENTS.min(remaining) {
+            let Some(element) = step.variable(&name, Some(&indices)) else {
+                break;
+            };
+            let subscript = indices
+                .iter()
+                .map(i32::to_string)
+                .collect::<Vec<_>>()
+                .join(", ");
+            variables.push((
+                format!("{name}[{subscript}]"),
+                element.value.unwrap_or_else(|| "—".to_owned()),
+            ));
+            remaining -= 1;
+            let mut advanced = false;
+            for (index, upper) in indices.iter_mut().zip(&variable.dimensions).rev() {
+                if *index < *upper {
+                    *index += 1;
+                    advanced = true;
+                    break;
+                }
+                *index = 1;
+            }
+            if !advanced {
+                break;
+            }
+        }
+    }
+    variables
+}
+
 pub(crate) fn execute(source: &str, io: &mut WorkerIo) -> Result<(), Vec<ExecutionDiagnostic>> {
     if let Err(diagnostic) = pseint::check(source) {
         return Err(vec![ExecutionDiagnostic {
-            kind: crate::features::execution::DiagnosticKind::Syntax,
-            message: diagnostic.message,
+            kind: if super::diagnostics::is_type_error(&diagnostic.message) {
+                crate::features::execution::DiagnosticKind::Type
+            } else {
+                crate::features::execution::DiagnosticKind::Syntax
+            },
+            message: super::diagnostics::message_with_backtrace(&diagnostic),
             location: Some((diagnostic.line, diagnostic.column)),
         }]);
     }
@@ -168,7 +215,7 @@ pub(crate) fn execute(source: &str, io: &mut WorkerIo) -> Result<(), Vec<Executi
         }
         vec![ExecutionDiagnostic {
             kind: crate::features::execution::DiagnosticKind::Runtime,
-            message: diagnostic.message,
+            message: super::diagnostics::message_with_backtrace(&diagnostic),
             location: Some((diagnostic.line, diagnostic.column)),
         }]
     })
@@ -178,6 +225,260 @@ pub(crate) fn execute(source: &str, io: &mut WorkerIo) -> Result<(), Vec<Executi
 mod tests {
     use super::*;
     use std::sync::mpsc;
+    use std::time::Duration;
+
+    fn worker_run(
+        source: &str,
+        inputs: &[&str],
+        debugging: bool,
+        stop_on_input: bool,
+    ) -> (
+        String,
+        Vec<crate::features::execution::DebuggerSnapshot>,
+        Result<(), Vec<ExecutionDiagnostic>>,
+        bool,
+    ) {
+        worker_run_with_action(
+            source,
+            inputs,
+            debugging,
+            stop_on_input,
+            ControlAction::Step,
+        )
+    }
+
+    fn worker_run_with_action(
+        source: &str,
+        inputs: &[&str],
+        debugging: bool,
+        stop_on_input: bool,
+        action: ControlAction,
+    ) -> (
+        String,
+        Vec<crate::features::execution::DebuggerSnapshot>,
+        Result<(), Vec<ExecutionDiagnostic>>,
+        bool,
+    ) {
+        let (events, receiver) = mpsc::sync_channel(64);
+        let (input, input_receiver) = mpsc::channel();
+        let (control, control_receiver) = mpsc::channel();
+        let source = source.to_owned();
+        let worker = std::thread::spawn(move || {
+            let mut io = WorkerIo {
+                events,
+                input: input_receiver,
+                control: control_receiver,
+                pending_action: None,
+                debugging,
+                project_root: None,
+                document_path: None,
+                robot_world: crate::features::robot::RobotWorld::default(),
+                cancellable: gtk::gio::Cancellable::new(),
+                output_bytes: 0,
+                output_pending: String::new(),
+                output_truncated: false,
+                stopped: false,
+            };
+            let result = execute(&source, &mut io);
+            io.flush_output();
+            (result, io.stopped)
+        });
+        let mut inputs = inputs.iter();
+        let mut output = String::new();
+        let mut snapshots = Vec::new();
+        loop {
+            match receiver.recv_timeout(Duration::from_secs(5)) {
+                Ok(ExecutionEvent::Output(text)) => output.push_str(&text),
+                Ok(ExecutionEvent::InputRequested(_)) if stop_on_input => {
+                    control.send(ControlAction::Stop).unwrap();
+                }
+                Ok(ExecutionEvent::InputRequested(_)) => {
+                    input
+                        .send(inputs.next().expect("unexpected input request").to_string())
+                        .unwrap();
+                }
+                Ok(ExecutionEvent::Debugger(snapshot)) => {
+                    snapshots.push(snapshot);
+                    control.send(action).unwrap();
+                }
+                Ok(_) => {}
+                Err(mpsc::RecvTimeoutError::Disconnected) => break,
+                Err(mpsc::RecvTimeoutError::Timeout) => panic!("PSeInt worker did not respond"),
+            }
+        }
+        let (result, stopped) = worker.join().unwrap();
+        (output, snapshots, result, stopped)
+    }
+
+    #[test]
+    fn debug_and_normal_sample_have_identical_output_and_errors() {
+        let (normal, _, normal_result, _) = worker_run(
+            super::super::examples::SAMPLE,
+            &["8", "11", "6", "-1"],
+            false,
+            false,
+        );
+        let (debug, snapshots, debug_result, _) = worker_run(
+            super::super::examples::SAMPLE,
+            &["8", "11", "6", "-1"],
+            true,
+            false,
+        );
+        assert_eq!(normal_result, Ok(()));
+        assert_eq!(debug_result, normal_result);
+        assert_eq!(debug, normal);
+        assert!(!snapshots.is_empty());
+
+        let invalid = "Algoritmo Error\nSi Verdadero Entonces\nFinAlgoritmo";
+        let (_, _, normal_result, _) = worker_run(invalid, &[], false, false);
+        let (_, snapshots, debug_result, _) = worker_run(invalid, &[], true, false);
+        assert!(normal_result.is_err());
+        assert_eq!(normal_result, debug_result);
+        assert!(snapshots.is_empty());
+    }
+
+    #[test]
+    fn debug_previews_arrays_and_keeps_scopes_and_sessions_separate() {
+        let source = "SubProceso Cambiar(x Por Valor)\nx <- 9\nEscribir x\nFinSubProceso\nAlgoritmo Datos\nDimension a[2], m[2,3], grande[100]\na[1] <- 4\nm[2,3] <- 7\nx <- 2\nCambiar(x)\nEscribir x\nFinAlgoritmo";
+        for _ in 0..2 {
+            let (output, snapshots, result, _) = worker_run(source, &[], true, false);
+            assert_eq!(result, Ok(()));
+            assert_eq!(output, "9\n2\n");
+            assert!(
+                snapshots
+                    .iter()
+                    .any(|s| s.variables.iter().any(|(n, v)| n == "A[1]" && v == "4"))
+            );
+            assert!(
+                snapshots
+                    .iter()
+                    .any(|s| s.variables.iter().any(|(n, v)| n == "M[2, 3]" && v == "7"))
+            );
+            assert!(
+                snapshots
+                    .iter()
+                    .any(|s| s.variables.iter().any(|(n, v)| n == "A[2]" && v == "—"))
+            );
+            assert!(snapshots.iter().all(|s| {
+                s.variables
+                    .iter()
+                    .filter(|(n, _)| n.starts_with("GRANDE["))
+                    .count()
+                    <= MAX_ARRAY_PREVIEW_ELEMENTS
+            }));
+            assert!(
+                snapshots
+                    .iter()
+                    .any(|s| s.line == 3 && s.variables.iter().any(|(n, v)| n == "X" && v == "9"))
+            );
+            assert!(
+                snapshots
+                    .iter()
+                    .any(|s| s.line == 11 && s.variables.iter().any(|(n, v)| n == "X" && v == "2"))
+            );
+        }
+    }
+
+    #[test]
+    fn stopping_during_read_and_wait_ends_execution() {
+        let source = "Algoritmo Entrada\nLeer dato\nEscribir dato\nFinAlgoritmo";
+        let (_, _, result, stopped) = worker_run(source, &[], false, true);
+        assert!(result.is_err() && stopped);
+        let (events, _receiver) = mpsc::sync_channel(32);
+        let (_, input) = mpsc::channel();
+        let (control, control_receiver) = mpsc::channel();
+        control.send(ControlAction::Stop).unwrap();
+        let mut io = WorkerIo {
+            events,
+            input,
+            control: control_receiver,
+            pending_action: None,
+            debugging: false,
+            project_root: None,
+            document_path: None,
+            robot_world: crate::features::robot::RobotWorld::default(),
+            cancellable: gtk::gio::Cancellable::new(),
+            output_bytes: 0,
+            output_pending: String::new(),
+            output_truncated: false,
+            stopped: false,
+        };
+        let shared = Rc::new(RefCell::new(&mut io));
+        let mut host = PseintHost {
+            io: shared.clone(),
+            next_pause_reason: None,
+        };
+        assert_eq!(
+            pseint::Host::wait(&mut host, Duration::from_secs(1))
+                .unwrap_err()
+                .to_string(),
+            STOP_SENTINEL
+        );
+        drop(host);
+        drop(shared);
+        assert!(io.stopped);
+    }
+
+    #[test]
+    fn continue_and_stop_at_debug_pause() {
+        let source = "Algoritmo Demo\nx <- 1\nx <- x + 1\nEscribir x\nFinAlgoritmo";
+        let (output, snapshots, result, stopped) =
+            worker_run_with_action(source, &[], true, false, ControlAction::Continue);
+        assert_eq!(output, "2\n");
+        assert_eq!(result, Ok(()));
+        assert_eq!(snapshots.len(), 1);
+        assert!(!stopped);
+        let (output, snapshots, result, stopped) =
+            worker_run_with_action(source, &[], true, false, ControlAction::Stop);
+        assert!(output.is_empty());
+        assert_eq!(snapshots.len(), 1);
+        assert!(result.is_err() && stopped);
+    }
+
+    #[test]
+    fn api_indices_and_recursive_frames_are_scoped_to_the_callback() {
+        #[derive(Default)]
+        struct Inspector {
+            depths: Vec<usize>,
+            saw_return: bool,
+            checked_indices: bool,
+        }
+        impl pseint::Host for Inspector {
+            fn on_line(&mut self, step: &pseint::Step<'_>) -> io::Result<()> {
+                if step.routine == "FACTORIAL" {
+                    self.depths.push(step.call_depth);
+                } else if step.line == 11 && step.call_depth == 0 {
+                    self.saw_return = true;
+                    assert_eq!(
+                        step.variable("resultado", None).and_then(|v| v.value),
+                        Some("6".into())
+                    );
+                }
+                if step.line == 11 {
+                    assert!(step.variable("datos", Some(&[0])).is_none());
+                    assert!(step.variable("datos", Some(&[3])).is_none());
+                    assert!(step.variable("datos", Some(&[1, 1])).is_none());
+                    assert!(step.variable("inexistente", None).is_none());
+                    assert!(step.variable("datos", Some(&[1])).unwrap().value.is_none());
+                    self.checked_indices = true;
+                }
+                Ok(())
+            }
+        }
+        let source = "Funcion salida <- Factorial(n)\nSi n <= 1 Entonces\nsalida <- 1\nSino\nsalida <- n * Factorial(n - 1)\nFinSi\nFinFuncion\nAlgoritmo Demo\nDimension datos[2]\nresultado <- Factorial(3)\nEscribir resultado\nFinAlgoritmo";
+        let mut inspector = Inspector::default();
+        let mut output = Vec::new();
+        pseint::run_with_host(
+            source,
+            &mut io::Cursor::new([]),
+            &mut output,
+            &mut inspector,
+        )
+        .unwrap();
+        assert_eq!(output, b"6\n");
+        assert!(inspector.depths.contains(&1) && inspector.depths.contains(&3));
+        assert!(inspector.saw_return && inspector.checked_indices);
+    }
 
     #[test]
     fn stopping_a_loop_reaches_the_host() {
