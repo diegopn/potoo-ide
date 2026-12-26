@@ -74,6 +74,19 @@ mod tests {
     use super::*;
 
     #[test]
+    fn splits_only_linear_statements_and_preserves_unicode_offsets() {
+        let body = "X <- 1; AFFICHER 'é; ''x''', X";
+        let parts = straight_line_statements(body);
+        assert_eq!(parts.len(), 2);
+        assert_eq!(parts[1].1, "AFFICHER 'é; ''x''', X");
+        assert_eq!(body.chars().take_while(|c| *c != 'A').count(), 8);
+        assert!(
+            straight_line_statements("SI X = 1 ALORS DEBUT X <- 2; AFFICHER X; FIN").is_empty()
+        );
+        assert!(straight_line_statements("X <- 1; ALLER EN 30").is_empty());
+    }
+
+    #[test]
     fn masks_numbered_comments_and_escaped_strings() {
         let source = "* note\n10 * note\n20 AFFICHER 'a''b*'\n30 X <- 1";
         assert!(is_blank_or_line_comment(source, 2));

@@ -31,6 +31,12 @@ fn classify_line(code: &str) -> (SourceConstruct, Option<String>) {
         "LIRE" => SourceConstruct::Input,
         "SI" => SourceConstruct::Decision,
         "FAIRE" => SourceConstruct::Loop,
+        "TANT" if upper.starts_with("TANT QUE ") => SourceConstruct::Loop,
+        "ALLER" if upper.starts_with("ALLER EN ") => SourceConstruct::Other,
+        "LIBERER" | "GARER" | "CHARGER" | "MOTIF" | "TRACE" | "INSERER" | "CADRER"
+        | "TRANSFERER" | "MARGER" | "ALLUMER" | "ETEINDRE" | "NETTOYER" | "CIBLE" => {
+            SourceConstruct::Call
+        }
         "CHAINE" | "BOOLEEN" | "TABLEAU" | "FORME" | "PAGE" => SourceConstruct::VariableDeclaration,
         "PROCEDURE" => SourceConstruct::Procedure,
         "RETOUR" | "RESULTAT" => SourceConstruct::Return,
@@ -55,5 +61,39 @@ mod tests {
             SourceConstruct::Unrecognized
         );
         assert_eq!(classify_line("30 X <- 1").0, SourceConstruct::Assignment);
+    }
+
+    #[test]
+    fn classifies_lse_commands_before_assignment_operators() {
+        for (line, expected) in [
+            ("10 FAIRE 30 TANT QUE X < 3", SourceConstruct::Loop),
+            ("20 TANT QUE X < 3", SourceConstruct::Loop),
+            ("30 ALLER EN 10", SourceConstruct::Other),
+            ("40 MOTIF 1 = F", SourceConstruct::Call),
+            ("50 TRACE F", SourceConstruct::Call),
+            ("60 LIBERER T", SourceConstruct::Call),
+            ("70 GARER T, 1, 'file'", SourceConstruct::Call),
+            ("80 CHARGER T, 1, 'file'", SourceConstruct::Call),
+            ("90 AFFICHER 'a; b'", SourceConstruct::Output),
+            ("100 * ALLER EN 10", SourceConstruct::Unrecognized),
+        ] {
+            assert_eq!(classify_line(line).0, expected, "{line}");
+        }
+    }
+
+    #[test]
+    fn profile_adapter_preserves_numbered_jump_and_ignores_comments() {
+        let source = "10 * commentaire\n20 ALLER EN 30\n30 AFFICHER 'a; b'\n40 TERMINER";
+        for (line, expected) in [(2, SourceConstruct::Other), (3, SourceConstruct::Output)] {
+            let SourceLineAnalysisOutcome::Complete {
+                analysis: Some(analysis),
+                ..
+            } = profile_adapter(source, line, &|| false)
+            else {
+                panic!("missing analysis for line {line}");
+            };
+            assert_eq!(analysis.construct, expected);
+            assert_eq!(analysis.line, line);
+        }
     }
 }

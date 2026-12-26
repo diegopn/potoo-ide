@@ -170,6 +170,15 @@ mod tests {
     }
 
     #[test]
+    fn skips_unbounded_groups_and_conditional_targets() {
+        let lines = ["10 SI X = 0 ALORS Y <- 1", "20 AFFICHER Y"];
+        assert!(initialized_before(&lines)[1].is_empty());
+        let owned: Vec<_> = (1..=4097).map(|n| format!("{n} X <- 1")).collect();
+        let lines: Vec<_> = owned.iter().map(String::as_str).collect();
+        assert!(initialized_before(&lines).iter().all(Vec::is_empty));
+    }
+
+    #[test]
     fn dynamic_tables_keep_their_allocated_shape_in_snapshots() {
         let source = "10 N <- 1\n20 M <- 3\n30 TABLEAU T[N+1,M]\n40 N <- 9\n50 I <- 2\n60 T[I,3] <- 42\n70 AFFICHER T[2,3]\n80 TERMINER";
         let mut outputs = Vec::new();
