@@ -14,6 +14,6 @@ pub(crate) static RULES: TeachingRules = TeachingRules {
         return_starts: &["retorna"],
     },
     assignment_operator: "=",
-    dimensions: DimensionStyle::Default,
+    dimensions: DimensionStyle::OneBased,
     ..TeachingRules::DEFAULT
 };

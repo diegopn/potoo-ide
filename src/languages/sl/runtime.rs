@@ -15,6 +15,88 @@ const MAX_BEEP_DURATION: Duration = Duration::from_secs(60);
 const SCREEN_UPDATE_INTERVAL: Duration = Duration::from_millis(16);
 const SCREEN_UPDATE_COMMAND_LIMIT: usize = 512;
 
+// The host receives values, not reference identities or a call stack. Show the
+// actual visible values without expanding arbitrarily large nested arrays.
+fn debug_value(value: &sl::Value) -> String {
+    fn append(value: &sl::Value, out: &mut String, remaining: &mut usize, depth: usize) {
+        fn push(out: &mut String, remaining: &mut usize, text: &str) {
+            for character in text.chars() {
+                if *remaining == 0 {
+                    break;
+                }
+                out.push(character);
+                *remaining -= 1;
+            }
+        }
+        if *remaining == 0 {
+            return;
+        }
+        match value {
+            sl::Value::Array(values) | sl::Value::ArrayLiteral { values, .. } => {
+                push(out, remaining, "[");
+                if depth >= 4 {
+                    push(out, remaining, "…");
+                } else {
+                    for (index, item) in values.iter().take(12).enumerate() {
+                        if index > 0 {
+                            push(out, remaining, ", ");
+                        }
+                        append(item, out, remaining, depth + 1);
+                        if *remaining == 0 {
+                            break;
+                        }
+                    }
+                    if values.len() > 12 {
+                        push(out, remaining, ", …");
+                    }
+                }
+                push(out, remaining, "]");
+            }
+            sl::Value::Record(fields) => {
+                push(out, remaining, "{");
+                if depth >= 4 {
+                    push(out, remaining, "…");
+                } else {
+                    for (index, (name, item)) in fields.iter().take(12).enumerate() {
+                        if index > 0 {
+                            push(out, remaining, ", ");
+                        }
+                        push(out, remaining, name);
+                        push(out, remaining, ": ");
+                        append(item, out, remaining, depth + 1);
+                        if *remaining == 0 {
+                            break;
+                        }
+                    }
+                    if fields.len() > 12 {
+                        push(out, remaining, ", …");
+                    }
+                }
+                push(out, remaining, "}");
+            }
+            sl::Value::String(text) if depth > 0 => {
+                push(out, remaining, "\"");
+                for character in text.chars() {
+                    if *remaining == 0 {
+                        break;
+                    }
+                    push(out, remaining, &character.escape_debug().to_string());
+                }
+                push(out, remaining, "\"");
+            }
+            sl::Value::String(text) => push(out, remaining, text),
+            _ => push(out, remaining, &value.to_string()),
+        }
+    }
+    let mut out = String::new();
+    let mut remaining = 256;
+    append(value, &mut out, &mut remaining, 0);
+    if remaining == 0 {
+        out.push('…');
+    }
+    out
+}
+
 struct SlOutputFile {
     file: File,
     written_bytes: u64,
@@ -156,7 +238,7 @@ impl sl::Host for SlHost<'_> {
             column,
             variables
                 .iter()
-                .map(|(name, value)| (name.clone(), value.to_string())),
+                .map(|(name, value)| (name.clone(), debug_value(value))),
             Some(reason),
         );
         match self.io.await_action(snapshot)? {
@@ -427,6 +509,78 @@ mod tests {
     use super::*;
     use crate::features::execution::ExecutionEvent;
     use std::sync::mpsc;
+
+    #[test]
+    fn sl_debug_preview_preserves_nested_fields_and_bounds_expansion() {
+        let value = sl::Value::Record(vec![(
+            "grupo".to_owned(),
+            sl::Value::Array(vec![sl::Value::Record(vec![(
+                "nome".to_owned(),
+                sl::Value::String("ação".to_owned()),
+            )])]),
+        )]);
+        assert_eq!(debug_value(&value), "{grupo: [{nome: \"ação\"}]}");
+        let large = sl::Value::Array(vec![sl::Value::String("é".repeat(1000)); 100]);
+        let preview = debug_value(&large);
+        assert!(preview.chars().count() <= 257);
+        assert!(preview.ends_with('…'));
+        assert!(matches!(large, sl::Value::Array(ref values) if values.len() == 100));
+    }
+
+    #[derive(Default)]
+    struct TraceHost {
+        output: String,
+        steps: Vec<(usize, Vec<(String, String)>)>,
+        trace: bool,
+    }
+
+    impl sl::Host for TraceHost {
+        fn input(&mut self) -> Result<String, String> {
+            Ok("5".to_owned())
+        }
+        fn output(&mut self, text: &str) -> Result<(), String> {
+            self.output.push_str(text);
+            Ok(())
+        }
+        fn on_line(
+            &mut self,
+            line: usize,
+            _: usize,
+            variables: &std::collections::HashMap<String, sl::Value>,
+        ) -> Result<(), String> {
+            if self.trace {
+                let mut values: Vec<_> = variables
+                    .iter()
+                    .map(|(name, value)| (name.clone(), debug_value(value)))
+                    .collect();
+                values.sort();
+                self.steps.push((line, values));
+            }
+            Ok(())
+        }
+    }
+
+    #[test]
+    fn sl_reference_recursion_trace_matches_normal_output() {
+        let source = "programa rotinas\nvar\ntotal: numerico\ninicio\nleer(total)\nouter(total)\nimprimir(total)\nfin\nsubrutina outer(ref value: numerico)\nlocal: numerico\ninicio\nlocal = 20\ninner(value)\nvalue = value + 1\nfin\nsubrutina inner(ref value: numerico)\ninicio\nvalue = value + 10\nfin";
+        let program = sl::parse(source).unwrap();
+        let mut normal = sl::Interpreter::new(TraceHost::default());
+        let mut traced = sl::Interpreter::new(TraceHost {
+            trace: true,
+            ..TraceHost::default()
+        });
+        let normal_result = normal.run(&program).unwrap();
+        let traced_result = traced.run(&program).unwrap();
+        assert_eq!(normal_result.variables, traced_result.variables);
+        assert_eq!(normal.host().output, traced.host().output);
+        assert_eq!(traced.host().output, "16");
+        assert!(traced.host().steps.iter().any(|(_, values)| {
+            values
+                .iter()
+                .any(|(name, value)| name == "total" && value == "15")
+        }));
+        assert!(!traced_result.variables.contains_key("local"));
+    }
 
     fn worker_io(
         root: Option<std::path::PathBuf>,
