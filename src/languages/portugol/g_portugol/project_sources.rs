@@ -366,6 +366,34 @@ mod tests {
             &mut Output::default(),
         )
         .unwrap_err();
+        struct DebugInvalid;
+        impl potoo_gportugol_interpreter::RuntimeIo for DebugInvalid {
+            fn write(&mut self, _: &str) {
+                panic!("Invalid programs must not execute");
+            }
+
+            fn read_line(
+                &mut self,
+                _: &potoo_gportugol_interpreter::InputPrompt,
+            ) -> Result<String, String> {
+                panic!("Invalid programs must not request input");
+            }
+
+            fn is_debugging(&self) -> bool {
+                true
+            }
+
+            fn on_execution_event(
+                &mut self,
+                _: &potoo_gportugol_interpreter::ExecutionEvent,
+            ) -> Result<potoo_gportugol_interpreter::ControlAction, String> {
+                panic!("Invalid programs must not pause");
+            }
+        }
+        let debug_errors =
+            potoo_gportugol_interpreter::execute_with_sources(main, &sources, &mut DebugInvalid)
+                .unwrap_err();
+        assert_eq!(errors, debug_errors);
         let mapped = source_diagnostic(errors.into_iter().next().unwrap(), &files);
         assert!(mapped.message.starts_with("funcoes.gpt:2:"), "{mapped:?}");
         assert_eq!(mapped.location, None);
@@ -408,48 +436,113 @@ mod tests {
     }
 
     #[test]
-    fn runtime_uses_the_active_snapshot_and_refuses_ambiguous_debugging() {
-        use crate::features::execution::WorkerIo;
+    fn runtime_uses_the_active_snapshot_and_maps_debugging() {
+        use crate::features::execution::{ControlAction, ExecutionEvent, WorkerIo};
         use std::sync::mpsc;
 
         let project = Project::new();
         let document = project.write("principal.gpt", "algoritmo antigo; início fim");
-        project.write(
-            "funcoes.gpt",
-            "função valor(): inteiro início retorne 7; fim",
-        );
-        let (events, received) = mpsc::sync_channel(32);
-        let (_, input) = mpsc::channel();
-        let (_, control) = mpsc::channel();
-        let mut io = WorkerIo {
-            events,
-            input,
-            control,
-            pending_action: None,
-            debugging: false,
-            project_root: Some(project.0.clone()),
-            document_path: Some(document),
-            robot_world: crate::features::robot::RobotWorld::default(),
-            cancellable: gtk::gio::Cancellable::new(),
-            output_bytes: 0,
-            output_pending: String::new(),
-            output_truncated: false,
-            stopped: false,
+        let first =
+            "\u{feff}// ação\r\nfunção valor(): inteiro início\r\n  retorne outro();\r\nfim";
+        let second = "\u{feff}// ação\r\nfunção outro(): inteiro início\r\n  retorne 7;\r\nfim";
+        project.write("a.gpt", first);
+        project.write("b.gpt", second);
+        let main = "algoritmo novo;\r\nvariáveis total: inteiro; fim-variáveis\r\ninício\r\n  total := 7; imprima(\"á\"); imprima(valor());\r\nfim";
+
+        let run = |main: &'static str, debugging: bool, auxiliary_action: ControlAction| {
+            let (events, received) = mpsc::sync_channel(32);
+            let (control, control_rx) = mpsc::channel();
+            let (_input, input) = mpsc::channel();
+            let root = project.0.clone();
+            let document = document.clone();
+            let worker = std::thread::spawn(move || {
+                let mut io = WorkerIo {
+                    events,
+                    input,
+                    control: control_rx,
+                    pending_action: None,
+                    debugging,
+                    project_root: Some(root),
+                    document_path: Some(document),
+                    robot_world: crate::features::robot::RobotWorld::default(),
+                    cancellable: gtk::gio::Cancellable::new(),
+                    output_bytes: 0,
+                    output_pending: String::new(),
+                    output_truncated: false,
+                    stopped: false,
+                };
+                let result = super::super::runtime::execute(main, &mut io);
+                io.flush_output();
+                result
+            });
+            let mut output = String::new();
+            let mut pauses = Vec::new();
+            for event in received {
+                match event {
+                    ExecutionEvent::Output(text) => output.push_str(&text),
+                    ExecutionEvent::Debugger(snapshot) => {
+                        if pauses.is_empty() && auxiliary_action == ControlAction::Step {
+                            project
+                                .write("b.gpt", "função outro(): inteiro início retorne 99; fim");
+                        }
+                        let auxiliary = snapshot.source.is_some();
+                        let action = if auxiliary {
+                            auxiliary_action
+                        } else {
+                            ControlAction::Step
+                        };
+                        pauses.push(snapshot);
+                        control.send(action).unwrap();
+                    }
+                    _ => {}
+                }
+            }
+            worker.join().unwrap().unwrap();
+            project.write("b.gpt", second);
+            (output, pauses)
         };
-        let main = "algoritmo novo; início imprima(valor()); fim";
-        super::super::runtime::execute(main, &mut io).unwrap();
-        io.flush_output();
-        let output = received
-            .try_iter()
-            .filter_map(|event| match event {
-                crate::features::execution::ExecutionEvent::Output(text) => Some(text),
-                _ => None,
-            })
-            .collect::<String>();
-        assert_eq!(output, "7\n");
-        io.debugging = true;
-        let errors = super::super::runtime::execute(main, &mut io).unwrap_err();
-        assert!(errors[0].location.is_none());
+
+        let (normal, _) = run(main, false, ControlAction::Step);
+        let (debugged, pauses) = run(main, true, ControlAction::Step);
+        assert_eq!(normal, "á\n7\n");
+        assert_eq!(debugged, normal);
+        let value = |index: usize| {
+            pauses[index]
+                .variables
+                .iter()
+                .find(|(name, _)| name == "total")
+                .unwrap()
+                .1
+                .as_str()
+        };
+        assert_eq!(value(0), "0");
+        assert_eq!(value(1), "7");
+        let external = pauses
+            .iter()
+            .filter_map(|pause| pause.source.as_ref().map(|source| (pause, source)))
+            .collect::<Vec<_>>();
+        assert_eq!(external.len(), 2, "{pauses:?}");
+        assert_eq!(external[0].1.path, Path::new("a.gpt"));
+        assert_eq!(external[1].1.path, Path::new("b.gpt"));
+        assert_eq!((external[0].0.line, external[0].0.column), (3, 3));
+        assert_eq!((external[1].0.line, external[1].0.column), (3, 3));
+        assert_eq!(&*external[0].1.text, first);
+        assert_eq!(&*external[1].1.text, second);
+
+        let (continued, pauses) = run(main, true, ControlAction::Continue);
+        assert_eq!(continued, normal);
+        assert_eq!(
+            pauses.iter().filter(|pause| pause.source.is_some()).count(),
+            1
+        );
+
+        let (stopped, pauses) = run(main, true, ControlAction::Stop);
+        assert_eq!(stopped, "á\n");
+        assert!(pauses.last().unwrap().source.is_some());
+
+        let edited = "algoritmo editado; início imprima(valor() + 1); fim";
+        assert_eq!(run(edited, false, ControlAction::Step).0, "8\n");
+        assert_eq!(run(edited, true, ControlAction::Step).0, "8\n");
     }
 
     #[cfg(unix)]
