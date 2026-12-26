@@ -243,11 +243,11 @@ impl Trace {
                     add_name(&mut names, name);
                 }
             }
-            let aliases = record_views.pointer_aliases(&names);
             names = record_views.expand(&names, class_at[index].as_deref());
             if names.len() > 128 {
                 return Err(unsupported(index + 1));
             }
+            let aliases = record_views.pointer_aliases(&names);
             scopes[index + 1] = names.clone();
             result.push_str(&format!("OUTPUT \"{prefix}B{}:{column}\"\n", index + 1));
             for (number, name) in names.iter().enumerate() {
@@ -553,7 +553,7 @@ impl RecordViews {
     }
 
     fn expand(&self, names: &[String], current_class: Option<&str>) -> Vec<String> {
-        fn append_fields(
+        fn append_value(
             views: &RecordViews,
             out: &mut Vec<String>,
             name: &str,
@@ -562,6 +562,50 @@ impl RecordViews {
             depth: usize,
         ) {
             if depth >= 8 || out.len() >= 128 {
+                return;
+            }
+            // Printing an entire array or record can copy an arbitrarily large
+            // value and can expose nested members. Expand only bounded arrays.
+            if let Some((bounds, element)) = array_type(ty) {
+                if matches!(element, "integer" | "real" | "boolean" | "char" | "string") {
+                    out.push(name.to_owned());
+                }
+                fn indices(
+                    bounds: &[(i64, i64)],
+                    index: usize,
+                    parts: &mut Vec<String>,
+                    out: &mut Vec<String>,
+                ) {
+                    if index == bounds.len() {
+                        out.push(parts.join(","));
+                        return;
+                    }
+                    let (low, high) = bounds[index];
+                    for n in low..=high {
+                        parts.push(n.to_string());
+                        indices(bounds, index + 1, parts, out);
+                        parts.pop();
+                    }
+                }
+                let mut positions = Vec::new();
+                indices(&bounds, 0, &mut Vec::new(), &mut positions);
+                for position in positions {
+                    append_value(
+                        views,
+                        out,
+                        &format!("{name}[{position}]"),
+                        element,
+                        current_class,
+                        depth + 1,
+                    );
+                }
+                return;
+            }
+            if ty.starts_with("array[") {
+                return;
+            }
+            if !views.fields.contains_key(ty) && !views.parents.contains_key(ty) {
+                out.push(name.to_owned());
                 return;
             }
             let mut lineage = Vec::new();
@@ -584,23 +628,45 @@ impl RecordViews {
                         continue;
                     }
                     let field_name = format!("{name}.{}", field.name);
-                    out.push(field_name.clone());
-                    append_fields(views, out, &field_name, &field.ty, current_class, depth + 1);
+                    append_value(views, out, &field_name, &field.ty, current_class, depth + 1);
                 }
             }
         }
-        let mut out = names.to_vec();
+        let mut out = Vec::new();
         for name in names {
             if let Some(ty) = self
                 .types
                 .get(&name.to_ascii_lowercase())
                 .and_then(Option::as_deref)
             {
-                append_fields(self, &mut out, name, ty, current_class, 0);
+                append_value(self, &mut out, name, ty, current_class, 0);
+            } else {
+                out.push(name.clone());
             }
         }
         out
     }
+}
+
+// Only literal bounds accepted by the interpreter are considered. Keep the
+// number of emitted elements bounded before enumerating any indices.
+fn array_type(ty: &str) -> Option<(Vec<(i64, i64)>, &str)> {
+    let rest = ty.strip_prefix("array[")?;
+    let (bounds, rest) = rest.split_once(']')?;
+    let element = rest.trim().strip_prefix("of ")?.trim();
+    let mut result = Vec::new();
+    let mut count = 1_u64;
+    for bound in bounds.split(',') {
+        let (low, high) = bound.split_once(':')?;
+        let (low, high): (i64, i64) = (low.trim().parse().ok()?, high.trim().parse().ok()?);
+        let width = u64::try_from(i128::from(high) - i128::from(low) + 1).ok()?;
+        count = count.checked_mul(width)?;
+        if width == 0 || count > 32 || result.len() >= 8 {
+            return None;
+        }
+        result.push((low, high));
+    }
+    Some((result, element))
 }
 
 fn strip_word<'a>(text: &'a str, prefix: &str) -> Option<&'a str> {
@@ -632,6 +698,9 @@ fn class_scopes(lines: &[&str]) -> Result<ClassScopes, String> {
     let mut method = false;
     for (index, line) in lines.iter().enumerate() {
         let text = code(line).trim();
+        if text.is_empty() {
+            continue;
+        }
         let upper = text.to_ascii_uppercase();
         if let Some(header) = strip_word(text, "CLASS ") {
             let parts: Vec<&str> = header.split_whitespace().collect();
@@ -708,7 +777,7 @@ fn declaration(body: &str) -> Option<&str> {
     identifier(name).then_some(name)
 }
 
-fn split_parameters(text: &str) -> Vec<&str> {
+pub(super) fn split_parameters(text: &str) -> Vec<&str> {
     let mut depth = 0usize;
     let mut start = 0;
     let mut parts = Vec::new();
@@ -727,7 +796,7 @@ fn split_parameters(text: &str) -> Vec<&str> {
     parts
 }
 
-fn code(line: &str) -> &str {
+pub(super) fn code(line: &str) -> &str {
     let bytes = line.as_bytes();
     let mut quote = None;
     let mut index = 0;
@@ -761,4 +830,32 @@ fn unsupported(line: usize) -> String {
     format!(
         "Depuração Cambridge indisponível nesta construção (linha {line}). Use Executar para o programa completo."
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{RecordViews, array_type};
+
+    #[test]
+    fn array_expansion_is_bounded_and_keeps_declared_indices() {
+        assert!(array_type("array[1:33] of row").is_none());
+        assert!(array_type("array[1:8,1:5] of row").is_none());
+        assert!(array_type("array[2:1] of row").is_none());
+        let lines = [
+            "TYPE Row",
+            "DECLARE score : INTEGER",
+            "ENDTYPE",
+            "DECLARE rows : ARRAY[-1:0,2:3] OF Row",
+        ];
+        let views = RecordViews::from_source(&lines);
+        assert_eq!(
+            views.expand(&["rows".into()], None),
+            [
+                "rows[-1,2].score",
+                "rows[-1,3].score",
+                "rows[0,2].score",
+                "rows[0,3].score"
+            ]
+        );
+    }
 }

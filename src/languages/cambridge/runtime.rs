@@ -559,6 +559,97 @@ mod tests {
     }
 
     #[test]
+    fn stepping_handles_nested_record_arrays_and_control_flow() {
+        use crate::features::execution::{ControlAction, start};
+        use crate::languages::model::Language;
+        let source = r#"TYPE Row
+DECLARE score : INTEGER
+ENDTYPE
+TYPE Group
+DECLARE rows : ARRAY[1:2] OF Row
+ENDTYPE
+DECLARE group1 : Group
+DECLARE i : INTEGER
+PROCEDURE Add(BYREF amount : INTEGER, BYVAL delta : INTEGER)
+  amount <- amount + delta
+ENDPROCEDURE
+FOR i <- 1 TO 2
+  CALL Add(group1.rows[i].score, i)
+NEXT i
+CASE OF group1.rows[2].score
+  2: OUTPUT "done"
+  3: OUTPUT "wrong"
+  OTHERWISE: OUTPUT "done"
+ENDCASE
+OUTPUT group1.rows[1].score, group1.rows[2].score"#;
+        let mut outputs = Vec::new();
+        for debugging in [false, true] {
+            let program = start(source.into(), Language::Cambridge, None, None, debugging);
+            let mut output = String::new();
+            let mut snapshots = Vec::new();
+            loop {
+                match program
+                    .events
+                    .recv_timeout(std::time::Duration::from_secs(10))
+                    .unwrap()
+                {
+                    ExecutionEvent::Output(text) => output.push_str(&text),
+                    ExecutionEvent::Debugger(snapshot) => {
+                        snapshots.push(snapshot);
+                        program.control.send(ControlAction::Step).unwrap();
+                    }
+                    ExecutionEvent::Finished { result, stopped } => {
+                        result.unwrap();
+                        assert!(!stopped);
+                        break;
+                    }
+                    event => panic!("Evento inesperado: {event:?}"),
+                }
+            }
+            if debugging {
+                assert!(snapshots.iter().any(|s| {
+                    s.line == 20
+                        && s.variables
+                            .iter()
+                            .any(|(name, value)| name == "group1.rows[2].score" && value == "2")
+                }));
+            }
+            outputs.push(output);
+        }
+        assert_eq!(outputs, ["done\n12\n", "done\n12\n"]);
+    }
+
+    #[test]
+    fn stopping_at_a_step_does_not_execute_the_pending_statement() {
+        use crate::features::execution::{ControlAction, start};
+        use crate::languages::model::Language;
+        let program = start(
+            "OUTPUT 1\nOUTPUT 2".into(),
+            Language::Cambridge,
+            None,
+            None,
+            true,
+        );
+        let timeout = std::time::Duration::from_secs(10);
+        assert!(matches!(
+            program.events.recv_timeout(timeout).unwrap(),
+            ExecutionEvent::Debugger(_)
+        ));
+        program.control.send(ControlAction::Stop).unwrap();
+        loop {
+            match program.events.recv_timeout(timeout).unwrap() {
+                ExecutionEvent::Finished { result, stopped } => {
+                    result.unwrap();
+                    assert!(stopped);
+                    break;
+                }
+                ExecutionEvent::Output(text) => panic!("Saída após parar: {text}"),
+                event => panic!("Evento inesperado: {event:?}"),
+            }
+        }
+    }
+
+    #[test]
     fn stepping_rejects_unsupported_scopes_without_executing() {
         let source = "CLASS Counter\nINVALID\nENDCLASS";
         assert!(super::super::debug_trace::Trace::instrument(source).is_err());

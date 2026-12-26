@@ -1,5 +1,35 @@
 use crate::features::learning::AssignmentSyntax;
 use crate::features::learning::{DimensionStyle, LearningHint, LearningTopic, TeachingRules};
+use crate::localization::UiLanguage;
+
+fn structure_copy(hint: &LearningHint, language: UiLanguage) -> Option<(String, String, String)> {
+    if hint.topic != LearningTopic::Unrecognized {
+        return None;
+    }
+    let (description, group) = match hint.name.as_deref()? {
+        "class" => ("m-7c4a000000000001", 0),
+        "type" => ("m-7c4a000000000002", 1),
+        "openfile" => ("m-7c4a000000000003", 2),
+        "readfile" => ("m-7c4a000000000004", 2),
+        "writefile" => ("m-7c4a000000000005", 2),
+        "closefile" => ("m-7c4a000000000006", 2),
+        "seek" => ("m-7c4a000000000007", 2),
+        "getrecord" => ("m-7c4a000000000008", 2),
+        "putrecord" => ("m-7c4a000000000009", 2),
+        _ => return None,
+    };
+    let (concept, experiment) = match group {
+        0 => ("m-7c4a00000000000a", "m-7c4a00000000000d"),
+        1 => ("m-7c4a00000000000b", "m-7c4a00000000000e"),
+        _ => ("m-7c4a00000000000c", "m-7c4a00000000000f"),
+    };
+    let messages = &super::messages::MESSAGES;
+    Some((
+        messages.format_id(language.key(), description),
+        messages.format_id(language.key(), concept),
+        messages.format_id(language.key(), experiment),
+    ))
+}
 
 fn output_line_break(hint: &LearningHint) -> Option<bool> {
     (hint.topic == LearningTopic::Output && hint.name.is_some()).then_some(true)
@@ -71,6 +101,7 @@ pub(crate) static RULES: TeachingRules = TeachingRules {
     }),
 
     assignment_operator: "←",
+    specialized_copy: Some(structure_copy),
     dimensions: DimensionStyle::Default,
     output_line_break,
     loop_copy,
