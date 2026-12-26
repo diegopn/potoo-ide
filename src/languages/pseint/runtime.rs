@@ -134,7 +134,12 @@ const MAX_PREVIEW_DIMENSIONS: usize = 8;
 fn snapshot_variables(step: &pseint::Step<'_>) -> Vec<(String, String)> {
     let mut variables = Vec::new();
     let mut remaining = MAX_SNAPSHOT_ARRAY_ELEMENTS;
-    for (name, variable) in step.variables() {
+    let visible = step.variables();
+    let mut arrays_left = visible
+        .iter()
+        .filter(|(_, variable)| !variable.dimensions.is_empty())
+        .count();
+    for (name, variable) in visible {
         if variable.dimensions.is_empty() {
             variables.push((name, variable.value.unwrap_or_else(|| "—".to_owned())));
             continue;
@@ -145,16 +150,30 @@ fn snapshot_variables(step: &pseint::Step<'_>) -> Vec<(String, String)> {
             .map(|upper| format!("1..{upper}"))
             .collect::<Vec<_>>()
             .join(", ");
-        variables.push((name.clone(), format!("Array[{dimensions}]")));
+        let limit = MAX_ARRAY_PREVIEW_ELEMENTS.min(remaining.div_ceil(arrays_left));
+        arrays_left -= 1;
+        let size = variable
+            .dimensions
+            .iter()
+            .try_fold(1_usize, |size, &upper| {
+                usize::try_from(upper)
+                    .ok()
+                    .filter(|&n| n > 0)
+                    .map(|n| size.saturating_mul(n))
+            });
+        let truncated = size.is_some_and(|size| size > limit);
+        variables.push((
+            name.clone(),
+            format!("Array[{dimensions}]{}", if truncated { " …" } else { "" }),
+        ));
         if variable.dimensions.len() > MAX_PREVIEW_DIMENSIONS
             || variable.dimensions.iter().any(|upper| *upper < 1)
         {
             continue;
         }
-        let mut indices = vec![1; variable.dimensions.len()];
-        for _ in 0..MAX_ARRAY_PREVIEW_ELEMENTS.min(remaining) {
+        for indices in preview_indices(&variable.dimensions, limit) {
             let Some(element) = step.variable(&name, Some(&indices)) else {
-                break;
+                continue;
             };
             let subscript = indices
                 .iter()
@@ -166,21 +185,55 @@ fn snapshot_variables(step: &pseint::Step<'_>) -> Vec<(String, String)> {
                 element.value.unwrap_or_else(|| "—".to_owned()),
             ));
             remaining -= 1;
-            let mut advanced = false;
-            for (index, upper) in indices.iter_mut().zip(&variable.dimensions).rev() {
-                if *index < *upper {
-                    *index += 1;
-                    advanced = true;
-                    break;
-                }
-                *index = 1;
-            }
-            if !advanced {
-                break;
-            }
         }
     }
     variables
+}
+
+// Sample both ends without traversing the intervening elements.
+fn preview_indices(dimensions: &[i32], limit: usize) -> Vec<Vec<i32>> {
+    if dimensions.is_empty()
+        || dimensions.len() > MAX_PREVIEW_DIMENSIONS
+        || dimensions.iter().any(|&upper| upper < 1)
+        || limit == 0
+    {
+        return Vec::new();
+    }
+    let size = dimensions
+        .iter()
+        .fold(1_usize, |n, &upper| n.saturating_mul(upper as usize));
+    let count = size.min(limit);
+    let front = if size > limit {
+        count - count / 4
+    } else {
+        count
+    };
+    let mut indices = vec![1; dimensions.len()];
+    let mut result = Vec::with_capacity(count);
+    for _ in 0..front {
+        result.push(indices.clone());
+        for (index, &upper) in indices.iter_mut().zip(dimensions).rev() {
+            if *index < upper {
+                *index += 1;
+                break;
+            }
+            *index = 1;
+        }
+    }
+    indices.copy_from_slice(dimensions);
+    let mut tail = Vec::with_capacity(count - front);
+    for _ in front..count {
+        tail.push(indices.clone());
+        for (index, &upper) in indices.iter_mut().zip(dimensions).rev() {
+            if *index > 1 {
+                *index -= 1;
+                break;
+            }
+            *index = upper;
+        }
+    }
+    result.extend(tail.into_iter().rev());
+    result
 }
 
 pub(crate) fn execute(source: &str, io: &mut WorkerIo) -> Result<(), Vec<ExecutionDiagnostic>> {
@@ -377,6 +430,36 @@ mod tests {
                     .any(|s| s.line == 11 && s.variables.iter().any(|(n, v)| n == "X" && v == "2"))
             );
         }
+    }
+
+    #[test]
+    fn large_array_previews_include_both_ends_in_row_major_order() {
+        assert_eq!(
+            preview_indices(&[2, 10], 4),
+            [vec![1, 1], vec![1, 2], vec![1, 3], vec![2, 10]]
+        );
+        assert_eq!(preview_indices(&[2, 2], 16).len(), 4);
+        assert!(preview_indices(&[0], 16).is_empty());
+        assert!(preview_indices(&[1; 9], 16).is_empty());
+        assert_eq!(
+            preview_indices(&[i32::MAX, i32::MAX], 16).last(),
+            Some(&vec![i32::MAX, i32::MAX])
+        );
+        let source =
+            "Algoritmo Dados\nDimension a[100]\na[100] <- 42\nEscribir a[100]\nFinAlgoritmo";
+        let (output, snapshots, result, _) = worker_run(source, &[], true, false);
+        assert_eq!(result, Ok(()));
+        assert_eq!(output, "42\n");
+        assert!(snapshots.iter().any(|snapshot| {
+            snapshot
+                .variables
+                .iter()
+                .any(|(name, value)| name == "A[100]" && value == "42")
+                && snapshot
+                    .variables
+                    .iter()
+                    .any(|(name, value)| name == "A" && value.ends_with('…'))
+        }));
     }
 
     #[test]
