@@ -10,7 +10,7 @@ use potoo_algobox_interpreter::{self as algobox, Value};
 
 use crate::features::execution::WorkerIo;
 
-use super::debug_trace::Trace;
+use super::debug_trace::{Trace, source_body};
 
 const FILE_NAME: &str = "algobox-formulas.algobox";
 const MAX_FILE_BYTES: u64 = 64 * 1024;
@@ -60,7 +60,7 @@ impl Formulas {
         let mut functions = String::new();
         let mut found = false;
         for line in lines.by_ref() {
-            if line.trim().eq_ignore_ascii_case("VARIABLES") {
+            if source_body(line).eq_ignore_ascii_case("VARIABLES") {
                 found = true;
                 break;
             }
@@ -70,7 +70,7 @@ impl Formulas {
         let tail: Vec<_> = std::iter::once("VARIABLES")
             .chain(
                 lines
-                    .map(str::trim)
+                    .map(source_body)
                     .filter(|line| !line.is_empty() && !line.starts_with("//")),
             )
             .collect();
@@ -98,7 +98,7 @@ impl Formulas {
                 let mut functions = String::new();
                 let mut found = false;
                 for line in instrumented.lines() {
-                    if line.trim().eq_ignore_ascii_case("VARIABLES") {
+                    if source_body(line).eq_ignore_ascii_case("VARIABLES") {
                         found = true;
                         break;
                     }

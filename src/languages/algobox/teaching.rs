@@ -1,5 +1,30 @@
 use crate::features::learning::AssignmentSyntax;
 use crate::features::learning::{DimensionStyle, LearningHint, LearningTopic, TeachingRules};
+use crate::localization::UiLanguage;
+
+fn graphics_copy(hint: &LearningHint, language: UiLanguage) -> Option<(String, String, String)> {
+    if hint.topic != LearningTopic::Call {
+        return None;
+    }
+    let name = hint.name.as_deref()?;
+    let explanation = if name == "TRACER_POINT" || name.starts_with("TRACER_POINT_") {
+        "m-7f143c926ad5e101"
+    } else if name == "TRACER_SEGMENT" || name.starts_with("TRACER_SEGMENT_") {
+        "m-7f143c926ad5e102"
+    } else if name == "EFFACER_GRAPHIQUE" {
+        "m-7f143c926ad5e103"
+    } else if name == "PAUSE" {
+        "m-7f143c926ad5e104"
+    } else {
+        return None;
+    };
+    let messages = &super::messages::MESSAGES;
+    Some((
+        messages.format_id(language.key(), explanation),
+        messages.format_id(language.key(), "m-7f143c926ad5e105"),
+        messages.format_id(language.key(), "m-7f143c926ad5e106"),
+    ))
+}
 
 fn output_line_break(hint: &LearningHint) -> Option<bool> {
     match hint.name.as_deref() {
@@ -65,5 +90,6 @@ pub(crate) static RULES: TeachingRules = TeachingRules {
     dimensions: DimensionStyle::Default,
     output_line_break,
     loop_copy,
+    specialized_copy: Some(graphics_copy),
     ..TeachingRules::DEFAULT
 };

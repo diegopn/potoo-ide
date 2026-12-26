@@ -201,10 +201,14 @@ pub(crate) fn execute(source: &str, io: &mut WorkerIo) -> Result<(), Vec<Executi
                     location: None,
                 }]
             })?;
-        let program = algobox::parse(&instrumented).map_err(|_| {
+        let program = algobox::parse(&instrumented).map_err(|diagnostics| {
+            let message = diagnostics.first().map_or_else(
+                || "Não foi possível preparar a depuração AlgoBox.".to_owned(),
+                |diagnostic| trace.preparation_error(&instrumented, diagnostic),
+            );
             vec![ExecutionDiagnostic {
                 kind: DiagnosticKind::Runtime,
-                message: "Não foi possível preparar a depuração AlgoBox.".to_owned(),
+                message,
                 location: None,
             }]
         })?;
@@ -249,6 +253,145 @@ mod tests {
         ControlAction, DiagnosticKind, ExecutionDiagnostic, ExecutionEvent, start,
     };
     use crate::languages::model::Language;
+
+    #[test]
+    fn algobox_numbered_lines_and_strings_step_without_extra_output() {
+        let source = "10: VARIABLES\n20: value EST_DU_TYPE NOMBRE\n30: DEBUT_ALGORITHME\n35: // commentaire é\n\n40: value PREND_LA_VALEUR 3\n50: AFFICHER* \"https://example.test/été\"\n60: AFFICHER*value\n70: FIN_ALGORITHME\n";
+        let (normal, result, _) = run(source);
+        assert_eq!(result, Ok(()));
+        let program = start(source.to_owned(), Language::AlgoBox, None, None, true);
+        let mut output = String::new();
+        let mut lines = Vec::new();
+        loop {
+            match program.events.recv_timeout(Duration::from_secs(5)).unwrap() {
+                ExecutionEvent::Output(text) => output.push_str(&text),
+                ExecutionEvent::Debugger(snapshot) => {
+                    lines.push(snapshot.line);
+                    program.control.send(ControlAction::Step).unwrap();
+                }
+                ExecutionEvent::Finished { result, stopped } => {
+                    assert_eq!(result, Ok(()));
+                    assert!(!stopped);
+                    break;
+                }
+                event => panic!("Evento inesperado: {event:?}"),
+            }
+        }
+        assert_eq!(lines, [6, 7, 8]);
+        assert_eq!(output, normal);
+        assert_eq!(output, "https://example.test/été\n3\n");
+    }
+
+    #[test]
+    fn algobox_steps_preserve_input_graphics_shadowing_and_list_aliases() {
+        use crate::features::execution::HostValue;
+
+        let source = r#"FONCTION change(items)
+VARIABLES_FONCTION
+value EST_DU_TYPE NOMBRE
+DEBUT_FONCTION
+value PREND_LA_VALEUR 5
+items[1] PREND_LA_VALEUR value
+RENVOYER value
+FIN_FONCTION
+VARIABLES
+value EST_DU_TYPE NOMBRE
+items EST_DU_TYPE LISTE
+counter EST_DU_TYPE NOMBRE
+result EST_DU_TYPE NOMBRE
+DEBUT_ALGORITHME
+value PREND_LA_VALEUR 2
+items[1] PREND_LA_VALEUR 1:2:3
+LIRE counter
+SI counter > 0 ALORS
+DEBUT_SI
+POUR counter ALLANT_DE 1 A 2
+DEBUT_POUR
+result PREND_LA_VALEUR change(items)
+FIN_POUR
+FIN_SI
+TANT_QUE counter < 3 FAIRE
+DEBUT_TANT_QUE
+counter PREND_LA_VALEUR counter + 1
+FIN_TANT_QUE
+TRACER_POINT (1, 2)
+TRACER_SEGMENT_Rouge (1, 2) -> (3, 4)
+EFFACER_GRAPHIQUE
+PAUSE
+AFFICHER* value
+AFFICHER* items
+AFFICHER* result
+FIN_ALGORITHME
+"#;
+        let mut observations = Vec::new();
+        for debugging in [false, true] {
+            let program = start(source.to_owned(), Language::AlgoBox, None, None, debugging);
+            let mut output = String::new();
+            let mut effects = Vec::new();
+            let mut local_seen = false;
+            let mut global_seen = false;
+            loop {
+                match program.events.recv_timeout(Duration::from_secs(5)).unwrap() {
+                    ExecutionEvent::Output(text) => output.push_str(&text),
+                    ExecutionEvent::InputRequested(prompt) => {
+                        let input = if prompt.immediate_character { "" } else { "1" };
+                        effects.push(format!("input:{}", prompt.immediate_character));
+                        program.input.send(input.to_owned()).unwrap();
+                    }
+                    ExecutionEvent::HostRequest { request, response } => {
+                        effects.push(format!("{request:?}"));
+                        response.send(Ok(HostValue::Null)).unwrap();
+                    }
+                    ExecutionEvent::Debugger(snapshot) => {
+                        if snapshot.line == 6 {
+                            local_seen = snapshot
+                                .variables
+                                .iter()
+                                .any(|(n, v)| n == "value" && v == "5");
+                        }
+                        if snapshot.line == 33 {
+                            global_seen = snapshot
+                                .variables
+                                .iter()
+                                .any(|(n, v)| n == "value" && v == "2");
+                        }
+                        program.control.send(ControlAction::Step).unwrap();
+                    }
+                    ExecutionEvent::Finished { result, stopped } => {
+                        assert_eq!(result, Ok(()));
+                        assert!(!stopped);
+                        break;
+                    }
+                    event => panic!("Evento inesperado: {event:?}"),
+                }
+            }
+            if debugging {
+                assert!(local_seen && global_seen);
+            }
+            observations.push((output, effects));
+        }
+        assert_eq!(observations[0], observations[1]);
+        assert_eq!(observations[0].0, "2\n[5, 2, 3]\n5\n");
+    }
+
+    #[test]
+    fn algobox_trace_growth_respects_source_limit() {
+        let mut source = String::from("VARIABLES\n");
+        for i in 0..100 {
+            source.push_str(&format!("v{i} EST_DU_TYPE NOMBRE\n"));
+        }
+        source.push_str("DEBUT_ALGORITHME\n");
+        source.push_str(&"v0 PREND_LA_VALEUR 1\n".repeat(100));
+        source.push_str("FIN_ALGORITHME\n");
+        let (generated, _) = super::super::debug_trace::Trace::instrument(&source).unwrap();
+        assert!(generated.len() > source.len());
+        assert!(generated.len() <= 4 * 1024 * 1024);
+        let large = source.replace(
+            "v0 PREND_LA_VALEUR 1\n",
+            &"v0 PREND_LA_VALEUR 1\n".repeat(500),
+        );
+        assert!(super::super::debug_trace::Trace::instrument(&large).is_err());
+    }
 
     #[test]
     fn stepping_preserves_output_and_reports_scalar_values() {
@@ -471,7 +614,12 @@ VARIABLES
 DEBUT_ALGORITHME
 FIN_ALGORITHME
 "#;
-        project.configure(formulas);
+        let formulas: String = formulas
+            .lines()
+            .enumerate()
+            .map(|(index, line)| format!("{}: {line}\n", index + 1))
+            .collect();
+        project.configure(&formulas);
         let source = "VARIABLES\nDEBUT_ALGORITHME\nAFFICHER* F1(4)\nFIN_ALGORITHME\n";
         let (normal, result, _) = run_in_project(source, Some(&project.0));
         assert_eq!(result, Ok(()));
@@ -495,6 +643,9 @@ FIN_ALGORITHME
                             fs::canonicalize(project.0.join("algobox-formulas.algobox")).unwrap()
                         );
                         assert_eq!(&*source.text, formulas);
+                        if external.is_empty() {
+                            project.configure("invalid after snapshot");
+                        }
                         external.push((snapshot.line, snapshot.variables));
                     } else {
                         main_seen = true;
@@ -612,6 +763,24 @@ FIN_ALGORITHME
                 .message
                 .contains("limite de chamadas")
         );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn algobox_formula_file_cannot_escape_project() {
+        use std::os::unix::fs::symlink;
+
+        let project = Project::new();
+        let outside = Project::new();
+        outside.configure("VARIABLES\nDEBUT_ALGORITHME\nFIN_ALGORITHME\n");
+        symlink(
+            outside.0.join("algobox-formulas.algobox"),
+            project.0.join("algobox-formulas.algobox"),
+        )
+        .unwrap();
+        let source = "VARIABLES\nDEBUT_ALGORITHME\nAFFICHER* F1(3)\nFIN_ALGORITHME\n";
+        let (_, result, _) = run_in_project(source, Some(&project.0));
+        assert!(result.unwrap_err()[0].message.contains("fora do projeto"));
     }
 
     #[test]

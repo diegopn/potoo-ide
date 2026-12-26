@@ -29,7 +29,7 @@ impl Trace {
         let mut function_at = vec![None; lines.len()];
         let mut current = None;
         for (index, line) in lines.iter().enumerate() {
-            let body = line.split("//").next().unwrap_or("").trim();
+            let body = source_body(line);
             let upper = body.to_ascii_uppercase();
             if upper.starts_with("FONCTION ") {
                 if current.is_some() {
@@ -71,10 +71,10 @@ impl Trace {
         let mut in_body = false;
         let mut result = String::new();
         for (index, line) in lines.iter().enumerate() {
-            let body = line.split("//").next().unwrap_or("").trim();
+            let body = source_body(line);
             let upper = body.to_ascii_uppercase();
             let word = upper.split_whitespace().next().unwrap_or("");
-            let column = line.chars().take_while(|c| c.is_whitespace()).count() + 1;
+            let column = line[..line.find(body).unwrap_or(0)].chars().count() + 1;
             if matches!(word, "DEBUT_ALGORITHME" | "DEBUT_FONCTION") {
                 in_body = true;
             }
@@ -82,6 +82,7 @@ impl Trace {
                 in_body = false;
             }
             let structural = body.is_empty()
+                || body.starts_with("//")
                 || !in_body
                 || matches!(
                     word,
@@ -99,6 +100,8 @@ impl Trace {
                         | "FIN_SINON"
                         | "DEBUT_POUR"
                         | "DEBUT_TANT_QUE"
+                        | "FIN_POUR"
+                        | "FIN_TANT_QUE"
                 );
             if structural {
                 result.push_str(line);
@@ -109,8 +112,6 @@ impl Trace {
                 word,
                 "SI" | "POUR"
                     | "TANT_QUE"
-                    | "FIN_POUR"
-                    | "FIN_TANT_QUE"
                     | "LIRE"
                     | "AFFICHER"
                     | "AFFICHER*"
@@ -120,11 +121,17 @@ impl Trace {
                     | "APPELER_FONCTION"
                     | "PAUSE"
                     | "EFFACER_GRAPHIQUE"
-            ) || word.starts_with("TRACER_POINT")
+            ) || upper.starts_with("AFFICHER*")
+                || upper.starts_with("AFFICHERCALCUL*")
+                || word.starts_with("TRACER_POINT")
                 || word.starts_with("TRACER_SEGMENT")
                 || upper.contains(" PREND_LA_VALEUR ");
             if !supported {
-                return Err(unsupported(index + 1));
+                let command: String = word.chars().take(64).collect();
+                return Err(format!(
+                    "Depuração AlgoBox indisponível na linha {}: instrução sem transformação segura ({command}).",
+                    index + 1
+                ));
             }
             let mut names = function_at[index]
                 .map(|f| functions[f].clone())
@@ -166,6 +173,31 @@ impl Trace {
     pub(super) fn with_source(mut self, path: PathBuf, source: Arc<str>) -> Self {
         self.source = Some((path, source));
         self
+    }
+
+    pub(super) fn preparation_error(
+        &self,
+        generated: &str,
+        diagnostic: &potoo_algobox_interpreter::Diagnostic,
+    ) -> String {
+        let marker = format!("AFFICHER* \"{}B", self.prefix);
+        let line = generated
+            .lines()
+            .take(diagnostic.span.line)
+            .filter_map(|line| line.strip_prefix(&marker))
+            .filter_map(|location| location.split_once(':'))
+            .filter_map(|(line, _)| line.parse::<usize>().ok())
+            .last();
+        match line {
+            Some(line) => format!(
+                "Não foi possível preparar a depuração AlgoBox próximo à linha {line}: {}",
+                diagnostic.message
+            ),
+            None => format!(
+                "Não foi possível preparar a depuração AlgoBox: {}",
+                diagnostic.message
+            ),
+        }
     }
 
     pub(super) fn output(&mut self, text: &str, io: &mut WorkerIo) -> Result<bool, String> {
@@ -229,6 +261,19 @@ impl Trace {
     }
 }
 
+// The parser accepts optional numeric line labels and whole-line comments.
+// Keep quoted text intact, including URLs containing "//".
+pub(super) fn source_body(line: &str) -> &str {
+    let line = line.trim();
+    if let Some((label, body)) = line.split_once(": ")
+        && !label.is_empty()
+        && label.chars().all(|c| c.is_ascii_digit())
+    {
+        return body.trim();
+    }
+    line
+}
+
 fn add_name(names: &mut Vec<String>, name: &str) {
     if !names
         .iter()
@@ -246,8 +291,10 @@ fn declared_name(body: &str) -> Option<&str> {
 
 fn identifier(name: &str) -> bool {
     let mut chars = name.chars();
-    chars.next().is_some_and(|c| c.is_ascii_alphabetic())
-        && chars.all(|c| c.is_ascii_alphanumeric() || c == '_')
+    chars
+        .next()
+        .is_some_and(|c| c.is_ascii_alphabetic() || c == '_')
+        && chars.all(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '.'))
 }
 
 fn unsupported(line: usize) -> String {
