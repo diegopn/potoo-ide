@@ -69,44 +69,64 @@ pub(super) fn constant_index_problems(
         skip_spaces(&characters, &mut index);
         let mut dimension_index = 0;
         while characters.get(index) == Some(&'[') {
-            index += 1;
-            skip_spaces(&characters, &mut index);
-            let Some(value) = read_integer(&characters, &mut index) else {
-                break;
+            // A multidimensional index can use separate brackets or a
+            // comma-separated group. Only inspect groups of literal integers.
+            let mut next = index + 1;
+            let mut values = Vec::new();
+            let closed = loop {
+                skip_spaces(&characters, &mut next);
+                let Some(value) = read_integer(&characters, &mut next) else {
+                    break false;
+                };
+                values.push(value);
+                if values.len() > dimensions.len().saturating_sub(dimension_index) {
+                    break false;
+                }
+                skip_spaces(&characters, &mut next);
+                match characters.get(next) {
+                    Some(']') => {
+                        next += 1;
+                        break true;
+                    }
+                    Some(',') => next += 1,
+                    _ => break false,
+                }
             };
-            skip_spaces(&characters, &mut index);
-            if characters.get(index) != Some(&']') {
+            if !closed {
                 break;
             }
-            index += 1;
-            if let Some(dimension) = dimensions.get(dimension_index)
-                && let (Some(lower), Some(upper)) = (dimension.lower_bound, dimension.upper_bound)
-                && !(lower..=upper).contains(&value)
-            {
-                problems.push(LearningProblem {
-                    kind: LearningProblemKind::Logic,
-                    severity: LearningSeverity::Error,
-                    line: positions
-                        .get(name_start)
-                        .map_or(line_number, |(line, _)| *line),
-                    column: positions
-                        .get(name_start)
-                        .map_or(statement_column + name_start, |(_, column)| *column),
-                    text: LearningProblemText::ConstantIndex {
-                        index: value,
-                        name: name.clone(),
-                        lower_bound: lower,
-                        upper_bound: upper,
-                    },
-                    message: format!(
-                        "O índice {value} está fora dos limites de `{name}` ({lower} a {upper})."
-                    ),
-                    suggestion: Some(format!(
-                        "Use um índice entre {lower} e {upper} em `{name}`."
-                    )),
-                });
+            index = next;
+            for value in values {
+                if let Some(dimension) = dimensions.get(dimension_index)
+                    && let (Some(lower), Some(upper)) =
+                        (dimension.lower_bound, dimension.upper_bound)
+                    && !(lower..=upper).contains(&value)
+                {
+                    problems.push(LearningProblem {
+                        kind: LearningProblemKind::Logic,
+                        severity: LearningSeverity::Error,
+                        line: positions
+                            .get(name_start)
+                            .map_or(line_number, |(line, _)| *line),
+                        column: positions
+                            .get(name_start)
+                            .map_or(statement_column + name_start, |(_, column)| *column),
+                        text: LearningProblemText::ConstantIndex {
+                            index: value,
+                            name: name.clone(),
+                            lower_bound: lower,
+                            upper_bound: upper,
+                        },
+                        message: format!(
+                            "O índice {value} está fora dos limites de `{name}` ({lower} a {upper})."
+                        ),
+                        suggestion: Some(format!(
+                            "Use um índice entre {lower} e {upper} em `{name}`."
+                        )),
+                    });
+                }
+                dimension_index += 1;
             }
-            dimension_index += 1;
             skip_spaces(&characters, &mut index);
         }
     }
@@ -285,7 +305,7 @@ mod condition_suggestion_tests {
 
 #[cfg(test)]
 mod constant_index_location_tests {
-    use super::constant_index_problems;
+    use super::{LearningProblemText, constant_index_problems};
     use crate::languages::model::Language;
 
     #[test]
@@ -311,5 +331,48 @@ mod constant_index_location_tests {
         )
         .expect("the analysis is not cancelled");
         assert_eq!((visualg[0].line, visualg[0].column), (5, 3));
+    }
+
+    #[test]
+    fn multidimensional_constant_indices_check_each_declared_bound() {
+        let source = "dados: vetor[1..3, 2..4] de inteiro";
+        let problems = constant_index_problems(
+            source,
+            "escreva(dados[0, 5])",
+            7,
+            1,
+            Language::Visualg,
+            &|| false,
+        )
+        .unwrap();
+        assert_eq!(problems.len(), 2);
+        assert!(matches!(
+            problems[0].text,
+            LearningProblemText::ConstantIndex {
+                index: 0,
+                lower_bound: 1,
+                upper_bound: 3,
+                ..
+            }
+        ));
+        assert!(matches!(
+            problems[1].text,
+            LearningProblemText::ConstantIndex {
+                index: 5,
+                lower_bound: 2,
+                upper_bound: 4,
+                ..
+            }
+        ));
+        let dynamic = constant_index_problems(
+            source,
+            "escreva(dados[0, i + 1])",
+            7,
+            1,
+            Language::Visualg,
+            &|| false,
+        )
+        .unwrap();
+        assert!(dynamic.is_empty());
     }
 }

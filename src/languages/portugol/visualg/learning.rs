@@ -177,10 +177,12 @@ fn analyze_routine(routine: &Routine) -> SourceLineAnalysis {
                 type_name: type_name(parameter.data_type).to_owned(),
                 is_constant: false,
                 by_reference: parameter.by_reference,
-                dimensions: (0..parameter.dimensions)
-                    .map(|_| SourceDimension {
-                        lower_bound: None,
-                        upper_bound: None,
+                dimensions: parameter
+                    .bounds
+                    .iter()
+                    .map(|dimension| SourceDimension {
+                        lower_bound: Some(dimension.lower),
+                        upper_bound: Some(dimension.upper),
                     })
                     .collect(),
                 initializer: None,
@@ -309,11 +311,57 @@ mod tests;
 
 pub(crate) fn declared_array_bounds(
     source: &str,
+    masked_source: &str,
     is_cancelled: &impl Fn() -> bool,
 ) -> Option<HashMap<String, Vec<SourceDimension>>> {
+    if is_cancelled() {
+        return None;
+    }
+    if let Ok(program) = parse(source) {
+        let mut arrays = HashMap::new();
+        let mut ambiguous = HashSet::new();
+        let mut add = |name: &str, dimensions: &[ArrayDimension]| {
+            insert_unique_bounds(
+                &mut arrays,
+                &mut ambiguous,
+                name,
+                dimensions
+                    .iter()
+                    .map(|dimension| SourceDimension {
+                        lower_bound: Some(dimension.lower),
+                        upper_bound: Some(dimension.upper),
+                    })
+                    .collect(),
+                false,
+            );
+        };
+        for variable in &program.globals {
+            if is_cancelled() {
+                return None;
+            }
+            add(&variable.name, &variable.dimensions);
+        }
+        for routine in &program.routines {
+            for parameter in &routine.parameters {
+                if is_cancelled() {
+                    return None;
+                }
+                add(&parameter.name, &parameter.bounds);
+            }
+            for variable in &routine.locals {
+                if is_cancelled() {
+                    return None;
+                }
+                add(&variable.name, &variable.dimensions);
+            }
+        }
+        // The shared lookup has no scope information. Omit shadowed names and scalars.
+        arrays.retain(|_, dimensions| !dimensions.is_empty());
+        return Some(arrays);
+    }
     let mut arrays = HashMap::new();
     let mut ambiguous = HashSet::new();
-    let source_index = SourceIndex::new(source);
+    let source_index = SourceIndex::new(masked_source);
     for line in 1..=source_index.line_count() {
         if is_cancelled() {
             return None;
@@ -401,9 +449,73 @@ fn read_dimensions(characters: &[char], cursor: &mut usize) -> Option<Vec<Source
 }
 
 pub(crate) fn profile_declared_array_bounds(
-    _source: &str,
+    source: &str,
     masked_source: &str,
     is_cancelled: &dyn Fn() -> bool,
 ) -> Option<HashMap<String, Vec<SourceDimension>>> {
-    declared_array_bounds(masked_source, &|| is_cancelled())
+    declared_array_bounds(source, masked_source, &|| is_cancelled())
+}
+
+#[cfg(test)]
+mod bounds_tests {
+    use super::*;
+
+    #[test]
+    fn visualg_learning_preserves_parameter_bounds_and_nested_return_types() {
+        let source = r#"algoritmo "limites"
+funcao soma(var dados: vetor[-2..1, 4..6] de inteiro): inteiro
+var
+  local: vetor[0..2] de inteiro
+inicio
+  se verdadeiro entao
+    retorne dados[-2, 4]
+  fimse
+fimfuncao
+inicio
+  escreva(soma)
+fimalgoritmo
+"#;
+        let program = parse(source).unwrap();
+        let routine = analyze_routine(&program.routines[0]);
+        assert!(routine.parameters[0].by_reference);
+        assert_eq!(
+            routine.parameters[0].dimensions,
+            [
+                SourceDimension {
+                    lower_bound: Some(-2),
+                    upper_bound: Some(1)
+                },
+                SourceDimension {
+                    lower_bound: Some(4),
+                    upper_bound: Some(6)
+                },
+            ]
+        );
+        let Some(return_line) = analyze_program_line(source, &program, 7) else {
+            panic!("nested return should be recognized");
+        };
+        assert_eq!(return_line.construct, SourceConstruct::Return);
+        assert_eq!(return_line.return_type.as_deref(), Some("inteiro"));
+        let bounds = declared_array_bounds(source, source, &|| false).unwrap();
+        assert_eq!(bounds["dados"], routine.parameters[0].dimensions);
+        assert_eq!(bounds["local"][0].upper_bound, Some(2));
+        assert!(declared_array_bounds(source, source, &|| true).is_none());
+    }
+
+    #[test]
+    fn visualg_learning_omits_ambiguous_shadowed_array_names() {
+        let source = r#"algoritmo "escopos"
+var
+  dados: vetor[1..3] de inteiro
+procedimento mudar(var dados: inteiro)
+inicio
+  dados <- 4
+fimprocedimento
+inicio
+  dados[1] <- 2
+fimalgoritmo
+"#;
+        let bounds = declared_array_bounds(source, source, &|| false).unwrap();
+        assert!(!bounds.contains_key("dados"));
+    }
 }

@@ -62,6 +62,10 @@ impl visualg::RuntimeIo for VisualgHost<'_> {
     }
 
     fn on_line_changed(&mut self, line: usize) {
+        // Debugger events carry the same position together with the snapshot.
+        if self.debugging {
+            return;
+        }
         if self.last_line != Some(line) {
             self.last_line = Some(line);
             let _ = self.events.send(ExecutionEvent::LineChanged(line));
@@ -157,6 +161,11 @@ impl visualg::RuntimeIo for VisualgHost<'_> {
         &mut self,
         event: &visualg::ExecutionEvent,
     ) -> Result<visualg::ControlAction, String> {
+        // The interpreter retains its initial debugging flag after Continue.
+        // Only an explicit pause should suspend the host again.
+        if !self.debugging && event.pause_reason.is_none() {
+            return Ok(visualg::ControlAction::Continue);
+        }
         let reason = event.pause_reason.map(|reason| match reason {
             visualg::PauseReason::Step => DebugPauseReason::Step,
             visualg::PauseReason::Pause => DebugPauseReason::Pause,
@@ -220,6 +229,92 @@ inicio
   escreva("depois")
 fimalgoritmo
 "#;
+
+    #[test]
+    fn visualg_continue_releases_unpaused_statements() {
+        let source = "algoritmo \"passos\"\nvar\nx: inteiro\ninicio\nx <- 1\nx <- 2\nescreva(x)\nfimalgoritmo\n";
+        let program = start(source.into(), Language::Visualg, None, None, true);
+        let mut snapshots = Vec::new();
+        let mut output = String::new();
+        loop {
+            match program.events.recv_timeout(Duration::from_secs(5)).unwrap() {
+                ExecutionEvent::Debugger(snapshot) => {
+                    snapshots.push(snapshot);
+                    program.control.send(ControlAction::Continue).unwrap();
+                }
+                ExecutionEvent::Output(text) => output.push_str(&text),
+                ExecutionEvent::LineChanged(_) => panic!("unexpected separate debug highlight"),
+                ExecutionEvent::Finished { result, stopped } => {
+                    result.unwrap();
+                    assert!(!stopped);
+                    break;
+                }
+                event => panic!("unexpected event: {event:?}"),
+            }
+        }
+        assert_eq!(snapshots.len(), 1);
+        assert_eq!(snapshots[0].line, 5);
+        assert_eq!(snapshots[0].variables, [("x".into(), "0".into())]);
+        assert_eq!(output, " 2");
+    }
+
+    #[test]
+    fn visualg_nested_reference_and_recursive_execution_match_debug() {
+        let source = r#"algoritmo "rotinas"
+var
+  dados: vetor[1..2, 4..5] de inteiro
+procedimento alterar(var itens: vetor[1..2, 4..5] de inteiro)
+inicio
+  itens[1, 4] <- 7
+fimprocedimento
+funcao fatorial(n: inteiro): inteiro
+inicio
+  se n <= 1 entao
+    retorne 1
+  senao
+    retorne n * fatorial(n - 1)
+  fimse
+fimfuncao
+inicio
+  alterar(dados)
+  escreva(dados[1, 4], "|", fatorial(3))
+fimalgoritmo
+"#;
+        let mut outputs = Vec::new();
+        for debugging in [false, true] {
+            let program = start(source.into(), Language::Visualg, None, None, debugging);
+            let mut output = String::new();
+            let mut saw_array_update = false;
+            let mut saw_parameter = false;
+            loop {
+                match program.events.recv_timeout(Duration::from_secs(5)).unwrap() {
+                    ExecutionEvent::Output(text) => output.push_str(&text),
+                    ExecutionEvent::Debugger(snapshot) => {
+                        saw_array_update |= snapshot
+                            .variables
+                            .iter()
+                            .any(|(name, value)| name == "dados[1,4]" && value == "7");
+                        saw_parameter |= snapshot.variables.iter().any(|(name, _)| name == "n");
+                        program.control.send(ControlAction::Step).unwrap();
+                    }
+                    ExecutionEvent::LineChanged(_) => panic!("unexpected separate debug highlight"),
+                    ExecutionEvent::Finished { result, stopped } => {
+                        result.unwrap();
+                        assert!(!stopped);
+                        break;
+                    }
+                    event => panic!("unexpected event: {event:?}"),
+                }
+            }
+            if debugging {
+                assert!(saw_array_update);
+                assert!(saw_parameter);
+            }
+            outputs.push(output);
+        }
+        assert_eq!(outputs[0], outputs[1]);
+        assert_eq!(outputs[0], " 7| 6");
+    }
 
     #[test]
     fn visualg_clears_output_repeatedly_in_normal_and_debug_execution() {
