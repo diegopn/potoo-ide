@@ -16,19 +16,19 @@ pub(crate) fn profile_adapter(
 
 fn classify_line(code: &str) -> (SourceConstruct, Option<String>) {
     let line = code.trim();
-    let upper = line.to_ascii_uppercase();
-    for (prefix, construct) in [
-        ("PROCEDURE ", SourceConstruct::Procedure),
+    let word = crate::languages::completion::identifier_at_start(line);
+    let upper = word.to_ascii_uppercase();
+    for (keyword, construct) in [
+        ("PROCEDURE", SourceConstruct::Procedure),
         ("DISPLAY", SourceConstruct::Output),
         ("INPUT", SourceConstruct::Input),
-        ("IF ", SourceConstruct::Decision),
+        ("IF", SourceConstruct::Decision),
         ("REPEAT", SourceConstruct::Loop),
-        ("WHILE ", SourceConstruct::Loop),
-        ("FOR ", SourceConstruct::Loop),
+        ("FOR", SourceConstruct::Loop),
         ("RETURN", SourceConstruct::Return),
     ] {
-        if upper == prefix.trim_end() || upper.starts_with(prefix) {
-            return (construct, Some(prefix.trim().to_ascii_lowercase()));
+        if upper == keyword {
+            return (construct, Some(keyword.to_ascii_lowercase()));
         }
     }
     if let Some((target, _)) = line.split_once('←').or_else(|| line.split_once("<-")) {
@@ -45,4 +45,29 @@ fn classify_line(code: &str) -> (SourceConstruct, Option<String>) {
         }
     }
     (SourceConstruct::Unrecognized, None)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn classify_list_robot_and_selection_without_matching_identifier_prefixes() {
+        for name in ["APPEND", "INSERT", "REMOVE", "CAN_MOVE", "MOVE_FORWARD"] {
+            let (kind, symbol) = classify_line(&format!("{name}(items)"));
+            assert_eq!(kind, SourceConstruct::Call);
+            assert_eq!(symbol.as_deref(), Some(name));
+        }
+        assert_eq!(classify_line("IF (ready) {").0, SourceConstruct::Decision);
+        assert_eq!(classify_line("REPEAT 2 TIMES {").0, SourceConstruct::Loop);
+        assert_eq!(
+            classify_line("displayCount ← 1").0,
+            SourceConstruct::Assignment
+        );
+        assert_eq!(
+            classify_line("inputValues ← []").0,
+            SourceConstruct::Assignment
+        );
+        assert_eq!(classify_line("  ").0, SourceConstruct::Unrecognized);
+    }
 }

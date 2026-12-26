@@ -70,11 +70,32 @@ fn identifiers(source: &str, _: usize) -> Vec<String> {
             if word.eq_ignore_ascii_case("PROCEDURE") {
                 add_routine(&line[word.len()..], add);
             }
-            if let Some((target, _)) = line.split_once('←') {
-                add(target);
+            if word.eq_ignore_ascii_case("FOR") {
+                let rest = line[word.len()..].trim_start();
+                let each = identifier_at_start(rest);
+                if each.eq_ignore_ascii_case("EACH") {
+                    add(identifier_at_start(&rest[each.len()..]));
+                }
+            }
+            if let Some((target, _)) = line.split_once('←').or_else(|| line.split_once("<-")) {
+                add(identifier_at_start(target));
             }
         },
     )
 }
 
 pub(crate) static ADAPTER: CompletionAdapter = CompletionAdapter::new(catalog, identifiers);
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn completion_tracks_list_targets_and_loop_names_without_literal_contents() {
+        let source = "items <- [1, 2]\nitems[1] ← 4\nFOR EACH item IN items {\n  DISPLAY(\"fake ← 1\") // hidden ← 2\n}";
+        assert_eq!(identifiers(source, 0), ["items", "item"]);
+        for command in ["APPEND", "INSERT", "REMOVE", "CAN_MOVE", "MOVE_FORWARD"] {
+            assert!(catalog().keywords.contains(&command));
+        }
+    }
+}

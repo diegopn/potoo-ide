@@ -10,6 +10,17 @@ use potoo_ap_csp_pseudocode_interpreter as ap_csp;
 const ROBOT_UI_UPDATE_INTERVAL: Duration = Duration::from_millis(16);
 const ROBOT_UI_UPDATE_COMMAND_LIMIT: usize = 512;
 
+fn debug_value(value: &ap_csp::Value) -> String {
+    match value {
+        ap_csp::Value::String(text) => format!("{text:?}"),
+        ap_csp::Value::List(items) => {
+            let items = items.iter().map(debug_value).collect::<Vec<_>>().join(", ");
+            format!("[{items}]")
+        }
+        _ => value.to_string(),
+    }
+}
+
 struct ApCspHost<'a> {
     io: &'a mut WorkerIo,
     random_state: u64,
@@ -92,7 +103,7 @@ impl ap_csp::Host for ApCspHost<'_> {
             column,
             variables
                 .iter()
-                .map(|(name, value)| (name.clone(), value.to_string())),
+                .map(|(name, value)| (name.clone(), debug_value(value))),
             Some(reason),
         );
         match self.io.await_action(snapshot)? {
@@ -230,6 +241,167 @@ mod tests {
     use crate::features::robot::{RobotFacing, RobotWorld};
     use crate::languages::model::Language;
 
+    #[test]
+    fn debug_values_distinguish_strings_from_list_separators_and_control_characters() {
+        let source = "values ← [\"a, b\", \"line\\nnext\"]\nflag ← true\nDISPLAY(values)";
+        let program = start_shared(
+            Arc::new(source.to_owned()),
+            Language::ApCsp,
+            None,
+            None,
+            true,
+            RobotWorld::default(),
+        );
+        let mut snapshots = Vec::new();
+        loop {
+            match program.events.recv_timeout(Duration::from_secs(5)).unwrap() {
+                ExecutionEvent::Debugger(snapshot) => {
+                    snapshots.push(snapshot);
+                    program.control.send(ControlAction::Step).unwrap();
+                }
+                ExecutionEvent::Finished { result, stopped } => {
+                    result.unwrap();
+                    assert!(!stopped);
+                    break;
+                }
+                _ => {}
+            }
+        }
+        let variables = &snapshots.last().unwrap().variables;
+        let value = |name: &str| {
+            variables
+                .iter()
+                .find(|(key, _)| key == name)
+                .unwrap()
+                .1
+                .as_str()
+        };
+        assert_eq!(value("values"), "[\"a, b\", \"line\\nnext\"]");
+        assert_eq!(value("flag"), "true");
+    }
+
+    #[test]
+    fn selection_loop_and_procedure_steps_match_normal_execution() {
+        let source = r#"// comentário
+PROCEDURE add(amount) {
+  RETURN amount + 1
+}
+values ← [1, 2]
+copy ← values
+values[1] ← add(4)
+REPEAT 2 TIMES {
+  IF (values[1] > 0) {
+    DISPLAY(values[1])
+  }
+}
+DISPLAY(copy)"#;
+        let run = |debugging| {
+            let program = start_shared(
+                Arc::new(source.to_owned()),
+                Language::ApCsp,
+                None,
+                None,
+                debugging,
+                RobotWorld::default(),
+            );
+            let mut snapshots = Vec::new();
+            let mut output = String::new();
+            loop {
+                match program.events.recv_timeout(Duration::from_secs(5)).unwrap() {
+                    ExecutionEvent::Debugger(snapshot) => {
+                        snapshots.push(snapshot);
+                        program.control.send(ControlAction::Step).unwrap();
+                    }
+                    ExecutionEvent::Output(text) => output.push_str(&text),
+                    ExecutionEvent::Finished { result, stopped } => {
+                        result.unwrap();
+                        assert!(!stopped);
+                        break;
+                    }
+                    _ => {}
+                }
+            }
+            (output, snapshots)
+        };
+        let normal = run(false);
+        let debug = run(true);
+        assert!(normal.1.is_empty());
+        assert_eq!(normal.0, debug.0);
+        assert_eq!(debug.0, "5 5 [1, 2] ");
+        let at = |line| {
+            debug
+                .1
+                .iter()
+                .find(|snapshot| snapshot.line == line)
+                .unwrap()
+        };
+        assert_eq!(at(7).column, 1);
+        assert_eq!(at(3).column, 3);
+        assert!(
+            at(3)
+                .variables
+                .iter()
+                .any(|(name, value)| name == "amount" && value == "4")
+        );
+        assert!(
+            at(7)
+                .variables
+                .iter()
+                .any(|(name, value)| name == "values" && value == "[1, 2]")
+        );
+        assert!(
+            at(10)
+                .variables
+                .iter()
+                .any(|(name, value)| name == "values" && value == "[5, 2]")
+        );
+        assert_eq!(
+            debug
+                .1
+                .iter()
+                .filter(|snapshot| snapshot.line == 10)
+                .count(),
+            2
+        );
+    }
+
+    #[test]
+    fn continue_releases_steps_and_stop_cancels_input() {
+        for stop in [false, true] {
+            let program = start_shared(
+                Arc::new("value ← INPUT()\nDISPLAY(value)".to_owned()),
+                Language::ApCsp,
+                None,
+                None,
+                true,
+                RobotWorld::default(),
+            );
+            let mut pauses = 0;
+            let mut output = String::new();
+            loop {
+                match program.events.recv_timeout(Duration::from_secs(5)).unwrap() {
+                    ExecutionEvent::Debugger(_) => {
+                        pauses += 1;
+                        program.control.send(ControlAction::Continue).unwrap();
+                    }
+                    ExecutionEvent::InputRequested(_) if stop => {
+                        program.control.send(ControlAction::Stop).unwrap();
+                    }
+                    ExecutionEvent::InputRequested(_) => program.input.send("olá".into()).unwrap(),
+                    ExecutionEvent::Output(text) => output.push_str(&text),
+                    ExecutionEvent::Finished { result, stopped } => {
+                        result.unwrap();
+                        assert_eq!(stopped, stop);
+                        break;
+                    }
+                    _ => {}
+                }
+            }
+            assert_eq!(pauses, 1);
+            assert_eq!(output, if stop { "" } else { "olá " });
+        }
+    }
+
     fn configured_world() -> RobotWorld {
         RobotWorld::new(2, 3, 1, 0, RobotFacing::North, &[(0, 1)]).unwrap()
     }
@@ -284,6 +456,44 @@ mod tests {
         assert_eq!(debug.3[1].facing(), RobotFacing::East);
         assert!(debug.0.is_obstacle(0, 1));
         assert_eq!(initial, configured_world());
+    }
+
+    #[test]
+    fn blocked_move_ends_execution_without_moving_or_publishing_again() {
+        let run = |debugging| {
+            let program = start_shared(
+                Arc::new("MOVE_FORWARD()\nMOVE_FORWARD()\nDISPLAY(\"unreachable\")".to_owned()),
+                Language::ApCsp,
+                None,
+                None,
+                debugging,
+                configured_world(),
+            );
+            let mut updates = Vec::new();
+            let mut output = String::new();
+            loop {
+                match program.events.recv_timeout(Duration::from_secs(5)).unwrap() {
+                    ExecutionEvent::Debugger(_) => {
+                        program.control.send(ControlAction::Step).unwrap()
+                    }
+                    ExecutionEvent::RobotWorldChanged(world) => updates.push(world),
+                    ExecutionEvent::Output(text) => output.push_str(&text),
+                    ExecutionEvent::Finished { result, stopped } => {
+                        result.unwrap();
+                        assert!(!stopped);
+                        break;
+                    }
+                    _ => {}
+                }
+            }
+            (updates, output)
+        };
+        let normal = run(false);
+        let debug = run(true);
+        assert_eq!(normal, debug);
+        assert_eq!(debug.0.len(), 1);
+        assert_eq!((debug.0[0].row(), debug.0[0].column()), (0, 0));
+        assert!(debug.1.is_empty());
     }
 
     #[test]
