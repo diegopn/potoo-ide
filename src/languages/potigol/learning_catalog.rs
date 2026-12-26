@@ -1,10 +1,6 @@
 use crate::features::learning::catalog::LibraryCallKnowledge;
 use crate::languages::model::SourceCall;
 
-pub(crate) fn is_jerimum_call_candidate(call: &SourceCall) -> bool {
-    lookup_jerimum_call_candidate(call).is_some()
-}
-
 pub(crate) fn lookup_library_call(call: &SourceCall) -> Option<LibraryCallKnowledge> {
     if !call
         .library

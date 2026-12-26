@@ -109,7 +109,7 @@ fn analyze_program_line(
         && let Some(call) = analysis
             .as_mut()
             .and_then(|analysis| analysis.call.as_mut())
-        && matches!(call.member.as_str(), "setColor" | "fillRect" | "drawString")
+        && super::jerimum::GRAPHICS_METHODS.contains(&call.member.as_str())
         && graphics_receiver_at_line(program, line, call.receiver.as_deref())
     {
         call.library = Some("jerimum".to_owned());
@@ -118,9 +118,10 @@ fn analyze_program_line(
 }
 
 fn jerimum_imported(program: &Program) -> bool {
-    program.statements.iter().any(|statement| {
-        matches!(&statement.kind, StmtKind::Import(name) if name.eq_ignore_ascii_case("jerimum"))
-    })
+    program
+        .statements
+        .iter()
+        .any(|statement| matches!(&statement.kind, StmtKind::Import(name) if name == "jerimum"))
 }
 
 fn missing_jerimum_import_diagnostic(
@@ -131,13 +132,10 @@ fn missing_jerimum_import_diagnostic(
         return None;
     }
     let call = analysis.call.as_ref()?;
-    if !super::learning_catalog::is_jerimum_call_candidate(call) {
-        return None;
-    }
     let confirmed_jerimum_call = match (call.receiver.as_deref(), call.member.as_str()) {
-        (Some("jogo"), "iniciar") => call.arguments.len() <= 6,
+        (Some("jogo" | "Jogo"), "iniciar") => call.arguments.len() <= 6,
         (Some("Desenho"), "incluir") => call.arguments.len() == 2,
-        (Some(receiver), "setColor" | "fillRect" | "drawString") => {
+        (Some(receiver), member) if super::jerimum::GRAPHICS_METHODS.contains(&member) => {
             graphics_receiver_at_line(program, analysis.line, Some(receiver))
         }
         _ => false,
@@ -152,7 +150,11 @@ fn missing_jerimum_import_diagnostic(
     })
 }
 
-fn graphics_receiver_at_line(program: &Program, line: usize, receiver: Option<&str>) -> bool {
+pub(super) fn graphics_receiver_at_line(
+    program: &Program,
+    line: usize,
+    receiver: Option<&str>,
+) -> bool {
     let Some(receiver) = receiver else {
         return false;
     };
@@ -160,11 +162,8 @@ fn graphics_receiver_at_line(program: &Program, line: usize, receiver: Option<&s
         let StmtKind::Function(function) = &statement.kind else {
             return false;
         };
-        let FunctionBody::Block(block) = &function.body else {
-            return false;
-        };
-        block.span.start.line <= line
-            && block.span.end.line >= line
+        function.span.start.line <= line
+            && function.span.end.line >= line
             && function.parameters.iter().any(|parameter| {
                 parameter.name == receiver
                     && parameter.annotation.as_ref().is_some_and(|annotation| {
@@ -457,7 +456,7 @@ fn make_call(source: &str, expression: &Expr, callee: &Expr, jerimum_imported: b
     let library = (jerimum_imported
         && matches!(
             (receiver.as_deref(), member),
-            (Some("jogo"), "iniciar") | (Some("Desenho"), "incluir")
+            (Some("jogo" | "Jogo"), "iniciar") | (Some("Desenho"), "incluir")
         ))
     .then(|| "jerimum".to_owned());
     source_call(

@@ -153,11 +153,17 @@ pub(crate) fn library_import_context(
 }
 
 pub(crate) fn library_members(source: &str, cursor: usize, owner: &str) -> &'static [&'static str] {
-    if potigol_jerimum_imported(source, cursor) {
-        potigol_members(owner)
-    } else {
-        &[]
+    if !potigol_jerimum_imported(source, cursor) {
+        return &[];
     }
+    let members = potigol_members(owner);
+    if !members.is_empty() {
+        return members;
+    }
+    if graphics_parameter_at_cursor(source, cursor, owner) {
+        return super::jerimum::GRAPHICS_METHODS;
+    }
+    &[]
 }
 
 pub(crate) fn libraries() -> &'static [&'static str] {
@@ -196,14 +202,28 @@ fn potigol_jerimum_imported(source: &str, cursor: usize) -> bool {
         .char_indices()
         .nth(cursor)
         .map_or(source.len(), |(byte, _)| byte);
-    source[..end]
-        .lines()
-        .any(|line| line.trim() == "use \"jerimum\"")
+    let prefix = &source[..end];
+    let mut offset = 0;
+    for line in prefix.split_inclusive('\n') {
+        offset += line.len();
+        if !line.trim_start().starts_with("use") {
+            continue;
+        }
+        // Parse through the candidate to reject comments, strings and nested imports.
+        if let Ok(program) = potoo_potigol_interpreter::parse(&prefix[..offset])
+            && program.statements.iter().any(|statement| {
+                matches!(&statement.kind, potoo_potigol_interpreter::ast::StmtKind::Import(name) if name == "jerimum")
+            })
+        {
+            return true;
+        }
+    }
+    false
 }
 
 fn potigol_members(owner: &str) -> &'static [&'static str] {
-    match owner.to_lowercase().as_str() {
-        "jogo" => &[
+    match owner {
+        "jogo" | "Jogo" => &[
             "titulo",
             "largura",
             "altura",
@@ -214,7 +234,7 @@ fn potigol_members(owner: &str) -> &'static [&'static str] {
             "projeção_X",
             "projeção_Y",
         ],
-        "teclado" => &[
+        "teclado" | "Teclado" => &[
             "TECLA_ESPACO",
             "TECLA_ENTER",
             "TECLA_PARA_CIMA",
@@ -226,32 +246,54 @@ fn potigol_members(owner: &str) -> &'static [&'static str] {
             "TECLA_S",
             "TECLA_D",
         ],
-        "mouse" => &["BOTAO_ESQUERDO", "BOTAO_DIREITO", "x", "y"],
-        "relógio" | "relogio" => &["agora", "milisegundos"],
-        "desenho" => &["incluir", "desenhe"],
-        "cor" => &["vermelho", "verde", "azul", "color"],
-        "imagem" => &["largura", "altura", "caminho", "buffer", "fatie"],
-        "animacao" | "animação" => &["velocidade", "imagens", "imagem"],
-        "fonte" => &["tamanho"],
-        "som" => &["arquivo", "tocando", "pare"],
-        "musica" | "música" => &[
-            "arquivo", "tocando", "pausado", "pare", "pause", "continue", "feche",
+        "mouse" | "Mouse" => &["BOTAO_ESQUERDO", "BOTAO_DIREITO", "x", "y"],
+        "relógio" | "relogio" | "Relógio" | "Relogio" => &["agora", "milisegundos"],
+        "Desenho" => &["incluir", "desenhe"],
+        "Arquivo" => &["leia"],
+        "Cor" | "cor" => &[
+            "AMARELO",
+            "AZUL",
+            "BRANCO",
+            "CIANO",
+            "CINZA",
+            "CINZA_CLARO",
+            "CINZA_ESCURO",
+            "LARANJA",
+            "MAGENTA",
+            "PRETO",
+            "ROSA",
+            "VERDE",
+            "VERMELHO",
         ],
-        "tela" => &["frame", "canvas"],
-        "graphics2d" => &[
-            "setColor",
-            "getColor",
-            "drawLine",
-            "drawRect",
-            "fillRect",
-            "drawOval",
-            "fillOval",
-            "drawString",
-            "drawImage",
-        ],
+        "Imagem" => &["fatie"],
         _ => &[],
     }
 }
+
+fn graphics_parameter_at_cursor(source: &str, cursor: usize, owner: &str) -> bool {
+    let byte = source
+        .char_indices()
+        .nth(cursor)
+        .map_or(source.len(), |(byte, _)| byte);
+    let start = source[..byte].rfind('\n').map_or(0, |offset| offset + 1);
+    let end = source[byte..]
+        .find('\n')
+        .map_or(source.len(), |offset| byte + offset);
+    let line = source[..start]
+        .bytes()
+        .filter(|byte| *byte == b'\n')
+        .count()
+        + 1;
+    // Replace the incomplete member access while retaining the surrounding scope.
+    let repaired = format!("{}0{}", &source[..start], &source[end..]);
+    potoo_potigol_interpreter::parse(&repaired).is_ok_and(|program| {
+        super::learning::graphics_receiver_at_line(&program, line, Some(owner))
+    })
+}
+
+#[cfg(test)]
+#[path = "completion_tests.rs"]
+mod tests;
 
 pub(crate) static ADAPTER: CompletionAdapter = CompletionAdapter {
     library_import_context: Some(library_import_context),
