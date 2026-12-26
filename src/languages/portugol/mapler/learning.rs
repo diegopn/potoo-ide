@@ -103,7 +103,7 @@ fn analyze_program_line(program: &Program, one_based_line: usize) -> Option<Sour
         return Some(SourceLineAnalysis {
             line: module.line,
             column: module.column,
-            construct: SourceConstruct::Unrecognized,
+            construct: SourceConstruct::Procedure,
             name: Some(module.name.clone()),
             return_type: None,
             parameters: Vec::new(),
@@ -240,14 +240,6 @@ pub(crate) fn profile_declared_array_bounds(
             return None;
         }
         let symbol = source_variable(variable);
-        if symbol.dimensions.is_empty()
-            || symbol
-                .dimensions
-                .iter()
-                .any(|dimension| dimension.lower_bound.is_none() || dimension.upper_bound.is_none())
-        {
-            continue;
-        }
         insert_unique_bounds(
             &mut bounds,
             &mut ambiguous,
@@ -258,6 +250,13 @@ pub(crate) fn profile_declared_array_bounds(
                 .case_sensitive_identifiers,
         );
     }
+    // Scalar declarations also make a repeated name ambiguous.
+    bounds.retain(|_, dimensions| {
+        !dimensions.is_empty()
+            && dimensions
+                .iter()
+                .all(|dimension| dimension.lower_bound.is_some() && dimension.upper_bound.is_some())
+    });
     if is_cancelled() { None } else { Some(bounds) }
 }
 
@@ -267,6 +266,84 @@ mod tests {
     use crate::languages::model::{Language, SourceConstruct, SourceLineAnalysisOutcome};
 
     use super::profile_adapter;
+
+    #[test]
+    fn mapler_analyzes_module_bodies_and_global_vector_bounds() {
+        let source = r#"variaveis
+  i: inteiro;
+  dados: vetor [2..4] de inteiro;
+  mostrar: modulo;
+inicio
+  mostrar;
+fim.
+modulo mostrar;
+  para i de 2 ate 4 passo 1 faca
+    dados[i] <- i;
+    escrever dados[i];
+  fim para;
+fim modulo;
+"#;
+        for (line, construct, name) in [
+            (3, SourceConstruct::VariableDeclaration, None),
+            (6, SourceConstruct::Call, Some("mostrar")),
+            (8, SourceConstruct::Procedure, Some("mostrar")),
+            (9, SourceConstruct::Loop, Some("para")),
+            (10, SourceConstruct::Assignment, Some("dados")),
+            (11, SourceConstruct::Output, Some("escrever")),
+        ] {
+            let outcome = profile_adapter(source, line, &|| false);
+            let SourceLineAnalysisOutcome::Complete {
+                analysis: Some(analysis),
+                diagnostics,
+            } = outcome
+            else {
+                panic!("expected analysis for line {line}: {outcome:?}");
+            };
+            assert!(diagnostics.is_empty());
+            assert_eq!(analysis.construct, construct);
+            assert_eq!(analysis.name.as_deref(), name);
+            if line == 3 {
+                assert_eq!(
+                    analysis.variables[0].dimensions,
+                    vec![crate::languages::model::SourceDimension {
+                        lower_bound: Some(2),
+                        upper_bound: Some(4),
+                    }]
+                );
+            }
+        }
+        let bounds = super::profile_declared_array_bounds(source, "", &|| false).unwrap();
+        assert_eq!(bounds.len(), 1);
+        assert_eq!(bounds["dados"][0].lower_bound, Some(2));
+        assert_eq!(bounds["dados"][0].upper_bound, Some(4));
+        assert!(super::profile_declared_array_bounds(source, "", &|| true).is_none());
+    }
+
+    #[test]
+    fn mapler_does_not_infer_bounds_from_invalid_module_local_declarations() {
+        let source = "variaveis\n  m: modulo;\ninicio\n  m;\nfim.\nmodulo m;\n  dados: vetor [2..4] de inteiro;\nfim modulo;\n";
+        assert!(potoo_mapler_interpreter::parse(source).is_err());
+        assert!(
+            super::profile_declared_array_bounds(source, "", &|| false)
+                .unwrap()
+                .is_empty()
+        );
+        let nested_definition = "variaveis\n  a, b: modulo;\ninicio\n  a;\nfim.\nmodulo a;\n  modulo b;\n  fim modulo;\nfim modulo;\n";
+        assert!(potoo_mapler_interpreter::parse(nested_definition).is_err());
+    }
+
+    #[test]
+    fn mapler_omits_bounds_for_a_vector_with_a_duplicate_scalar_name() {
+        let source =
+            "variaveis\n  dados: vetor [2..4] de inteiro;\n  dados: inteiro;\ninicio\nfim.";
+        let program = potoo_mapler_interpreter::parse(source).unwrap();
+        assert!(potoo_mapler_interpreter::check(&program).is_err());
+        assert!(
+            super::profile_declared_array_bounds(source, "", &|| false)
+                .unwrap()
+                .is_empty()
+        );
+    }
 
     #[test]
     fn recognizes_mapler_output_and_module_calls() {

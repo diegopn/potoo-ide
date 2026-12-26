@@ -90,7 +90,9 @@ pub(crate) fn execute(source: &str, io: &mut WorkerIo) -> Result<(), Vec<Executi
 mod tests {
     use std::time::Duration;
 
-    use crate::features::execution::{ControlAction, ExecutionEvent, start};
+    use crate::features::execution::{
+        ControlAction, DebuggerSnapshot, ExecutionDiagnostic, ExecutionEvent, InputPrompt, start,
+    };
     use crate::languages::model::Language;
 
     const SOURCE: &str = r#"variaveis
@@ -110,6 +112,170 @@ modulo mostrar;
   escrever soma;
 fim modulo;
 "#;
+
+    const NESTED_CALLS: &str = r#"variaveis
+  x: inteiro;
+  dados: vetor [2..4] de inteiro;
+  a, b: modulo;
+inicio
+  ler dados[2];
+  x <- 0;
+  a;
+  a;
+  escrever "Olá;[]", x; // delimitadores no texto
+fim.
+modulo a;
+  b;
+  escrever dados[2];
+fim modulo;
+modulo b;
+  x <- x + 1;
+fim modulo;
+"#;
+
+    struct Run {
+        output: String,
+        prompts: Vec<InputPrompt>,
+        pauses: Vec<DebuggerSnapshot>,
+        result: Result<(), Vec<ExecutionDiagnostic>>,
+        stopped: bool,
+    }
+
+    fn run(
+        source: &str,
+        input: &str,
+        debugging: bool,
+        action: impl Fn(usize) -> ControlAction,
+    ) -> Run {
+        let program = start(source.into(), Language::Mapler, None, None, debugging);
+        let mut output = String::new();
+        let mut prompts = Vec::new();
+        let mut pauses = Vec::new();
+        loop {
+            match program.events.recv_timeout(Duration::from_secs(5)).unwrap() {
+                ExecutionEvent::Output(text) => output.push_str(&text),
+                ExecutionEvent::InputRequested(prompt) => {
+                    prompts.push(prompt);
+                    program.input.send(input.to_owned()).unwrap();
+                }
+                ExecutionEvent::Debugger(snapshot) => {
+                    let command = action(snapshot.line);
+                    pauses.push(snapshot);
+                    program.control.send(command).unwrap();
+                }
+                ExecutionEvent::LineChanged(_) => {}
+                ExecutionEvent::Finished { result, stopped } => {
+                    return Run {
+                        output,
+                        prompts,
+                        pauses,
+                        result,
+                        stopped,
+                    };
+                }
+                event => panic!("unexpected event: {event:?}"),
+            }
+        }
+    }
+
+    #[test]
+    fn mapler_steps_repeated_nested_calls_with_global_values() {
+        let normal = run(NESTED_CALLS, "7", false, |_| unreachable!());
+        let debug = run(NESTED_CALLS, "7", true, |_| ControlAction::Step);
+        assert_eq!(normal.result, debug.result);
+        assert!(debug.result.is_ok());
+        assert!(!normal.stopped && !debug.stopped);
+        assert_eq!(normal.output, "7\n7\nOlá;[]2\n");
+        assert_eq!(debug.output, normal.output);
+        assert_eq!(normal.prompts, debug.prompts);
+        assert_eq!(debug.prompts.len(), 1);
+        assert_eq!(debug.prompts[0].variable_name.as_deref(), Some("dados"));
+        assert_eq!(debug.prompts[0].data_type.as_deref(), Some("inteiro"));
+        assert_eq!(
+            debug
+                .pauses
+                .iter()
+                .map(|pause| (pause.line, pause.column))
+                .collect::<Vec<_>>(),
+            vec![
+                (6, 3),
+                (7, 3),
+                (8, 3),
+                (13, 3),
+                (17, 3),
+                (14, 3),
+                (9, 3),
+                (13, 3),
+                (17, 3),
+                (14, 3),
+                (10, 3)
+            ]
+        );
+        let value = |index: usize, name: &str| {
+            debug.pauses[index]
+                .variables
+                .iter()
+                .find(|(key, _)| key == name)
+                .map(|(_, value)| value.as_str())
+                .unwrap()
+        };
+        assert_eq!(value(0, "x"), "<não inicializada>");
+        assert_eq!(
+            value(1, "dados"),
+            "[2:7, 3:<não inicializado>, 4:<não inicializado>]"
+        );
+        assert_eq!(value(4, "x"), "0");
+        assert_eq!(value(5, "x"), "1");
+        assert_eq!(value(8, "x"), "1");
+        assert_eq!(value(9, "x"), "2");
+        assert!(debug.pauses.iter().all(|pause| pause.source.is_none()));
+    }
+
+    #[test]
+    fn mapler_stops_inside_module_and_restarts_with_fresh_state() {
+        let stopped = run(NESTED_CALLS, "7", true, |line| {
+            if line == 17 {
+                ControlAction::Stop
+            } else {
+                ControlAction::Step
+            }
+        });
+        assert!(stopped.stopped && stopped.result.is_ok());
+        assert_eq!(stopped.pauses.last().unwrap().line, 17);
+        assert!(stopped.output.is_empty());
+        let resumed = run(NESTED_CALLS, "7", true, |line| {
+            if line == 17 {
+                ControlAction::Continue
+            } else {
+                ControlAction::Step
+            }
+        });
+        assert!(!resumed.stopped && resumed.result.is_ok());
+        assert_eq!(resumed.pauses.last().unwrap().line, 17);
+        assert_eq!(resumed.output, "7\n7\nOlá;[]2\n");
+    }
+
+    #[test]
+    fn mapler_preserves_errors_for_invalid_vector_input_and_indices() {
+        for (source, input) in [
+            (NESTED_CALLS.to_owned(), "inválido"),
+            (NESTED_CALLS.replace("ler dados[2]", "ler dados[1]"), "7"),
+            (NESTED_CALLS.replace("ler dados[2]", "ler dados[5]"), "7"),
+        ] {
+            let normal = run(&source, input, false, |_| unreachable!());
+            let debug = run(&source, input, true, |_| ControlAction::Step);
+            assert!(normal.result.is_err());
+            assert_eq!(normal.result, debug.result);
+            assert_eq!(normal.output, debug.output);
+            assert_eq!(normal.prompts, debug.prompts);
+            let diagnostic = &normal.result.as_ref().unwrap_err()[0];
+            assert_eq!(
+                diagnostic.kind,
+                crate::features::execution::DiagnosticKind::Runtime
+            );
+            assert!(diagnostic.location.is_some());
+        }
+    }
 
     #[test]
     fn mapler_executes_vectors_modules_and_input_in_both_modes() {
