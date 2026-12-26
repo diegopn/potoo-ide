@@ -641,6 +641,10 @@ pub(crate) fn execute(source: &str, io: &mut WorkerIo) -> Result<(), Vec<Executi
 }
 
 #[cfg(test)]
+#[path = "runtime_tests.rs"]
+mod runtime_tests;
+
+#[cfg(test)]
 mod tests {
     use super::*;
 

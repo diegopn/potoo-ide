@@ -96,7 +96,7 @@ impl PreparedProgram {
                         call: None,
                     })
                 } else {
-                    analyze_program_line(program, one_based_line)
+                    analyze_program_line(program, source, one_based_line)
                 };
                 SourceLineAnalysisOutcome::Complete {
                     analysis,
@@ -117,7 +117,11 @@ fn to_source_diagnostic(diagnostic: Diagnostic) -> SourceDiagnostic {
     SourceDiagnostic::at_line(kind, diagnostic.message, diagnostic.line, diagnostic.column)
 }
 
-fn analyze_program_line(program: &Program, line: usize) -> Option<SourceLineAnalysis> {
+fn analyze_program_line(
+    program: &Program,
+    source: &str,
+    line: usize,
+) -> Option<SourceLineAnalysis> {
     if let Some(function) = program
         .functions
         .iter()
@@ -126,18 +130,41 @@ fn analyze_program_line(program: &Program, line: usize) -> Option<SourceLineAnal
         return Some(analyze_function(function));
     }
 
+    let mut analysis = None;
     for function in &program.functions {
-        if let Some(mut analysis) = analyze_statement(&function.body, line) {
-            if analysis.construct == SourceConstruct::Return {
-                analysis.return_type = Some(function.return_type.map_or_else(
+        if let Some(mut found) = analyze_statement(&function.body, line) {
+            if found.construct == SourceConstruct::Return {
+                found.return_type = Some(function.return_type.map_or_else(
                     || "vazio".to_owned(),
                     |data_type| type_name(data_type).to_owned(),
                 ));
             }
-            return Some(analysis);
+            analysis = Some(found);
+            break;
         }
     }
-    analyze_statements(&program.statements, line)
+    let mut analysis = analysis.or_else(|| analyze_statements(&program.statements, line))?;
+    if let Some(call) = analysis.call.as_mut() {
+        call.library = call.receiver.as_deref().and_then(|receiver| {
+            program
+                .libraries
+                .iter()
+                .find(|library| {
+                    library.name == receiver || library.alias.as_deref() == Some(receiver)
+                })
+                .map(|library| library.name.clone())
+        });
+        let parsed = crate::features::learning::source_call(
+            source,
+            analysis.line,
+            analysis.column,
+            call.receiver.clone(),
+            call.member.clone(),
+            call.library.clone(),
+        );
+        *call = parsed;
+    }
+    Some(analysis)
 }
 
 fn analyze_function(function: &Function) -> SourceLineAnalysis {
@@ -179,6 +206,11 @@ fn analyze_statements(statements: &[Statement], line: usize) -> Option<SourceLin
 }
 
 fn analyze_statement(statement: &Statement, line: usize) -> Option<SourceLineAnalysis> {
+    // A block's opening brace can be on a line of its own or share a line
+    // with its first statement. Select the contained statement when present.
+    if let StatementKind::Block(statements) = &statement.kind {
+        return analyze_statements(statements, line);
+    }
     if statement.line == line {
         if let StatementKind::Variables(variables) = &statement.kind {
             return Some(SourceLineAnalysis {
@@ -226,7 +258,39 @@ fn analyze_statement(statement: &Statement, line: usize) -> Option<SourceLineAna
             return_type: None,
             parameters: Vec::new(),
             variables: Vec::new(),
-            call: None,
+            call: match &statement.kind {
+                StatementKind::Expression(Expression {
+                    kind: ExpressionKind::Call { callee, .. },
+                    ..
+                }) if matches!(
+                    construct,
+                    SourceConstruct::Call | SourceConstruct::MethodCall
+                ) =>
+                {
+                    match &callee.kind {
+                        ExpressionKind::Variable(name) => {
+                            Some(crate::languages::model::SourceCall {
+                                receiver: None,
+                                member: name.clone(),
+                                arguments: Vec::new(),
+                                library: None,
+                            })
+                        }
+                        ExpressionKind::Member { target, name } => {
+                            expression_name(target).map(|receiver| {
+                                crate::languages::model::SourceCall {
+                                    receiver: Some(receiver),
+                                    member: name.clone(),
+                                    arguments: Vec::new(),
+                                    library: None,
+                                }
+                            })
+                        }
+                        _ => None,
+                    }
+                }
+                _ => None,
+            },
         });
     }
 
@@ -272,17 +336,6 @@ fn expression_construct(expression: &Expression) -> SourceConstruct {
                     || name.eq_ignore_ascii_case("escreval") =>
             {
                 SourceConstruct::Output
-            }
-            ExpressionKind::Member { name, .. }
-                if name.eq_ignore_ascii_case("leia")
-                    || name.eq_ignore_ascii_case("escreva")
-                    || name.eq_ignore_ascii_case("escreval") =>
-            {
-                if name.eq_ignore_ascii_case("leia") {
-                    SourceConstruct::Input
-                } else {
-                    SourceConstruct::Output
-                }
             }
             ExpressionKind::Member { .. } => SourceConstruct::MethodCall,
             _ => SourceConstruct::Call,
@@ -367,6 +420,66 @@ fn type_name(data_type: Type) -> &'static str {
         Type::Character => "caracter",
         Type::String => "cadeia",
         Type::Void => "vazio",
+    }
+}
+
+#[cfg(test)]
+mod selection_tests {
+    use super::*;
+
+    fn selected(source: &str, line: usize) -> Option<SourceLineAnalysis> {
+        let SourceLineAnalysisOutcome::Complete {
+            analysis,
+            diagnostics,
+        } = profile_adapter(source, line, &|| false)
+        else {
+            panic!("expected complete analysis");
+        };
+        assert!(diagnostics.is_empty(), "{diagnostics:?}");
+        analysis
+    }
+
+    #[test]
+    fn studio_nested_library_calls_keep_the_import_and_arguments() {
+        let source = r#"programa {
+  inclua biblioteca Matematica --> m
+  funcao inteiro dobro(inteiro n) {
+    se (n > 0) {
+      m.potencia(2, n)
+    }
+    retorne n
+  }
+  funcao inicio() {}
+}"#;
+        let call = selected(source, 5).unwrap().call.expect("library call");
+        assert_eq!(call.receiver.as_deref(), Some("m"));
+        assert_eq!(call.member, "potencia");
+        assert_eq!(call.library.as_deref(), Some("Matematica"));
+        assert_eq!(call.arguments, ["2", "n"]);
+        assert_eq!(
+            selected(source, 7).unwrap().return_type.as_deref(),
+            Some("inteiro")
+        );
+        assert!(selected(source, 6).is_none());
+    }
+
+    #[test]
+    fn studio_braces_and_comments_do_not_hide_nested_statements() {
+        let source = r#"programa {
+  funcao inicio() {
+    se (verdadeiro)
+    {
+      // ação { }
+      escreva("ação, (x)")
+    }
+  }
+}"#;
+        assert!(selected(source, 4).is_none());
+        assert!(selected(source, 5).is_none());
+        assert_eq!(
+            selected(source, 6).unwrap().construct,
+            SourceConstruct::Output
+        );
     }
 }
 
