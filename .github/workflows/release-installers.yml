@@ -11,6 +11,9 @@ on:
 permissions:
   contents: read
 
+env:
+  POTOO_VALIDATION_ONLY: ${{ github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/develop' }}
+
 jobs:
   linux-native:
     if: github.event_name != 'pull_request' || github.event.pull_request.merged == true
@@ -47,11 +50,13 @@ jobs:
       - name: Build native package
         run: packaging/linux/build-native.sh "${{ matrix.format }}"
       - name: Prepare signing key
+        if: github.event_name != 'workflow_dispatch' || github.ref != 'refs/heads/develop'
         env:
           LINUX_FLATPAK_GPG_PRIVATE_KEY_BASE64: ${{ secrets.LINUX_FLATPAK_GPG_PRIVATE_KEY_BASE64 }}
           EXPECTED_LINUX_GPG_FINGERPRINT: ${{ vars.LINUX_FLATPAK_GPG_FINGERPRINT }}
         run: packaging/linux/prepare-signing.sh
       - name: Sign and verify package
+        if: github.event_name != 'workflow_dispatch' || github.ref != 'refs/heads/develop'
         run: |
           set -euo pipefail
           packages=(target/packages/linux/*.${{ matrix.format }})
@@ -61,6 +66,7 @@ jobs:
         if: always()
         run: packaging/linux/cleanup-signing.sh
       - uses: actions/upload-artifact@v7
+        if: github.event_name != 'workflow_dispatch' || github.ref != 'refs/heads/develop'
         with:
           name: package-linux-${{ matrix.format }}-${{ matrix.arch }}
           path: target/packages/linux/*
@@ -94,11 +100,13 @@ jobs:
           mkdir -p target/packages/linux
           mv "${snaps[0]}" "target/packages/linux/Potoo-IDE-$version-linux-${{ matrix.arch }}.snap"
       - name: Prepare signing key
+        if: github.event_name != 'workflow_dispatch' || github.ref != 'refs/heads/develop'
         env:
           LINUX_FLATPAK_GPG_PRIVATE_KEY_BASE64: ${{ secrets.LINUX_FLATPAK_GPG_PRIVATE_KEY_BASE64 }}
           EXPECTED_LINUX_GPG_FINGERPRINT: ${{ vars.LINUX_FLATPAK_GPG_FINGERPRINT }}
         run: packaging/linux/prepare-signing.sh
       - name: Sign and verify Snap
+        if: github.event_name != 'workflow_dispatch' || github.ref != 'refs/heads/develop'
         run: |
           set -euo pipefail
           packages=(target/packages/linux/*.snap)
@@ -108,6 +116,7 @@ jobs:
         if: always()
         run: packaging/linux/cleanup-signing.sh
       - uses: actions/upload-artifact@v7
+        if: github.event_name != 'workflow_dispatch' || github.ref != 'refs/heads/develop'
         with:
           name: package-linux-snap-${{ matrix.arch }}
           path: target/packages/linux/*
@@ -200,6 +209,7 @@ jobs:
       - name: Install Inno Setup
         run: choco install innosetup --yes --no-progress
       - name: Sign staged Windows runtime
+        if: github.event_name != 'workflow_dispatch' || github.ref != 'refs/heads/develop'
         id: windows_signing
         shell: pwsh
         env:
@@ -219,7 +229,7 @@ jobs:
           $version = (Select-String -Path Cargo.toml -Pattern '^version = "([^"]+)"').Matches[0].Groups[1].Value
           $iscc = "C:\Program Files (x86)\Inno Setup 6\ISCC.exe"
           $arguments = @("/DAppVersion=$version")
-          if ($env:WINDOWS_CODESIGN_SIGNED -ne "true") { throw "Verified signing credentials are required." }
+          if ($env:POTOO_VALIDATION_ONLY -ne "true" -and $env:WINDOWS_CODESIGN_SIGNED -ne "true") { throw "Verified signing credentials are required." }
           if ($env:WINDOWS_CODESIGN_SIGNED -eq "true") {
             $timestampUrl = $env:WINDOWS_CODESIGN_TIMESTAMP_URL
             if (-not $timestampUrl) { $timestampUrl = "http://timestamp.digicert.com" }
@@ -229,7 +239,8 @@ jobs:
           }
           & $iscc @arguments "packaging\windows\PotooIDE.iss"
           if ($LASTEXITCODE -ne 0) { throw "Inno Setup failed." }
-          if ($env:WINDOWS_CODESIGN_SIGNED -ne "true") { throw "Verified signing credentials are required." }
+          Get-Item "target\packages\windows\Potoo-IDE-$version-windows-x64-setup.exe" -ErrorAction Stop | Out-Null
+          if ($env:POTOO_VALIDATION_ONLY -ne "true" -and $env:WINDOWS_CODESIGN_SIGNED -ne "true") { throw "Verified signing credentials are required." }
           if ($env:WINDOWS_CODESIGN_SIGNED -eq "true") {
             $installer = Get-ChildItem "target\packages\windows\Potoo-IDE-$version-windows-x64-setup.exe" -ErrorAction Stop
             $signTool = Get-Command signtool.exe -ErrorAction Stop
@@ -247,6 +258,7 @@ jobs:
           WINDOWS_CODESIGN_THUMBPRINT: ${{ steps.windows_signing.outputs.thumbprint }}
         run: Remove-Item -LiteralPath "Cert:\CurrentUser\My\$env:WINDOWS_CODESIGN_THUMBPRINT" -Force -ErrorAction SilentlyContinue
       - uses: actions/upload-artifact@v7
+        if: github.event_name != 'workflow_dispatch' || github.ref != 'refs/heads/develop'
         with:
           name: package-windows-x64
           path: target/packages/windows/Potoo-IDE-*-windows-x64-setup.exe
@@ -345,6 +357,7 @@ jobs:
       - name: Install Inno Setup
         run: choco install innosetup --yes --no-progress
       - name: Sign staged Windows runtime
+        if: github.event_name != 'workflow_dispatch' || github.ref != 'refs/heads/develop'
         id: windows_signing
         shell: pwsh
         env:
@@ -364,7 +377,7 @@ jobs:
           $version = (Select-String -Path Cargo.toml -Pattern '^version = "([^"]+)"').Matches[0].Groups[1].Value
           $iscc = "C:\Program Files (x86)\Inno Setup 6\ISCC.exe"
           $arguments = @("/DAppVersion=$version", "/DAppArchitecture=arm64", "/DAppAllowedArchitecture=arm64", "/DAppInstallArchitecture=arm64")
-          if ($env:WINDOWS_CODESIGN_SIGNED -ne "true") { throw "Verified signing credentials are required." }
+          if ($env:POTOO_VALIDATION_ONLY -ne "true" -and $env:WINDOWS_CODESIGN_SIGNED -ne "true") { throw "Verified signing credentials are required." }
           if ($env:WINDOWS_CODESIGN_SIGNED -eq "true") {
             $timestampUrl = $env:WINDOWS_CODESIGN_TIMESTAMP_URL
             if (-not $timestampUrl) { $timestampUrl = "http://timestamp.digicert.com" }
@@ -374,7 +387,8 @@ jobs:
           }
           & $iscc @arguments "packaging\windows\PotooIDE.iss"
           if ($LASTEXITCODE -ne 0) { throw "Inno Setup failed for Windows ARM64." }
-          if ($env:WINDOWS_CODESIGN_SIGNED -ne "true") { throw "Verified signing credentials are required." }
+          Get-Item "target\packages\windows\Potoo-IDE-$version-windows-arm64-setup.exe" -ErrorAction Stop | Out-Null
+          if ($env:POTOO_VALIDATION_ONLY -ne "true" -and $env:WINDOWS_CODESIGN_SIGNED -ne "true") { throw "Verified signing credentials are required." }
           if ($env:WINDOWS_CODESIGN_SIGNED -eq "true") {
             $installer = Get-ChildItem "target\packages\windows\Potoo-IDE-$version-windows-arm64-setup.exe" -ErrorAction Stop
             $signTool = Get-Command signtool.exe -ErrorAction Stop
@@ -392,6 +406,7 @@ jobs:
           WINDOWS_CODESIGN_THUMBPRINT: ${{ steps.windows_signing.outputs.thumbprint }}
         run: Remove-Item -LiteralPath "Cert:\CurrentUser\My\$env:WINDOWS_CODESIGN_THUMBPRINT" -Force -ErrorAction SilentlyContinue
       - uses: actions/upload-artifact@v7
+        if: github.event_name != 'workflow_dispatch' || github.ref != 'refs/heads/develop'
         with:
           name: package-windows-arm64
           path: target/packages/windows/Potoo-IDE-*-windows-arm64-setup.exe
@@ -399,6 +414,7 @@ jobs:
           retention-days: 14
 
   assemble:
+    if: github.event_name != 'workflow_dispatch' || github.ref != 'refs/heads/develop'
     name: Assemble release archive
     needs: [linux-native, linux-snap, windows-installer, windows-arm64-installer]
     runs-on: ubuntu-24.04
@@ -441,6 +457,7 @@ jobs:
         if: always()
         run: packaging/linux/cleanup-signing.sh
       - uses: actions/upload-artifact@v7
+        if: github.event_name != 'workflow_dispatch' || github.ref != 'refs/heads/develop'
         with:
           name: release-assets
           path: release-assets/*

@@ -4,7 +4,7 @@ The release workflow builds Linux x86_64 and ARM64 DEB, RPM and Snap packages an
 
 ## Validation
 
-Run **Build installers** manually to build and verify packages without publishing. The workflow also runs after a merged pull request to `main` titled `Release v…` or a push of a matching `v*` tag. Only those release events publish a GitHub release. Changes on `develop` do not publish anything.
+Run **Build installers** manually on `develop` to compile and check temporary installers without signing, uploading or publishing them. This validation does not verify signatures. Manual runs on other refs require signing and upload verified artifacts only. The workflow also runs after a merged pull request to `main` titled `Release v…` or a push of a matching `v*` tag. Only those release events publish a GitHub release. Changes on `develop` do not publish anything.
 
 Linux packages receive detached GPG signatures. The release includes the public key, signed checksums and the signatures. Compare the fingerprint in the release notes with a trusted copy before verifying:
 
