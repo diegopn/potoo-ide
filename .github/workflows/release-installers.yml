@@ -2,90 +2,115 @@ name: Build installers
 
 on:
   pull_request:
-    branches:
-      - main
-    types:
-      - closed
+    branches: [main]
+    types: [closed]
   push:
-    tags:
-      - "v*"
+    tags: ["v*"]
   workflow_dispatch:
 
 permissions:
   contents: read
 
 jobs:
-  linux-flatpak:
+  linux-native:
     if: github.event_name != 'pull_request' || github.event.pull_request.merged == true
-    name: Linux ${{ matrix.arch }} Flatpak
+    name: Linux ${{ matrix.arch }} ${{ matrix.format }}
     runs-on: ${{ matrix.runner }}
-    outputs:
-      signed: ${{ steps.linux_signing.outputs.signed }}
-      fingerprint: ${{ steps.linux_signing.outputs.fingerprint }}
+    container: ${{ matrix.image }}
+    defaults:
+      run:
+        shell: bash
     strategy:
       fail-fast: false
       matrix:
         include:
-          - arch: x86_64
-            runner: ubuntu-24.04
-          - arch: aarch64
-            runner: ubuntu-24.04-arm
-    env:
-      FLATPAK_ARCH: ${{ matrix.arch }}
+          - {format: deb, image: "ubuntu:26.04", arch: x86_64, runner: ubuntu-24.04}
+          - {format: rpm, image: "fedora:44", arch: x86_64, runner: ubuntu-24.04}
+          - {format: deb, image: "ubuntu:26.04", arch: aarch64, runner: ubuntu-24.04-arm}
+          - {format: rpm, image: "fedora:44", arch: aarch64, runner: ubuntu-24.04-arm}
     steps:
+      - name: Install Debian build tools
+        if: matrix.format == 'deb'
+        run: |
+          apt-get update
+          apt-get install --yes ca-certificates curl git build-essential pkg-config python3 \
+            libgtk-4-dev libgtksourceview-5-dev libfontconfig1-dev dpkg-dev gnupg
+      - name: Install RPM build tools
+        if: matrix.format == 'rpm'
+        run: |
+          dnf install -y ca-certificates curl git gcc gcc-c++ pkgconf-pkg-config python3 \
+            gtk4-devel gtksourceview5-devel fontconfig-devel rpm-build gnupg2
       - uses: actions/checkout@v7
-      - name: Install Flatpak tooling
-        run: |
-          set -euo pipefail
-          apt_with_retry() {
-            local mirror_list=/etc/apt/apt-mirrors.txt
-            local attempt=1
-            while (( attempt <= 3 )); do
-              if sudo timeout --kill-after=10 180 apt-get -o Acquire::Retries=3 "$@"; then
-                return 0
-              fi
-              echo "apt-get attempt ${attempt}/3 failed: $*" >&2
-              if (( attempt < 3 )) && [[ -s "$mirror_list" ]]; then
-                local first_mirror
-                first_mirror="$(head -n 1 "$mirror_list")"
-                {
-                  tail -n +2 "$mirror_list"
-                  printf '%s\n' "$first_mirror"
-                } | sudo tee "$mirror_list" >/dev/null
-              fi
-              ((attempt += 1))
-            done
-            return 1
-          }
-          apt_with_retry update
-          apt_with_retry install --yes flatpak flatpak-builder
-      - name: Install GNOME runtime and SDK
-        run: |
-          flatpak remote-add --user --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo
-          flatpak install --user --assumeyes --noninteractive flathub \
-            org.gnome.Platform//51 \
-            org.gnome.Sdk//51 \
-            org.freedesktop.Sdk.Extension.rust-stable//26.08
-      - name: Prepare Linux Flatpak signing
-        id: linux_signing
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          toolchain: 1.93.0
+      - name: Build native package
+        run: packaging/linux/build-native.sh "${{ matrix.format }}"
+      - name: Prepare signing key
         env:
           LINUX_FLATPAK_GPG_PRIVATE_KEY_BASE64: ${{ secrets.LINUX_FLATPAK_GPG_PRIVATE_KEY_BASE64 }}
           EXPECTED_LINUX_GPG_FINGERPRINT: ${{ vars.LINUX_FLATPAK_GPG_FINGERPRINT }}
         run: packaging/linux/prepare-signing.sh
-      - name: Build and smoke-check Flatpak bundle
+      - name: Sign and verify package
         run: |
-          packaging/linux/build-flatpak.sh
-          bundle="target/packages/linux-${FLATPAK_ARCH}/Potoo-IDE-$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -n1)-linux-${FLATPAK_ARCH}.flatpak"
-          flatpak --user install --assumeyes --noninteractive --bundle --gpg-file="${POTOO_FLATPAK_GPG_PUBLIC_KEY:?}" "$bundle"
-          app_location="$(flatpak --user info --show-location io.github.diegopn.potooide)"
-          test -x "$app_location/files/bin/potoo-ide"
-      - name: Remove Linux Flatpak signing key
+          set -euo pipefail
+          packages=(target/packages/linux/*.${{ matrix.format }})
+          [[ ${#packages[@]} == 1 ]]
+          packaging/linux/sign-package.sh "${packages[0]}"
+      - name: Remove signing key
         if: always()
         run: packaging/linux/cleanup-signing.sh
       - uses: actions/upload-artifact@v7
         with:
-          name: package-linux-${{ matrix.arch }}
-          path: target/packages/linux-${{ matrix.arch }}/Potoo-IDE-*-linux-${{ matrix.arch }}.flatpak
+          name: package-linux-${{ matrix.format }}-${{ matrix.arch }}
+          path: target/packages/linux/*
+          if-no-files-found: error
+          retention-days: 14
+
+  linux-snap:
+    if: github.event_name != 'pull_request' || github.event.pull_request.merged == true
+    name: Linux ${{ matrix.arch }} Snap
+    runs-on: ${{ matrix.runner }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {arch: x86_64, runner: ubuntu-24.04}
+          - {arch: aarch64, runner: ubuntu-24.04-arm}
+    steps:
+      - uses: actions/checkout@v7
+      - name: Check store metadata
+        run: python3 packaging/linux/sync-metadata.py --check
+      - uses: canonical/craft-actions/snapcraft/pack@v1
+        id: snap
+      - name: Name Snap for release
+        env:
+          SNAPS: ${{ steps.snap.outputs.snaps }}
+        run: |
+          set -euo pipefail
+          read -ra snaps <<< "$SNAPS"
+          [[ ${#snaps[@]} == 1 && -s "${snaps[0]}" ]]
+          version="$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -n1)"
+          mkdir -p target/packages/linux
+          mv "${snaps[0]}" "target/packages/linux/Potoo-IDE-$version-linux-${{ matrix.arch }}.snap"
+      - name: Prepare signing key
+        env:
+          LINUX_FLATPAK_GPG_PRIVATE_KEY_BASE64: ${{ secrets.LINUX_FLATPAK_GPG_PRIVATE_KEY_BASE64 }}
+          EXPECTED_LINUX_GPG_FINGERPRINT: ${{ vars.LINUX_FLATPAK_GPG_FINGERPRINT }}
+        run: packaging/linux/prepare-signing.sh
+      - name: Sign and verify Snap
+        run: |
+          set -euo pipefail
+          packages=(target/packages/linux/*.snap)
+          [[ ${#packages[@]} == 1 ]]
+          packaging/linux/sign-package.sh "${packages[0]}"
+      - name: Remove signing key
+        if: always()
+        run: packaging/linux/cleanup-signing.sh
+      - uses: actions/upload-artifact@v7
+        with:
+          name: package-linux-snap-${{ matrix.arch }}
+          path: target/packages/linux/*
           if-no-files-found: error
           retention-days: 14
 
@@ -373,132 +398,9 @@ jobs:
           if-no-files-found: error
           retention-days: 14
 
-  macos-arm64-installer:
-    if: github.event_name != 'pull_request' || github.event.pull_request.merged == true
-    name: macOS Apple Silicon installer
-    runs-on: macos-15
-    outputs:
-      signed: ${{ steps.apple_signing.outputs.signed }}
-      notarized: ${{ steps.apple_notarization.outputs.notarized }}
-    env:
-      MACOS_ARCH: arm64
-    steps:
-      - uses: actions/checkout@v7
-      - uses: melusina-org/setup-macports@v1
-        with:
-          parameters: .github/parameters/setup-macports.yaml
-      - name: Install GTK and media runtimes
-        run: sudo port install gtk4 gtksourceview5 adwaita-icon-theme gstreamer1 gstreamer1-gst-plugins-base gstreamer1-gst-plugins-good gstreamer1-gst-libav
-      - uses: dtolnay/rust-toolchain@stable
-        with:
-          targets: aarch64-apple-darwin
-      - name: Check application
-        env:
-          MACOSX_DEPLOYMENT_TARGET: "13.0"
-          GTK_PREFIX: /opt/local
-        run: |
-          cargo check --locked --target aarch64-apple-darwin
-      - name: Stage Apple Silicon application bundle
-        env:
-          MACOSX_DEPLOYMENT_TARGET: "13.0"
-          GTK_PREFIX: /opt/local
-        run: packaging/macos/stage-runtime.sh
-      - name: Prepare Apple signing credentials
-        id: apple_signing
-        env:
-          APPLE_DEVELOPER_ID_P12_BASE64: ${{ secrets.APPLE_DEVELOPER_ID_P12_BASE64 }}
-          APPLE_DEVELOPER_ID_P12_PASSWORD: ${{ secrets.APPLE_DEVELOPER_ID_P12_PASSWORD }}
-          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
-          APPLE_NOTARY_API_KEY_ID: ${{ secrets.APPLE_NOTARY_API_KEY_ID }}
-          APPLE_NOTARY_API_ISSUER_ID: ${{ secrets.APPLE_NOTARY_API_ISSUER_ID }}
-          APPLE_NOTARY_API_PRIVATE_KEY_BASE64: ${{ secrets.APPLE_NOTARY_API_PRIVATE_KEY_BASE64 }}
-        run: packaging/macos/prepare-signing.sh
-      - name: Sign Apple Silicon application bundle
-        if: steps.apple_signing.outputs.signed == 'true'
-        run: packaging/macos/sign-app.sh "target/packages/macos-arm64/stage/Potoo IDE.app"
-      - name: Build Apple Silicon DMG
-        env:
-          POTOO_MACOS_SIGNED: ${{ steps.apple_signing.outputs.signed }}
-          POTOO_SKIP_STAGING: "true"
-        run: packaging/macos/build-dmg.sh
-      - name: Sign and notarize Apple Silicon DMG
-        id: apple_notarization
-        run: |
-          version="$(sed -n 's/^version = \"\(.*\)\"/\1/p' Cargo.toml | head -n1)"
-          packaging/macos/notarize-dmg.sh "target/packages/macos-arm64/Potoo-IDE-${version}-macos-arm64.dmg"
-          echo "notarized=true" >> "$GITHUB_OUTPUT"
-      - name: Validate Apple Silicon app bundle
-        env:
-          POTOO_MACOS_SIGNED: ${{ steps.apple_signing.outputs.signed }}
-          EXPECTED_APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
-        run: |
-          app="target/packages/macos-arm64/stage/Potoo IDE.app"
-          contents="$app/Contents"
-          frameworks="$contents/Frameworks"
-          resources="$contents/Resources"
-          executable="$contents/MacOS/PotooIDE"
-          plutil -lint "$contents/Info.plist"
-          test "$(lipo -archs "$executable")" = "arm64"
-          otool -l "$executable" | grep -Fq 'path @executable_path/../Frameworks '
-          while IFS= read -r -d '' binary; do
-            file "$binary" | grep -q 'Mach-O' || continue
-            test "$(lipo -archs "$binary")" = "arm64" || {
-              echo "Bundled macOS binary is not arm64: $binary" >&2
-              exit 1
-            }
-            own_install_name=""
-            if [[ "$binary" == *.dylib ]]; then
-              own_install_name="@rpath/$(basename "$binary")"
-            fi
-            while IFS= read -r dependency; do
-              [[ -n "$own_install_name" && "$dependency" == "$own_install_name" ]] && continue
-              case "$dependency" in
-                /System/Library/*|/usr/lib/*|/Library/Apple/System/*) ;;
-                @rpath/*)
-                  library="${dependency#@rpath/}"
-                  test -f "$frameworks/$library" || {
-                    echo "Bundled macOS dependency not found: $dependency (from $binary)" >&2
-                    exit 1
-                  }
-                  ;;
-                *)
-                  echo "Non-relocatable macOS dependency: $dependency (from $binary)" >&2
-                  exit 1
-                  ;;
-              esac
-            done < <(otool -L "$binary" | tail -n +2 | awk '{print $1}')
-          done < <(find "$contents" -type f -print0)
-          shopt -s nullglob
-          loaders=("$resources/lib/gdk-pixbuf-2.0/2.10.0/loaders/"*.so)
-          test "${#loaders[@]}" -gt 0
-          DYLD_LIBRARY_PATH="$frameworks${DYLD_LIBRARY_PATH:+:$DYLD_LIBRARY_PATH}" \
-            "$contents/MacOS/gdk-pixbuf-query-loaders" "${loaders[@]}" >/dev/null
-          dmg=(target/packages/macos-arm64/Potoo-IDE-*-macos-arm64.dmg)
-          hdiutil verify "${dmg[0]}"
-          test -x "$contents/MacOS/PotooIDE"
-          test "$POTOO_MACOS_SIGNED" = true
-          : "${EXPECTED_APPLE_TEAM_ID:?}"
-          codesign --verify --deep --strict --verbose=2 -R "anchor apple generic and certificate leaf[subject.OU] = \"$EXPECTED_APPLE_TEAM_ID\"" "$app"
-          codesign --verify --strict --verbose=2 -R "anchor apple generic and certificate leaf[subject.OU] = \"$EXPECTED_APPLE_TEAM_ID\"" "${dmg[0]}"
-          xcrun stapler validate "${dmg[0]}"
-      - name: Remove Apple signing credentials
-        if: always()
-        run: packaging/macos/cleanup-signing.sh
-      - uses: actions/upload-artifact@v7
-        with:
-          name: package-macos-arm64
-          path: target/packages/macos-arm64/Potoo-IDE-*-macos-arm64.dmg
-          if-no-files-found: error
-          retention-days: 14
-
   assemble:
-    if: always() && needs.linux-flatpak.result == 'success' && needs.windows-installer.result == 'success' && needs.windows-arm64-installer.result == 'success' && needs.macos-arm64-installer.result == 'success'
     name: Assemble release archive
-    needs:
-      - linux-flatpak
-      - windows-installer
-      - windows-arm64-installer
-      - macos-arm64-installer
+    needs: [linux-native, linux-snap, windows-installer, windows-arm64-installer]
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v7
@@ -507,109 +409,35 @@ jobs:
           pattern: package-*
           path: package-files
           merge-multiple: true
-      - name: Prepare Linux release signature
-        id: release_signing
+      - name: Prepare release signing key
         env:
           LINUX_FLATPAK_GPG_PRIVATE_KEY_BASE64: ${{ secrets.LINUX_FLATPAK_GPG_PRIVATE_KEY_BASE64 }}
           EXPECTED_LINUX_GPG_FINGERPRINT: ${{ vars.LINUX_FLATPAK_GPG_FINGERPRINT }}
         run: packaging/linux/prepare-signing.sh
-      - name: Build Figshare archive and release checksums
-        env:
-          LINUX_SIGNED: ${{ needs.linux-flatpak.outputs.signed }}
-          LINUX_GPG_FINGERPRINT: ${{ needs.linux-flatpak.outputs.fingerprint }}
-          MACOS_SIGNED: ${{ needs['macos-arm64-installer'].outputs.signed }}
-          MACOS_NOTARIZED: ${{ needs['macos-arm64-installer'].outputs.notarized }}
-          WINDOWS_X64_SIGNED: ${{ needs.windows-installer.outputs.signed }}
-          WINDOWS_ARM64_SIGNED: ${{ needs['windows-arm64-installer'].outputs.signed }}
+      - name: Verify packages and create signed checksums
         run: |
           set -euo pipefail
-          [[ "$LINUX_SIGNED" == true && "$WINDOWS_X64_SIGNED" == true &&
-             "$WINDOWS_ARM64_SIGNED" == true && "$MACOS_SIGNED" == true &&
-             "$MACOS_NOTARIZED" == true ]] || {
-            echo "All platform signatures and notarization must be verified." >&2
-            exit 1
-          }
-          [[ "$LINUX_GPG_FINGERPRINT" == "$POTOO_FLATPAK_GPG_FINGERPRINT" ]] || {
-            echo "Linux signing identity differs between build and assembly." >&2
-            exit 1
-          }
           version="$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -n1)"
-          platforms=()
-          macos_note=""
-          windows_note=""
-          linux_note=""
-          for package in package-files/Potoo-IDE-*; do
-            case "$package" in
-              *-windows-x64-setup.exe) platforms+=("Windows x64") ;;
-              *-windows-arm64-setup.exe) platforms+=("Windows ARM64") ;;
-              *-macos-arm64.dmg)
-                platforms+=("Apple Silicon macOS")
-                ;;
-              *-linux-x86_64.flatpak) platforms+=("Linux x86_64 (Flatpak)") ;;
-              *-linux-aarch64.flatpak) platforms+=("Linux ARM64 (Flatpak)") ;;
-            esac
+          for suffix in linux-{x86_64,aarch64}.{deb,rpm,snap} windows-x64-setup.exe windows-arm64-setup.exe; do
+            test -s "package-files/Potoo-IDE-$version-$suffix"
           done
-          for suffix in windows-x64-setup.exe windows-arm64-setup.exe macos-arm64.dmg linux-x86_64.flatpak linux-aarch64.flatpak; do
-            files=(package-files/Potoo-IDE-*-"$suffix")
-            [[ ${#files[@]} == 1 && -s "${files[0]}" ]] || {
-              echo "Expected one installer for $suffix." >&2
-              exit 1
-            }
+          for arch in x86_64 aarch64; do
+          for extension in deb rpm snap; do
+            package="package-files/Potoo-IDE-$version-linux-$arch.$extension"
+            status="$(gpg --homedir "$POTOO_FLATPAK_GPG_HOME" --batch --status-fd 1 --verify "$package.asc" "$package")"
+            printf '%s\n' "$status" | awk -v expected="$POTOO_FLATPAK_GPG_FINGERPRINT" '$2 == "VALIDSIG" && ($3 == expected || $NF == expected) { valid = 1 } END { exit !valid }'
           done
-          [[ ${#platforms[@]} == 5 ]] || { echo "Unexpected installer set." >&2; exit 1; }
-          macos_note="The macOS Apple Silicon app is signed with Developer ID and notarized."
-          windows_note="The Windows x64 and ARM64 installers are code-signed."
-          linux_note="The Linux Flatpak bundles and SHA256SUMS are GPG-signed. Key fingerprint: ${LINUX_GPG_FINGERPRINT}."
-          checksum_note="Import Potoo-IDE-release-signing-key.asc, compare its fingerprint with this release note, run gpg --verify SHA256SUMS.asc SHA256SUMS, then verify the download hashes."
-          if ((${#platforms[@]} == 0)); then
-            echo "No installer packages were downloaded." >&2
-            exit 1
-          fi
-          platform_list="$(printf '%s, ' "${platforms[@]}")"
-          platform_list="${platform_list%, }"
-          archive_root="figshare-package"
-          release_root="release-assets"
-          mkdir -p "$archive_root" "$release_root"
-          cp package-files/Potoo-IDE-* "$archive_root/"
-          cp README.md LICENSE "$archive_root/"
-          write_signed_checksums() {
-            local directory="$1"
-            (
-              cd "$directory"
-              if [[ "$LINUX_SIGNED" == "true" ]]; then
-                gpg --homedir "$POTOO_FLATPAK_GPG_HOME" --batch --armor \
-                  --export "$LINUX_GPG_FINGERPRINT" > Potoo-IDE-release-signing-key.asc
-              fi
-              sha256sum Potoo-IDE-* > SHA256SUMS
-              if [[ "$LINUX_SIGNED" == "true" ]]; then
-                gpg --homedir "$POTOO_FLATPAK_GPG_HOME" --batch --armor \
-                  --detach-sign --local-user "$LINUX_GPG_FINGERPRINT" \
-                  --output SHA256SUMS.asc SHA256SUMS
-                gpg --homedir "$POTOO_FLATPAK_GPG_HOME" --batch \
-                  --verify SHA256SUMS.asc SHA256SUMS
-              fi
-            )
-          }
-          write_signed_checksums "$archive_root"
-          (cd "$archive_root" && zip -9 -r "../Potoo-IDE-${version}-installers.zip" .)
-          cp package-files/Potoo-IDE-* "$release_root/"
-          cp "Potoo-IDE-${version}-installers.zip" "$release_root/"
-          cp README.md LICENSE "$release_root/"
-          write_signed_checksums "$release_root"
-          (
-            cd "$release_root"
-            cat > RELEASE_NOTES.md <<EOF
-          Potoo IDE ${version} installers for ${platform_list}.
-
-          ${macos_note}
-          ${windows_note}
-          ${linux_note}
-          The Flatpak single-file bundle downloads its GNOME 51 runtime from Flathub if it is not already installed.
-
-          See README.md in this release for installation steps. ${checksum_note}
-          EOF
-          )
-      - name: Remove Linux release signing key
+          done
+          mkdir release-assets
+          cp package-files/Potoo-IDE-* release-assets/
+          cp README.md LICENSE release-assets/
+          cd release-assets
+          gpg --homedir "$POTOO_FLATPAK_GPG_HOME" --batch --armor --export "$POTOO_FLATPAK_GPG_FINGERPRINT" > Potoo-IDE-release-signing-key.asc
+          sha256sum Potoo-IDE-* > SHA256SUMS
+          gpg --homedir "$POTOO_FLATPAK_GPG_HOME" --batch --armor --detach-sign --local-user "$POTOO_FLATPAK_GPG_FINGERPRINT" --output SHA256SUMS.asc SHA256SUMS
+          gpg --homedir "$POTOO_FLATPAK_GPG_HOME" --batch --verify SHA256SUMS.asc SHA256SUMS
+          printf 'Potoo IDE %s installers for Linux x86_64 and ARM64 and Windows x64 and ARM64.\n\nLinux packages and SHA256SUMS have detached GPG signatures. Verify the key fingerprint through a trusted channel: %s. Windows installers are Authenticode-signed.\n' "$version" "$POTOO_FLATPAK_GPG_FINGERPRINT" > RELEASE_NOTES.md
+      - name: Remove signing key
         if: always()
         run: packaging/linux/cleanup-signing.sh
       - uses: actions/upload-artifact@v7
@@ -678,3 +506,55 @@ jobs:
                 --verify-tag
             fi
           fi
+
+  publish-snap:
+    name: Publish Snap Store release
+    needs: publish
+    if: needs.publish.result == 'success' && vars.PUBLISH_SNAP == 'true'
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        arch: [x86_64, aarch64]
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: release-assets
+          path: release-assets
+      - name: Verify release signature
+        id: verified_snap
+        env:
+          EXPECTED_FINGERPRINT: ${{ vars.LINUX_FLATPAK_GPG_FINGERPRINT }}
+        run: |
+          set -euo pipefail
+          : "${EXPECTED_FINGERPRINT:?}"
+          gpg --batch --import release-assets/Potoo-IDE-release-signing-key.asc
+          actual="$(gpg --with-colons --show-keys release-assets/Potoo-IDE-release-signing-key.asc | awk -F: '$1 == "fpr" {print $10; exit}')"
+          [[ "$actual" == "$EXPECTED_FINGERPRINT" ]]
+          snaps=(release-assets/*-linux-${{ matrix.arch }}.snap)
+          [[ ${#snaps[@]} == 1 ]]
+          status="$(gpg --batch --status-fd 1 --verify "${snaps[0]}.asc" "${snaps[0]}")"
+          printf '%s\n' "$status" | awk -v expected="$EXPECTED_FINGERPRINT" '$2 == "VALIDSIG" && ($3 == expected || $NF == expected) {valid=1} END {exit !valid}'
+          echo "path=${snaps[0]}" >> "$GITHUB_OUTPUT"
+      - uses: snapcore/action-publish@v1
+        env:
+          SNAPCRAFT_STORE_CREDENTIALS: ${{ secrets.SNAPCRAFT_STORE_CREDENTIALS }}
+        with:
+          snap: ${{ steps.verified_snap.outputs.path }}
+          release: stable
+
+  notify-flatpark:
+    name: Notify FlatPark
+    needs: publish
+    if: needs.publish.result == 'success' && vars.PUBLISH_FLATPARK == 'true'
+    continue-on-error: true
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+      - name: Read release version
+        id: version
+        run: echo "tag=v$(python3 -c 'import tomllib; print(tomllib.load(open("Cargo.toml", "rb"))["package"]["version"])')" >> "$GITHUB_OUTPUT"
+      - uses: flatpark/publish-action@v1
+        with:
+          app-id: io.github.diegopn.potooide
+          tag: ${{ steps.version.outputs.tag }}

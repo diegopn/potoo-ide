@@ -112,33 +112,18 @@ These extension choices record the current naming plan for possible integrations
 
 ## Install
 
+Download the [latest release](https://github.com/diegopn/potoo-ide/releases/latest). The 0.5.0 release workflow prepares these packages.
+
 | Platform | Package |
 | --- | --- |
-| Linux x86_64 | GPG-signed Flatpak bundle with a signed checksum manifest. If needed, [set up Flatpak](https://flatpak.org/setup) first. |
-| Linux ARM64 | GPG-signed Flatpak bundle with a signed checksum manifest. If needed, [set up Flatpak](https://flatpak.org/setup) first. |
-| Windows x64 | Authenticode-signed setup installer with the GTK, GtkSourceView, and GStreamer runtime files. SmartScreen may still warn about new downloads. |
-| Windows ARM64 | Authenticode-signed setup installer with the GTK, GtkSourceView, and GStreamer runtime files. SmartScreen may still warn about new downloads. |
-| macOS Apple Silicon (ARM64) | Developer ID-signed and notarized DMG installer. |
-| macOS Intel | Installer is not available yet. |
+| Linux x86_64 | DEB, RPM and Snap |
+| Linux ARM64 | DEB, RPM and Snap |
+| Windows x64 | Authenticode-signed setup installer |
+| Windows ARM64 | Authenticode-signed setup installer |
 
-Release v0.3.0 predates this signing setup. Starting with v0.3.1, the release workflow requires every available installer to pass its platform signature checks before publishing.
+Linux packages require GTK 4.20 or newer when installed natively. Verify the signed checksums using the instructions in [release signing](.github/RELEASE_SIGNING.md).
 
-Download the [latest release](https://github.com/diegopn/potoo-ide/releases/latest). To install the Linux bundle:
-
-```sh
-flatpak install --user --bundle ./Potoo-IDE-<version>-linux-<arch>.flatpak
-flatpak run io.github.diegopn.potooide
-```
-
-For `<arch>`, use `x86_64` or `aarch64` to match your Linux computer.
-
-The first Flatpak installation may download the GNOME 51 runtime. Release downloads include a signed `SHA256SUMS` manifest. Verify its GPG signature and compare the key fingerprint with the release notes before checking the file hashes:
-
-```sh
-gpg --import Potoo-IDE-release-signing-key.asc
-gpg --verify SHA256SUMS.asc SHA256SUMS
-sha256sum -c SHA256SUMS
-```
+Snap Store and FlatPark listings are pending. FlatPark uses the official DEB release as its download. The local Flatpak manifest remains available for development.
 
 ## Building from source on Linux
 

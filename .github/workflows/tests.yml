@@ -18,6 +18,9 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
+      - name: Check package metadata and staging
+        run: bash packaging/linux/tests/test-package-metadata.sh
+
       - name: Check macOS runtime dependency resolution
         run: bash packaging/macos/tests/test-runtime-closure.sh
 

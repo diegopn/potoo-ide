@@ -1,0 +1,68 @@
+name: potoo-ide
+base: core26
+adopt-info: potoo-ide
+title: Potoo IDE
+# BEGIN APPSTREAM METADATA
+summary: "Learn programming with algorithms"
+description: |
+  Potoo IDE is a desktop workspace for students and teachers learning programming logic. Create projects, write algorithms and follow program execution in one application.
+
+  Features
+
+  - Create projects with a language wizard and organize source files.
+  - Edit code with syntax highlighting and suggestions where supported.
+  - Run programs, inspect diagnostics and explore contextual learning guidance.
+  - Step through execution and inspect values. Supported simulators and graphics appear alongside the program.
+
+  Supported profiles include Portugol Studio 2.0, VisuAlg, G-Portugol, Portugol Mapler, Calango, Potigol, PSeInt, SL/SLE, AP CSP pseudocode, Glossa, Cambridge pseudocode, AlgoBox and LSE. AP CSP and Cambridge are educational pseudocode notations.
+
+  The interface is available in English, Brazilian Portuguese, Spanish, French, Russian, Arabic, German and Greek. Potoo IDE is distributed under GPL-3.0-or-later.
+# END APPSTREAM METADATA
+license: GPL-3.0-or-later
+icon: data/icons/hicolor/scalable/apps/io.github.diegopn.potooide.svg
+website:
+  - https://diegopn.github.io/potoo-site/
+  - https://diegopn.github.io/potoo-site/manual/
+source-code: https://github.com/diegopn/potoo-ide
+issues: https://github.com/diegopn/potoo-ide/issues
+contact: https://diegopn.github.io/#contato
+donation: https://github.com/sponsors/diegopn
+grade: stable
+confinement: strict
+
+apps:
+  potoo-ide:
+    command: bin/potoo-ide-launch
+    desktop: usr/share/applications/io.github.diegopn.potooide.desktop
+    extensions: [gnome]
+    plugs: [home, removable-media, network]
+
+parts:
+  potoo-ide:
+    plugin: nil
+    source: .
+    build-packages:
+      - build-essential
+      - ca-certificates
+      - curl
+      - git
+      - pkg-config
+      - python3
+      - libgtk-4-dev
+      - libgtksourceview-5-dev
+      - libfontconfig1-dev
+    stage-packages:
+      - libgtksourceview-5-0
+      - libgstreamer1.0-0
+      - gstreamer1.0-plugins-base
+      - gstreamer1.0-plugins-good
+      - gstreamer1.0-libav
+    override-build: |
+      set -eu
+      export RUSTUP_HOME="$CRAFT_PART_BUILD/rustup" CARGO_HOME="$CRAFT_PART_BUILD/cargo"
+      curl -fsSL https://sh.rustup.rs | sh -s -- -y --profile minimal --default-toolchain 1.93.0
+      export PATH="$CARGO_HOME/bin:$PATH"
+      cargo build --locked --release
+      packaging/linux/stage-app.sh "$CRAFT_PART_INSTALL/usr" target/release/potoo-ide
+      install -Dm755 packaging/linux/potoo-ide-launch "$CRAFT_PART_INSTALL/bin/potoo-ide-launch"
+      craftctl set version="$(python3 -c 'import tomllib; print(tomllib.load(open("Cargo.toml", "rb"))["package"]["version"])')"

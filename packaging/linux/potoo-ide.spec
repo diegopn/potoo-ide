@@ -1,0 +1,46 @@
+%global debug_package %{nil}
+
+Name:           potoo-ide
+Version:        %{potoo_version}
+Release:        1%{?dist}
+Summary:        Learn programming with algorithms
+License:        GPL-3.0-or-later
+URL:            https://diegopn.github.io/potoo-site/
+Requires:       gtk4 >= 4.20
+Requires:       gtksourceview5
+Requires:       fontconfig
+Requires:       gstreamer1-plugins-base
+Requires:       gstreamer1-plugins-good
+
+%description
+# BEGIN APPSTREAM DESCRIPTION
+Potoo IDE is a desktop workspace for students and teachers learning programming logic. Create projects, write algorithms and follow program execution in one application.
+
+Features
+
+- Create projects with a language wizard and organize source files.
+- Edit code with syntax highlighting and suggestions where supported.
+- Run programs, inspect diagnostics and explore contextual learning guidance.
+- Step through execution and inspect values. Supported simulators and graphics appear alongside the program.
+
+Supported profiles include Portugol Studio 2.0, VisuAlg, G-Portugol, Portugol Mapler, Calango, Potigol, PSeInt, SL/SLE, AP CSP pseudocode, Glossa, Cambridge pseudocode, AlgoBox and LSE. AP CSP and Cambridge are educational pseudocode notations.
+
+The interface is available in English, Brazilian Portuguese, Spanish, French, Russian, Arabic, German and Greek. Potoo IDE is distributed under GPL-3.0-or-later.
+# END APPSTREAM DESCRIPTION
+
+%prep
+
+%build
+
+%install
+mkdir -p %{buildroot}
+cp -a %{potoo_stage}/. %{buildroot}/
+
+%files
+%{_bindir}/potoo-ide
+%{_datadir}/applications/io.github.diegopn.potooide.desktop
+%{_datadir}/metainfo/io.github.diegopn.potooide.metainfo.xml
+%{_datadir}/icons/hicolor/scalable/apps/io.github.diegopn.potooide.svg
+%{_datadir}/icons/hicolor/scalable/actions/potoo-*.svg
+%{_datadir}/potoo-ide/
+%{_datadir}/licenses/potoo-ide/

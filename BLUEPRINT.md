@@ -17,7 +17,7 @@ The following boundaries are implemented in the working tree. Platform packaging
 | Translation | Fluent resources in `data/locales/` and each integration's `messages/` |
 | Editing during Debug | End the edited document's session and reject late events |
 | Flatpak HTTP | Network permission in the manifest and bounded HTTP host operations |
-| Installer signing | Workflow requires verified signatures and macOS notarization before upload |
+| Installer signing | Release workflow verifies Linux GPG signatures and Windows Authenticode before upload |
 
 ## Product and technology
 
@@ -42,6 +42,8 @@ The LSE trace supports numbered statements, procedures, recursive calls, multipl
 Studio graphics opacity accepts integral real values at the integration boundary. Audio playback uses independent handles and limits retained simultaneous playbacks. The source handle continues to address its most recent playback for existing programs.
 
 Data-file operations use regular-file checks before truncation. Unix opens also reject final symbolic links and avoid blocking on special files. Path resolution does not protect against concurrent replacement of an ancestor directory.
+
+The 0.5.0 release workflow prepares Linux DEB, RPM and Snap packages and Windows x64 and ARM64 installers. AppStream owns shared package descriptions and links. Store publishing remains disabled until explicitly enabled. The existing Flatpak manifest and macOS packaging scripts remain available locally.
 
 Interpreter repositories remain independent. This architecture governs the IDE adapters and services. Limits of an interpreter API are recorded and handled inside the authorized IDE scope.
 

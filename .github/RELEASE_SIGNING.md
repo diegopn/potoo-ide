@@ -1,45 +1,41 @@
-# Release signing setup
+# Installer releases
 
-Official and manually built installers require valid signing credentials. The workflow stops before uploading installers if signing or verification fails. Configure credentials under **Settings → Secrets and variables → Actions**. Never commit certificates, private keys, passwords, or decoded signing files.
+The release workflow builds Linux x86_64 and ARM64 DEB, RPM and Snap packages and Windows x64 and ARM64 installers. Version numbers come from `Cargo.toml`. The current release is prepared as 0.5.0.
 
-## Linux x86_64 and ARM64
+## Validation
 
-Create a dedicated GPG signing key without a passphrase for non-interactive signing. Export the ASCII-armored secret key, base64-encode the export, and configure the following.
+Run **Build installers** manually to build and verify packages without publishing. The workflow also runs after a merged pull request to `main` titled `Release v…` or a push of a matching `v*` tag. Only those release events publish a GitHub release. Changes on `develop` do not publish anything.
+
+Linux packages receive detached GPG signatures. The release includes the public key, signed checksums and the signatures. Compare the fingerprint in the release notes with a trusted copy before verifying:
+
+```sh
+gpg --import Potoo-IDE-release-signing-key.asc
+gpg --verify SHA256SUMS.asc SHA256SUMS
+sha256sum -c SHA256SUMS
+```
+
+Windows installers and staged runtime files use Authenticode. Missing credentials or a mismatched identity block artifact uploads, including manual runs.
+
+## Signing credentials
+
+Configure these secrets and variables in the IDE repository's Actions settings. Keep private keys and passwords in protected storage.
 
 | Setting | Value |
 | --- | --- |
-| Secret `LINUX_FLATPAK_GPG_PRIVATE_KEY_BASE64` | Base64-encoded armored secret key |
-| Variable `LINUX_FLATPAK_GPG_FINGERPRINT` | Full 40-character fingerprint of the expected signing key |
-
-The workflow checks the fingerprint, signs the Flatpak commits and bundles, and verifies the bundles using the exported public key. The same key signs `SHA256SUMS`. The public key and detached signature accompany the release. Compare the fingerprint with the release notes using a trusted channel before verifying `SHA256SUMS.asc` and running `sha256sum -c SHA256SUMS`.
-
-## Windows x64 and ARM64
-
-Configure a publicly trusted Authenticode certificate with an exportable private key.
-
-| Setting | Value |
-| --- | --- |
+| Secret `LINUX_FLATPAK_GPG_PRIVATE_KEY_BASE64` | Base64-encoded armored GPG secret key |
+| Variable `LINUX_FLATPAK_GPG_FINGERPRINT` | Full 40-character fingerprint of the expected key |
 | Secret `WINDOWS_CODESIGN_PFX_BASE64` | Base64-encoded password-protected PFX |
 | Secret `WINDOWS_CODESIGN_PFX_PASSWORD` | PFX password |
-| Variable `WINDOWS_CODESIGN_THUMBPRINT` | Expected certificate thumbprint, hexadecimal without spaces |
+| Variable `WINDOWS_CODESIGN_THUMBPRINT` | Expected certificate thumbprint |
+| Variable `WINDOWS_CODESIGN_TIMESTAMP_URL` | Optional RFC 3161 timestamp URL |
 
-The workflow signs staged executables and libraries, the installer and its uninstaller, then verifies the installer signature and expected certificate. RFC 3161 timestamps use `http://timestamp.digicert.com` by default. Set the optional `WINDOWS_CODESIGN_TIMESTAMP_URL` repository variable to use another service.
+The Linux setting names remain compatible with the existing signing setup. Temporary signing material is removed after each job.
 
-## macOS Apple Silicon
+## Store preparation
 
-Configure an Apple Developer ID Application certificate and an App Store Connect API key for notarization.
+Store publishing is disabled by default. No store receives a package from a manual validation run.
 
-| Secret | Value |
-| --- | --- |
-| `APPLE_DEVELOPER_ID_P12_BASE64` | Base64-encoded password-protected P12 |
-| `APPLE_DEVELOPER_ID_P12_PASSWORD` | P12 password |
-| `APPLE_TEAM_ID` | Expected Apple Developer team identifier |
-| `APPLE_NOTARY_API_KEY_ID` | App Store Connect API key identifier |
-| `APPLE_NOTARY_API_ISSUER_ID` | API issuer identifier |
-| `APPLE_NOTARY_API_PRIVATE_KEY_BASE64` | Base64-encoded P8 API private key |
+- **Snap Store:** register the `potoo-ide` name. After reviewing a signed release, configure the `SNAPCRAFT_STORE_CREDENTIALS` secret with scoped credentials from `snapcraft export-login`. Set the `PUBLISH_SNAP` variable to `true` to upload verified Snaps to the stable channel after a GitHub release. Add the screenshots from `data/screenshots/` in the store dashboard.
+- **FlatPark:** publish the first signed DEB in a GitHub release, then request listing at [FlatPark](https://flatpark.org/docs/developers/your-app/). Provide the release URL and application ID `io.github.diegopn.potooide`. FlatPark maintains the Flatpak manifest and pins the official download. Once listed, set `PUBLISH_FLATPARK` to `true` to notify it after each release. Notification failures leave the GitHub release intact.
 
-The workflow signs the application and DMG, submits the DMG for notarization, staples the ticket, and verifies the signatures and team identity. Temporary credentials are removed after the build.
-
-## Validation and release behavior
-
-Run **Build installers** manually to build and verify artifacts without publishing a release. Public release builds run after a merged pull request titled `Release v…` or a push of a `v*` tag. Publication requires all five verified installers and signed checksums. Missing or invalid credentials block the affected build and the combined release. Application compilation and tests can run independently of signing.
+AppStream in `data/io.github.diegopn.potooide.metainfo.xml` owns descriptions, screenshots and links. After editing it, run `python3 packaging/linux/sync-metadata.py` and commit the generated Snap, RPM and Windows metadata. The test workflow checks that they match. The existing Flatpak manifest remains available for local development.

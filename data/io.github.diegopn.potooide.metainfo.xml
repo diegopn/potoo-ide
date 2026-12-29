@@ -36,100 +36,73 @@
     <keyword xml:lang="es">pseudocódigo</keyword>
   </keywords>
   <description>
-    <p>Potoo IDE is a desktop development environment for students and teachers learning and teaching programming logic. Create algorithms, experiment with ideas, and observe how programs behave in one workspace.</p>
-    <p xml:lang="pt">O Potoo IDE é um ambiente de desenvolvimento desktop para estudantes e professores que aprendem e ensinam lógica de programação. Permite criar algoritmos, experimentar ideias e observar o comportamento dos programas em um único espaço de trabalho.</p>
-    <p xml:lang="es">Potoo IDE es un entorno de desarrollo de escritorio para estudiantes y docentes que aprenden y enseñan lógica de programación. Permite crear algoritmos, experimentar ideas y observar el comportamiento de los programas en un único espacio de trabajo.</p>
-    <p>Create projects with a wizard that helps you choose a language and start the first file. Organize programs across multiple files, open recent projects, and edit code with syntax highlighting. Code suggestions help you explore keywords and language features in supported profiles.</p>
-    <p xml:lang="pt">Crie projetos com um assistente que ajuda a escolher a linguagem e iniciar o primeiro arquivo. Organize programas em vários arquivos, abra projetos recentes e edite o código com realce de sintaxe. Nos perfis compatíveis, as sugestões de código ajudam a explorar palavras-chave e elementos da linguagem enquanto você escreve.</p>
-    <p xml:lang="es">Crea proyectos con un asistente que ayuda a elegir el lenguaje e iniciar el primer archivo. Organiza programas en varios archivos, abre proyectos recientes y edita código con resaltado de sintaxis. En los perfiles compatibles, las sugerencias de código ayudan a explorar palabras clave y elementos del lenguaje.</p>
-    <p>Run programs and follow their output and data input in the same environment. Use diagnostics to locate problems and learning guidance to understand statements, conditions, loops, variables, and calls. Step through execution to investigate the behavior of an algorithm.</p>
-    <p xml:lang="pt">Execute os programas e acompanhe a saída e a entrada de dados no próprio ambiente. Consulte os diagnósticos para localizar problemas no código e use as orientações de aprendizagem para entender instruções, condições, laços, variáveis e chamadas. Acompanhe a execução passo a passo para investigar o comportamento do algoritmo.</p>
-    <p xml:lang="es">Ejecuta programas y sigue la salida y la entrada de datos en el mismo entorno. Consulta los diagnósticos para localizar problemas y usa las orientaciones de aprendizaje para entender instrucciones, condiciones, bucles, variables y llamadas. Sigue la ejecución paso a paso para investigar el comportamiento del algoritmo.</p>
-    <p>Educational programming languages</p>
-    <p xml:lang="pt">Linguagens de programação educacionais</p>
-    <p xml:lang="es">Lenguajes de programación educativos</p>
+    <p>Potoo IDE is a desktop workspace for students and teachers learning programming logic. Create projects, write algorithms and follow program execution in one application.</p>
+    <p xml:lang="pt">O Potoo IDE é um ambiente desktop para estudantes e professores que aprendem e ensinam lógica de programação. Crie projetos, escreva algoritmos e acompanhe a execução dos programas no mesmo aplicativo.</p>
+    <p xml:lang="es">Potoo IDE es un entorno de escritorio para estudiantes y docentes que aprenden y enseñan lógica de programación. Crea proyectos, escribe algoritmos y sigue la ejecución de los programas en una sola aplicación.</p>
+    <p>Features</p>
+    <p xml:lang="pt">Recursos</p>
+    <p xml:lang="es">Funciones</p>
     <ul>
-      <li>Potigol — an educational functional language with Portuguese syntax.</li>
-      <li xml:lang="pt">Potigol — linguagem funcional educacional com sintaxe em português.</li>
-      <li xml:lang="es">Potigol — lenguaje funcional educativo con sintaxis en portugués.</li>
-      <li>SL/SLE — a Spanish educational language for teaching algorithms.</li>
-      <li xml:lang="pt">SL/SLE — linguagem educacional de origem espanhola voltada ao ensino de algoritmos.</li>
-      <li xml:lang="es">SL/SLE — lenguaje educativo de origen español orientado a la enseñanza de algoritmos.</li>
+      <li>Create projects with a language wizard and organize source files.</li>
+      <li xml:lang="pt">Crie projetos com um assistente de linguagem e organize arquivos de código.</li>
+      <li xml:lang="es">Crea proyectos con un asistente de lenguaje y organiza archivos de código.</li>
+      <li>Edit code with syntax highlighting and suggestions where supported.</li>
+      <li xml:lang="pt">Edite código com realce de sintaxe e sugestões nos perfis compatíveis.</li>
+      <li xml:lang="es">Edita código con resaltado de sintaxis y sugerencias en los perfiles compatibles.</li>
+      <li>Run programs, inspect diagnostics and explore contextual learning guidance.</li>
+      <li xml:lang="pt">Execute programas, consulte diagnósticos e explore orientações de aprendizagem contextualizadas.</li>
+      <li xml:lang="es">Ejecuta programas, consulta diagnósticos y explora orientaciones de aprendizaje contextualizadas.</li>
+      <li>Step through execution and inspect values. Supported simulators and graphics appear alongside the program.</li>
+      <li xml:lang="pt">Acompanhe a execução passo a passo e inspecione valores. Simuladores e gráficos compatíveis aparecem junto ao programa.</li>
+      <li xml:lang="es">Sigue la ejecución paso a paso e inspecciona valores. Los simuladores y gráficos compatibles aparecen junto al programa.</li>
     </ul>
-    <p>Pseudolanguages and educational notations</p>
-    <p xml:lang="pt">Pseudolinguagens e notações educacionais</p>
-    <p xml:lang="es">Pseudolenguajes y notaciones educativas</p>
-    <ul>
-      <li>Calango — a pseudolanguage for teaching programming.</li>
-      <li xml:lang="pt">Calango — pseudolinguagem voltada ao ensino de programação.</li>
-      <li xml:lang="es">Calango — pseudolenguaje para la enseñanza de programación.</li>
-      <li>PSeInt — a Spanish-language pseudolanguage for learning algorithms.</li>
-      <li xml:lang="pt">PSeInt — pseudolinguagem de sintaxe em espanhol para aprendizagem de algoritmos.</li>
-      <li xml:lang="es">PSeInt — pseudolenguaje en español para aprender algoritmos.</li>
-      <li>AP CSP — pseudocode used in Advanced Placement Computer Science Principles assessments.</li>
-      <li xml:lang="pt">AP CSP — pseudocódigo utilizado em avaliações do curso Advanced Placement Computer Science Principles.</li>
-      <li xml:lang="es">AP CSP — pseudocódigo utilizado en evaluaciones del curso Advanced Placement Computer Science Principles.</li>
-    </ul>
-    <p>Portugol dialects</p>
-    <p xml:lang="pt">Dialetos de Portugol</p>
-    <p xml:lang="es">Dialectos de Portugol</p>
-    <ul>
-      <li>Portugol Studio 2.0</li>
-      <li xml:lang="pt">Portugol Studio 2.0</li>
-      <li xml:lang="es">Portugol Studio 2.0</li>
-      <li>VisuAlg</li>
-      <li xml:lang="pt">VisuAlg</li>
-      <li xml:lang="es">VisuAlg</li>
-      <li>G-Portugol</li>
-      <li xml:lang="pt">G-Portugol</li>
-      <li xml:lang="es">G-Portugol</li>
-      <li>Portugol Mapler</li>
-      <li xml:lang="pt">Portugol Mapler</li>
-      <li xml:lang="es">Portugol Mapler</li>
-    </ul>
-    <p>Each profile has its own syntax and rules, making it possible to explore different ways of expressing algorithms.</p>
-    <p xml:lang="pt">Cada perfil possui sua própria sintaxe e regras, permitindo explorar diferentes formas de expressar algoritmos.</p>
-    <p xml:lang="es">Cada perfil tiene su propia sintaxis y reglas, lo que permite explorar distintas formas de expresar algoritmos.</p>
-    <p>Interface and license</p>
-    <p xml:lang="pt">Interface e licença</p>
-    <p xml:lang="es">Interfaz y licencia</p>
-    <p>The interface is available in Portuguese, English, and Spanish. Potoo IDE is open source and distributed under the GNU GPL version 3 or later.</p>
-    <p xml:lang="pt">A interface está disponível em português, inglês e espanhol. O Potoo IDE é um projeto de código aberto distribuído sob a licença GNU GPL versão 3 ou posterior.</p>
-    <p xml:lang="es">La interfaz está disponible en portugués, inglés y español. Potoo IDE es un proyecto de código abierto distribuido bajo la licencia GNU GPL versión 3 o posterior.</p>
+    <p>Supported profiles include Portugol Studio 2.0, VisuAlg, G-Portugol, Portugol Mapler, Calango, Potigol, PSeInt, SL/SLE, AP CSP pseudocode, Glossa, Cambridge pseudocode, AlgoBox and LSE. AP CSP and Cambridge are educational pseudocode notations.</p>
+    <p xml:lang="pt">Os perfis incluem Portugol Studio 2.0, VisuAlg, G-Portugol, Portugol Mapler, Calango, Potigol, PSeInt, SL/SLE, pseudocódigo AP CSP, Glossa, pseudocódigo Cambridge, AlgoBox e LSE. AP CSP e Cambridge são notações de pseudocódigo educacionais.</p>
+    <p xml:lang="es">Los perfiles incluyen Portugol Studio 2.0, VisuAlg, G-Portugol, Portugol Mapler, Calango, Potigol, PSeInt, SL/SLE, pseudocódigo AP CSP, Glossa, pseudocódigo Cambridge, AlgoBox y LSE. AP CSP y Cambridge son notaciones de pseudocódigo educativas.</p>
+    <p>The interface is available in English, Brazilian Portuguese, Spanish, French, Russian, Arabic, German and Greek. Potoo IDE is distributed under GPL-3.0-or-later.</p>
+    <p xml:lang="pt">A interface está disponível em inglês, português brasileiro, espanhol, francês, russo, árabe, alemão e grego. O Potoo IDE é distribuído sob GPL-3.0-or-later.</p>
+    <p xml:lang="es">La interfaz está disponible en inglés, portugués brasileño, español, francés, ruso, árabe, alemán y griego. Potoo IDE se distribuye bajo GPL-3.0-or-later.</p>
   </description>
   <screenshots>
     <screenshot type="default">
-      <image type="source" width="1920" height="1005">https://raw.githubusercontent.com/diegopn/potoo-ide/main/data/screenshots/welcome.png</image>
+      <image type="source" width="1920" height="1005">https://raw.githubusercontent.com/diegopn/potoo-ide/develop/data/screenshots/welcome.png</image>
       <caption>Start a project or return to recent work</caption>
       <caption xml:lang="pt">Inicie um projeto ou retome um trabalho recente</caption>
       <caption xml:lang="es">Inicia un proyecto o retoma un trabajo reciente</caption>
     </screenshot>
     <screenshot>
-      <image type="source" width="1920" height="1005">https://raw.githubusercontent.com/diegopn/potoo-ide/main/data/screenshots/learning.png</image>
+      <image type="source" width="1920" height="1005">https://raw.githubusercontent.com/diegopn/potoo-ide/develop/data/screenshots/learning.png</image>
       <caption>Explore code with contextual learning guidance</caption>
       <caption xml:lang="pt">Explore o código com orientações de aprendizagem contextualizadas</caption>
       <caption xml:lang="es">Explora el código con orientaciones de aprendizaje contextualizadas</caption>
     </screenshot>
     <screenshot>
-      <image type="source" width="1920" height="1005">https://raw.githubusercontent.com/diegopn/potoo-ide/main/data/screenshots/robot.png</image>
+      <image type="source" width="1920" height="1005">https://raw.githubusercontent.com/diegopn/potoo-ide/develop/data/screenshots/robot.png</image>
       <caption>Follow a robot program in the simulator</caption>
       <caption xml:lang="pt">Acompanhe um programa de robô no simulador</caption>
       <caption xml:lang="es">Sigue un programa de robot en el simulador</caption>
     </screenshot>
     <screenshot>
-      <image type="source" width="1920" height="1005">https://raw.githubusercontent.com/diegopn/potoo-ide/main/data/screenshots/game-preview.png</image>
+      <image type="source" width="1920" height="1005">https://raw.githubusercontent.com/diegopn/potoo-ide/develop/data/screenshots/game-preview.png</image>
       <caption>Run a Potigol program with the game preview</caption>
       <caption xml:lang="pt">Execute um programa Potigol com a prévia de jogo</caption>
       <caption xml:lang="es">Ejecuta un programa Potigol con la vista previa del juego</caption>
     </screenshot>
     <screenshot>
-      <image type="source" width="1920" height="1005">https://raw.githubusercontent.com/diegopn/potoo-ide/main/data/screenshots/project-wizard.png</image>
+      <image type="source" width="1920" height="1005">https://raw.githubusercontent.com/diegopn/potoo-ide/develop/data/screenshots/project-wizard.png</image>
       <caption>Choose a language when creating a project</caption>
       <caption xml:lang="pt">Escolha uma linguagem ao criar um projeto</caption>
       <caption xml:lang="es">Elige un lenguaje al crear un proyecto</caption>
     </screenshot>
   </screenshots>
   <releases>
+    <release version="0.5.0" date="2026-12-29" type="development">
+      <description>
+        <p>Expands the available educational profiles and step-by-step debugging support.</p>
+        <p xml:lang="pt">Amplia os perfis educacionais disponíveis e a depuração passo a passo.</p>
+        <p xml:lang="es">Amplía los perfiles educativos disponibles y la depuración paso a paso.</p>
+      </description>
+    </release>
     <release version="0.4.0" date="2026-12-02" type="stable">
       <description>
         <p>This release expands Potoo IDE to nine educational profiles and makes it easier to start a project, write programs, and explore algorithms.</p>
