@@ -64,12 +64,15 @@ where
     if is_cancelled() {
         return None;
     }
-    if (language.profile().is_blank_or_line_comment)(source, one_based_line) {
+    let profile = language.profile();
+    let code_line = (profile.source_line_code)(source, one_based_line);
+    if code_line.trim().is_empty() && (profile.is_blank_or_line_comment)(source, one_based_line) {
         return Some(LearningHint {
             line: one_based_line.max(1),
             column: 1,
             language,
             topic: LearningTopic::Unrecognized,
+            output_line_break: None,
             name: None,
             return_type: None,
             target: None,
@@ -81,8 +84,6 @@ where
             problems: Vec::new(),
         });
     }
-    let profile = language.profile();
-    let code_line = (profile.source_line_code)(source, one_based_line);
     let line = code_line.trim();
     let (facts, column, mut problems) = match language.profile().learning {
         Some(adapter) => {
@@ -113,9 +114,6 @@ where
             + 1
     };
     let mut facts = facts.unwrap_or_else(unrecognized_facts);
-    if matches!(facts.topic, LearningTopic::Call | LearningTopic::Input) && facts.call.is_none() {
-        facts.call = call_from_source(source, one_based_line, column);
-    }
     if facts.topic == LearningTopic::Call
         && facts
             .call
@@ -126,42 +124,58 @@ where
         facts.topic = LearningTopic::LibraryCall;
     }
     let rules = language.profile().teaching;
-    let prepared = rules
-        .prepare_statement
-        .and_then(|prepare| prepare(source, one_based_line, statement));
-    let teaching_statement = prepared.as_deref().unwrap_or(statement);
+    let native_expression = matches!(
+        facts.topic,
+        LearningTopic::Decision
+            | LearningTopic::Loop
+            | LearningTopic::Assignment
+            | LearningTopic::Output
+            | LearningTopic::Return
+            | LearningTopic::Input
+    )
+    .then(|| (profile.editor_expression)(source, one_based_line, statement_column))
+    .flatten();
     let expression = match facts.topic {
-        LearningTopic::Decision => Some(rules.condition.map_or_else(
-            || extract_condition(statement, language),
-            |condition| condition(teaching_statement),
-        )),
-        LearningTopic::Loop => rules.loop_condition.map_or_else(
-            || loop_condition(statement, language),
-            |condition| condition(teaching_statement),
-        ),
-        LearningTopic::Return if rules.return_assignment => teaching_statement
-            .split_once("<-")
-            .map(|(_, value)| value.trim().to_owned()),
-        _ => expression_for_line(
-            teaching_statement,
-            facts.topic,
-            language,
-            facts.name.as_deref(),
-            facts.call.as_ref(),
-        ),
+        LearningTopic::Decision
+        | LearningTopic::Loop
+        | LearningTopic::Assignment
+        | LearningTopic::Output
+        | LearningTopic::Return => native_expression
+            .as_ref()
+            .and_then(|expression| expression.text.clone()),
+        LearningTopic::Program => context::nonempty(statement),
+        _ => None,
     };
     let experiment_expression =
-        matches!(facts.topic, LearningTopic::Decision | LearningTopic::Loop)
-            .then(|| expression.as_deref().and_then(suggest_condition_change))
-            .flatten();
+        if matches!(facts.topic, LearningTopic::Decision | LearningTopic::Loop) {
+            native_expression.as_ref().and_then(|expression| {
+                suggest_condition_change(
+                    expression.text.as_deref()?,
+                    expression.integer_range.clone()?,
+                )
+            })
+        } else {
+            None
+        };
     let target = if facts.topic == LearningTopic::Input {
-        input_target(
-            teaching_statement,
-            language,
-            facts.call.as_ref(),
-            &facts.variables,
-            facts.name.as_deref(),
-        )
+        native_expression
+            .as_ref()
+            .and_then(|expression| expression.target.clone())
+            .or_else(|| {
+                facts
+                    .call
+                    .as_ref()
+                    .and_then(|call| nonempty_list(&call.arguments))
+            })
+            .or_else(|| {
+                nonempty_list(
+                    &facts
+                        .variables
+                        .iter()
+                        .map(|v| v.name.clone())
+                        .collect::<Vec<_>>(),
+                )
+            })
     } else {
         None
     };
@@ -174,7 +188,14 @@ where
     );
     if rules.check_constants
         && facts.topic == LearningTopic::Decision
-        && let Some(problem) = constant_condition_problem(statement, one_based_line, language)
+        && let Some(problem) = constant_condition_problem(
+            source,
+            statement,
+            one_based_line,
+            statement_column,
+            language,
+            &is_cancelled,
+        )
     {
         problems.push(problem);
     }
@@ -195,11 +216,19 @@ where
     if is_cancelled() {
         return None;
     }
+    let output_line_break = if facts.topic == LearningTopic::Output {
+        rules
+            .output_line_break_at
+            .and_then(|inspect| inspect(source, one_based_line, column))
+    } else {
+        None
+    };
     Some(LearningHint {
         line: one_based_line.max(1),
         column,
         language,
         topic: facts.topic,
+        output_line_break,
         name: facts.name,
         return_type: facts.return_type,
         target,

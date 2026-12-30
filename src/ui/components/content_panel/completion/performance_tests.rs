@@ -136,9 +136,9 @@ fn profile_performance_measurements() {
         let stress = format!("{source}\n").repeat((64_000 / (source.len() + 1)).max(1));
         let (lexical, lexical_p95) = measure(
             || {
-                black_box(crate::features::source::tokenize(
+                black_box((language.profile().editor_regions)(
                     black_box(&stress),
-                    &language.profile().lexer,
+                    &|| false,
                 ));
             },
             9,

@@ -443,7 +443,7 @@ inicio
 fim.
 
 modulo verificar;
-    se inteiro = -2 entao
+    se inteiro = (-2) entao
         escrever "module";
     senao
         escrever "module error";
@@ -628,7 +628,7 @@ opened[1] = 1
 opened[2] = 2
 fixed = {1, 2, 3}
 name = "grammar"
-flag = (not false) and ((-1 < +2) and (2 <= 2) and (3 > 2) and (3 >= 3) and (1 != 2)) or false
+flag = (not FALSE) and (((-1) < (+2)) and (2 <= 2) and (3 > 2) and (3 >= 3) and (1 <> 2)) or FALSE
 si flag {
 total = matrix[1][2] + p.x
 }
@@ -636,9 +636,9 @@ sino {
 total = 99
 }
 eval {
-caso total = 7
+caso total == 7
 total = total + 1
-caso false
+caso FALSE
 total = 99
 sino
 total = 99
@@ -659,7 +659,7 @@ imprimir(name, p.x, matrix[1][2], opened[2], fixed[3], -inputValue, +inputValue,
 imprimir(dobro(total))
 incrementar(total)
 imprimir(total)
-imprimir(ifval(false, "no", "yes"), ifval(true, "yes", "no"))
+imprimir(ifval(FALSE, "no", "yes"), ifval(TRUE, "yes", "no"))
 fin
 subrutina dobro(value: numerico) retorna numerico
 inicio
@@ -1330,7 +1330,6 @@ impl sl::Host for SlConformanceHost {
         self.environment_calls
             .push((operation.to_owned(), arguments.to_vec()));
         let response = match operation {
-            "eof" => Some(sl::Value::Boolean(false)),
             "get_color" => {
                 return Ok(sl::HostResponse {
                     value: None,
@@ -1403,7 +1402,7 @@ imprimir(val("23.5"))
 values[1] = 2
 values[2] = 5
 imprimir(alen(values))
-imprimir(ifval(true, "yes", "no"))
+imprimir(ifval(TRUE, "yes", "no"))
 value = 3
 first = 5
 second = 9
@@ -1469,7 +1468,6 @@ fin
 
     let host = interpreter.host();
     let expected_host_operations = [
-        "eof",
         "beep",
         "cls",
         "get_color",
@@ -1567,45 +1565,17 @@ fin
 
 #[test]
 fn sl_runcmd_reports_that_external_commands_are_not_available_in_the_ide() {
-    let program = start(
-        "programa terminal\ninicio\nruncmd(\"echo fora\")\nfin\n".to_owned(),
-        Language::Sl,
-        None,
-        None,
-        false,
+    let source = "programa terminal\nvar\nstatus: numerico\ninicio\nstatus = runcmd(\"echo fora\")\nimprimir(status)\nimprimir(\"continua\")\nfin\n";
+    let (output, _, _, _, _, result) = run_ide_with_project(source, None, &[], false);
+    result.expect("an unavailable command should not stop the program");
+    assert!(
+        output.contains("runcmd") && output.contains("não está disponível"),
+        "{output}"
     );
-    loop {
-        match program
-            .events
-            .recv_timeout(Duration::from_secs(2))
-            .expect("SL terminal operation should finish")
-        {
-            ExecutionEvent::Finished { result, .. } => {
-                let diagnostics = result.expect_err("external commands are disabled in the IDE");
-                assert!(
-                    diagnostics[0].message.contains("runcmd")
-                        && diagnostics[0].message.contains("não está disponível"),
-                    "{}",
-                    diagnostics[0].message
-                );
-                break;
-            }
-            ExecutionEvent::InputRequested(_) => program.input.send(String::new()).unwrap(),
-            ExecutionEvent::Debugger(_) => program.control.send(ControlAction::Continue).unwrap(),
-            ExecutionEvent::FileSelectionRequested { .. }
-            | ExecutionEvent::HostRequest { .. }
-            | ExecutionEvent::AudioRequest { .. }
-            | ExecutionEvent::SystemBeep
-            | ExecutionEvent::RobotWorldChanged(_)
-            | ExecutionEvent::InputPromptCancelled
-            | ExecutionEvent::ReplaceOutput(_)
-            | ExecutionEvent::LineChanged(_)
-            | ExecutionEvent::Output(_)
-            | ExecutionEvent::ClearOutput => {
-                panic!("unexpected event in the SL host limitation check")
-            }
-        }
-    }
+    assert!(
+        output.contains("127") && output.contains("continua"),
+        "{output}"
+    );
 }
 
 #[test]

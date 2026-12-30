@@ -2,6 +2,7 @@ use super::*;
 
 pub(in crate::app::window) fn show_project_switch_confirmation(
     parent: &gtk::ApplicationWindow,
+    path: PathBuf,
     language: UiLanguage,
     initial_dark: bool,
     sender: ComponentSender<MainWindow>,
@@ -16,7 +17,12 @@ pub(in crate::app::window) fn show_project_switch_confirmation(
         vec!["Cancelar", "Descartar e abrir"],
         Some(1),
         None,
-        move |response| sender.input(MainWindowMsg::ProjectSwitchDecision(response == 1)),
+        move |response| {
+            sender.input(MainWindowMsg::ProjectSwitchDecision(
+                path.clone(),
+                response == 1,
+            ))
+        },
     );
 }
 

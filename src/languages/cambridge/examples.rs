@@ -10,7 +10,7 @@ REPEAT
     soma <- soma + nota
     quantidade <- quantidade + 1
   ENDIF
-UNTIL nota = -1
+UNTIL nota = (-1)
 
 IF quantidade > 0 THEN
   OUTPUT "Média: ", soma / quantidade

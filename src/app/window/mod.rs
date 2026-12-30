@@ -84,6 +84,7 @@ pub(crate) struct MainWindow {
     project_files: Arc<[ProjectFile]>,
     project_generation: u64,
     project_scan_generation: u64,
+    project_scan_worker: project_files::ProjectScanWorker,
     source_buffer_revision: u64,
     last_syntax_edit: Cell<Option<content_panel::SyntaxEdit>>,
     pending_project: Option<PathBuf>,

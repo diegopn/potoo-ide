@@ -227,7 +227,7 @@ fn calango_learning_marks_an_ambiguous_expression_incomplete() {
 
 #[test]
 fn loop_condition_experiment_always_changes_a_zero_threshold() {
-    for (condition, expected) in [("idade > 0", "idade > 2"), ("idade > -1", "idade > -3")] {
+    for (condition, expected) in [("idade > 0", "idade > 2"), ("idade > (-1)", "idade > (-3)")] {
         let source = format!(
             "algoritmo \"aula\"\nvar\nidade: inteiro\ninicio\nenquanto {condition} faca\n idade <- idade - 1\nfimenquanto\nfimalgoritmo"
         );

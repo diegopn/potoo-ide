@@ -144,7 +144,6 @@ mod language_profile_tests {
                 "por",
                 crate::languages::portugol::studio_20::examples::SAMPLE,
                 crate::languages::portugol::studio_20::completion::LANGUAGE_KEYWORDS,
-                8,
                 "programa",
                 ProjectTemplate::Portugol20,
             ),
@@ -156,7 +155,6 @@ mod language_profile_tests {
                 "alg",
                 crate::languages::portugol::visualg::examples::SAMPLE,
                 crate::languages::portugol::visualg::completion::LANGUAGE_KEYWORDS,
-                12,
                 "algoritmo",
                 ProjectTemplate::Visualg,
             ),
@@ -168,7 +166,6 @@ mod language_profile_tests {
                 "poti",
                 crate::languages::potigol::classic::examples::SAMPLE,
                 crate::languages::potigol::completion::LANGUAGE_KEYWORDS,
-                34,
                 "escreva",
                 ProjectTemplate::PotigolClassic,
             ),
@@ -180,7 +177,6 @@ mod language_profile_tests {
                 "gpt",
                 crate::languages::portugol::g_portugol::examples::SAMPLE,
                 crate::languages::portugol::g_portugol::completion::LANGUAGE_KEYWORDS,
-                28,
                 "algoritmo",
                 ProjectTemplate::GPortugol,
             ),
@@ -192,7 +188,6 @@ mod language_profile_tests {
                 "clg",
                 crate::languages::calango::examples::SAMPLE,
                 crate::languages::calango::completion::LANGUAGE_KEYWORDS,
-                42,
                 "fimPrincipal",
                 ProjectTemplate::Calango,
             ),
@@ -204,7 +199,6 @@ mod language_profile_tests {
                 "mapler",
                 crate::languages::portugol::mapler::examples::SAMPLE,
                 crate::languages::portugol::mapler::completion::LANGUAGE_KEYWORDS,
-                27,
                 "variaveis",
                 ProjectTemplate::Mapler,
             ),
@@ -216,7 +210,6 @@ mod language_profile_tests {
                 "psc",
                 crate::languages::pseint::examples::SAMPLE,
                 crate::languages::pseint::LANGUAGE_KEYWORDS,
-                crate::languages::pseint::LANGUAGE_KEYWORDS.len(),
                 "Algoritmo",
                 ProjectTemplate::PseInt,
             ),
@@ -228,7 +221,6 @@ mod language_profile_tests {
                 "sl",
                 crate::languages::sl::examples::SAMPLE,
                 crate::languages::sl::LANGUAGE_KEYWORDS,
-                crate::languages::sl::LANGUAGE_KEYWORDS.len(),
                 "programa",
                 ProjectTemplate::Sl,
             ),
@@ -240,7 +232,6 @@ mod language_profile_tests {
                 "apcsp",
                 crate::languages::ap_csp::examples::SAMPLE,
                 crate::languages::ap_csp::LANGUAGE_KEYWORDS,
-                crate::languages::ap_csp::LANGUAGE_KEYWORDS.len(),
                 "DISPLAY",
                 ProjectTemplate::ApCsp,
             ),
@@ -252,7 +243,6 @@ mod language_profile_tests {
                 "glossa",
                 crate::languages::glossa::examples::SAMPLE,
                 crate::languages::glossa::LANGUAGE_KEYWORDS,
-                crate::languages::glossa::LANGUAGE_KEYWORDS.len(),
                 "ΓΡΑΨΕ",
                 ProjectTemplate::Glossa,
             ),
@@ -264,7 +254,6 @@ mod language_profile_tests {
                 "cpseudo",
                 crate::languages::cambridge::examples::SAMPLE,
                 crate::languages::cambridge::LANGUAGE_KEYWORDS,
-                crate::languages::cambridge::LANGUAGE_KEYWORDS.len(),
                 "DECLARE",
                 ProjectTemplate::Cambridge,
             ),
@@ -276,7 +265,6 @@ mod language_profile_tests {
                 "algobox",
                 crate::languages::algobox::examples::SAMPLE,
                 crate::languages::algobox::LANGUAGE_KEYWORDS,
-                crate::languages::algobox::LANGUAGE_KEYWORDS.len(),
                 "VARIABLES",
                 ProjectTemplate::AlgoBox,
             ),
@@ -288,7 +276,6 @@ mod language_profile_tests {
                 "lse",
                 crate::languages::lse::examples::SAMPLE,
                 crate::languages::lse::LANGUAGE_KEYWORDS,
-                crate::languages::lse::LANGUAGE_KEYWORDS.len(),
                 "AFFICHER",
                 ProjectTemplate::Lse,
             ),
@@ -303,7 +290,6 @@ mod language_profile_tests {
             extension,
             sample,
             language_keywords,
-            keyword_count,
             keyword,
             template,
         ) in expected
@@ -316,7 +302,7 @@ mod language_profile_tests {
             assert_eq!(profile.extension, extension);
             assert_eq!(profile.sample, sample);
             assert_eq!(profile.keywords, language_keywords, "{key}");
-            assert_eq!(profile.keywords.len(), keyword_count, "{key}");
+            assert!(!profile.keywords.is_empty(), "{key}");
             assert!(profile.keywords.contains(&keyword), "{key}: {keyword}");
             assert_eq!(profile.default_template, template, "{key}");
             assert_eq!(

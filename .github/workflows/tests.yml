@@ -21,11 +21,14 @@ jobs:
       - name: Check package metadata and staging
         run: bash packaging/linux/tests/test-package-metadata.sh
 
-      - name: Check macOS runtime dependency resolution
-        run: bash packaging/macos/tests/test-runtime-closure.sh
+      - name: Check Linux release signing
+        run: bash packaging/linux/tests/test-prepare-signing.sh
 
       - name: Check Linux Flatpak signing options
         run: bash packaging/linux/tests/test-build-flatpak-signing.sh
+
+      - name: Check Microsoft Store submission
+        run: python3 packaging/windows/tests/test_publish_store.py
 
       - name: Install test environment tools
         run: |

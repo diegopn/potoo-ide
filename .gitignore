@@ -5,5 +5,6 @@
 /.flatpak-build/
 /.flatpak-builder/
 /docs/
+/tests/performance/
 *.swp
 *~

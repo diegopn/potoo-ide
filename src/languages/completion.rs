@@ -1,5 +1,5 @@
 use super::model::Language;
-use crate::features::source::{RegionKind, visit_regions};
+use crate::features::source::RegionKind;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum CompletionKind {
@@ -112,12 +112,13 @@ pub(crate) fn cursor_lexical_context_for_prefix(
     prefix: &str,
 ) -> CursorLexicalContext {
     let mut context = CursorLexicalContext::default();
-    visit_regions(prefix, &language.profile().lexer, |range, kind, closed| {
-        if range.end == prefix.len() && !closed {
-            context.in_comment = kind == RegionKind::Comment;
-            context.in_string = kind == RegionKind::Literal;
+    let end = prefix.chars().count();
+    for region in (language.profile().editor_regions)(prefix, &|| false).unwrap_or_default() {
+        if region.range.end == end && !region.closed {
+            context.in_comment = region.kind == RegionKind::Comment;
+            context.in_string = region.kind == RegionKind::Literal;
         }
-    });
+    }
     context
 }
 
@@ -150,40 +151,6 @@ pub(crate) fn library_members(
         .map_or(&[], |members| members(source, cursor, owner))
 }
 
-pub(crate) fn collect_identifiers(
-    masked: &str,
-    inspect: impl Fn(&str, &mut dyn FnMut(&str)),
-) -> Vec<String> {
-    let mut names = Vec::<String>::new();
-    let mut seen = std::collections::HashSet::new();
-    let mut add = |candidate: &str| {
-        let name = identifier_at_start(candidate);
-        if name
-            .chars()
-            .next()
-            .is_some_and(|c| c.is_alphabetic() || c == '_')
-            && seen.insert(name.to_ascii_lowercase())
-        {
-            names.push(name.to_owned());
-        }
-    };
-    for line in masked.lines().map(str::trim) {
-        inspect(line, &mut add);
-    }
-    names
-}
-
-pub(crate) fn add_routine(header: &str, add: &mut dyn FnMut(&str)) {
-    add(header);
-    if let Some((_, args)) = header.split_once('(')
-        && let Some((args, _)) = args.split_once(')')
-    {
-        for arg in args.split(',') {
-            add(arg);
-        }
-    }
-}
-
 pub(crate) fn current_word(chars: &[char], cursor: usize) -> (usize, String) {
     current_word_for(chars, cursor, is_identifier_char)
 }
@@ -204,18 +171,6 @@ pub(crate) fn is_identifier_char(character: char) -> bool {
     character == '_' || character.is_alphanumeric()
 }
 
-pub(crate) fn line_bounds(chars: &[char], cursor: usize) -> (usize, usize) {
-    let start = chars[..cursor]
-        .iter()
-        .rposition(|character| *character == '\n')
-        .map_or(0, |index| index + 1);
-    let end = chars[cursor..]
-        .iter()
-        .position(|character| *character == '\n')
-        .map_or(chars.len(), |index| cursor + index);
-    (start, end)
-}
-
 pub(crate) fn dot_context(chars: &[char], cursor: usize) -> Option<(String, String)> {
     let (word_start, prefix) = current_word(chars, cursor);
     if word_start == 0 || chars[word_start - 1] != '.' {
@@ -229,29 +184,11 @@ pub(crate) fn dot_context(chars: &[char], cursor: usize) -> Option<(String, Stri
     (owner_start < owner_end).then(|| (chars[owner_start..owner_end].iter().collect(), prefix))
 }
 
-pub(crate) fn identifier_at_start(source: &str) -> &str {
-    let source = source.trim_start();
-    let end = source
-        .char_indices()
-        .find_map(|(index, character)| (!is_identifier_char(character)).then_some(index))
-        .unwrap_or(source.len());
-    &source[..end]
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
     fn identifiers(language: Language, source: &str) -> Vec<String> {
         (language.profile().completion.unwrap().declared_identifiers)(source, 0)
-    }
-
-    #[test]
-    fn collected_identifiers_preserve_first_spelling_and_order() {
-        let names = collect_identifiers(
-            "Alpha\nBETA\nalpha\nbeta\nκόσμος\nκόσμος\nΚΌΣΜΟΣ",
-            |line, add| add(line),
-        );
-        assert_eq!(names, ["Alpha", "BETA", "κόσμος", "ΚΌΣΜΟΣ"]);
     }
 
     #[test]
@@ -296,7 +233,7 @@ mod tests {
                 Language::ApCsp,
                 "score ← 1\nPROCEDURE add(a, b) {\nDISPLAY(\"fake ← 2\")\n}\n// other ← 3"
             ),
-            ["score", "add", "a", "b"]
+            ["a", "add", "b", "score"]
         );
     }
 
@@ -341,7 +278,7 @@ mod tests {
         }
     }
     #[test]
-    fn extracts_declarations_and_assignments() {
+    fn extracts_native_identifiers_for_each_language() {
         assert_eq!(
             identifiers(Language::Cambridge, "DECLARE count : INTEGER\ncount <- 1"),
             ["count"]
@@ -349,9 +286,9 @@ mod tests {
         assert_eq!(
             identifiers(
                 Language::AlgoBox,
-                "nombre EST_DU_TYPE NOMBRE\nnombre PREND_LA_VALEUR 2"
+                crate::languages::algobox::examples::SAMPLE
             ),
-            ["nombre"]
+            ["indice", "nombresaisi", "somme"]
         );
         assert_eq!(
             identifiers(Language::Lse, "10 S <- 0\n20 N <- 1"),
@@ -373,7 +310,7 @@ mod tests {
                 Language::Glossa => ("'α''!x", "! ("),
                 Language::Lse => ("'α''*x", "?10 * ("),
                 Language::Potigol => ("\"á #", "# ("),
-                Language::Visualg => ("\"a\"\"ç", "{ ("),
+                Language::Visualg => ("\"a\"\"ç", "// ("),
                 _ => ("\"á //", "// ("),
             };
             assert!(

@@ -37,8 +37,8 @@ impl MainWindow {
                     );
                 }
             }
-            MainWindowMsg::ProjectSwitchDecision(discard_changes) => {
-                self.finish_project_switch_decision(discard_changes, sender.clone());
+            MainWindowMsg::ProjectSwitchDecision(path, discard_changes) => {
+                self.finish_project_switch_decision(path, discard_changes, sender.clone());
             }
             MainWindowMsg::ProjectScanCompleted {
                 project_generation,
@@ -122,6 +122,11 @@ impl MainWindow {
     }
     fn request_project_switch(&mut self, path: PathBuf, sender: ComponentSender<Self>) {
         if self.documents.iter().any(SourceDocument::is_dirty) {
+            if self.project_load_pending {
+                self.project_scan_generation = self.project_scan_generation.wrapping_add(1).max(1);
+                self.project_scan_worker.cancel();
+                self.project_load_pending = false;
+            }
             self.pending_project = Some(path);
             self.pending_project_scan = None;
             self.approved_project_switch = None;
@@ -132,9 +137,13 @@ impl MainWindow {
 
     fn finish_project_switch_decision(
         &mut self,
+        path: PathBuf,
         discard_changes: bool,
         sender: ComponentSender<Self>,
     ) {
+        if self.pending_project.as_ref() != Some(&path) {
+            return;
+        }
         if discard_changes {
             if let Some(path) = self.pending_project.take() {
                 if let Some((scanned_path, files)) = self.pending_project_scan.take()
@@ -154,7 +163,11 @@ impl MainWindow {
             self.pending_project = None;
             self.pending_project_scan = None;
             self.approved_project_switch = None;
-            self.project_refresh_needed = false;
+            if std::mem::take(&mut self.project_refresh_needed)
+                && let Some(root) = self.project_root.clone()
+            {
+                self.refresh_project_scan(root, sender);
+            }
         }
     }
 }

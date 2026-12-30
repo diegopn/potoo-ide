@@ -2,7 +2,11 @@ use crate::features::source::SourceIndex;
 use crate::languages::integration::{DEFAULT, Integration};
 
 fn last_code_location(source: &str, line_count: usize) -> Option<(usize, usize)> {
-    let view = super::syntax_analysis::lexer::source_code_view(source);
+    let view = crate::languages::editor::masked_source(
+        source,
+        crate::languages::editor::native_regions!(potoo_visualg_interpreter),
+        false,
+    );
     let index = SourceIndex::new(&view);
     (1..=line_count).rev().find_map(|line| {
         index

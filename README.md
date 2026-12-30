@@ -133,7 +133,7 @@ sudo dnf install ./Potoo-IDE-0.5.0-linux-x86_64.rpm
 
 Use the file for your architecture. Older installations without the repository need one installation of a new package. Other distributions may have different runtime requirements.
 
-Snap Store and FlatPark listings are pending. FlatPark uses the official DEB release as its download. The local Flatpak manifest remains available for development.
+The release workflow publishes to Snap Store and Microsoft Store and notifies FlatPark, which packages the official DEB. Store setup is described in [release signing](.github/RELEASE_SIGNING.md). The local Flatpak manifest remains available for development.
 
 ## Building from source on Linux
 

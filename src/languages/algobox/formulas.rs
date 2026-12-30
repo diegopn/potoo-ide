@@ -1,16 +1,12 @@
-use std::cell::{Cell, RefCell};
-use std::collections::{HashMap, VecDeque};
+use std::cell::Cell;
 use std::fs;
 use std::io::Read;
 use std::path::{Path, PathBuf};
-use std::rc::Rc;
 use std::sync::Arc;
 
 use potoo_algobox_interpreter::{self as algobox, Value};
 
 use crate::features::execution::WorkerIo;
-
-use super::debug_trace::{Trace, source_body};
 
 const FILE_NAME: &str = "algobox-formulas.algobox";
 const MAX_FILE_BYTES: u64 = 64 * 1024;
@@ -19,16 +15,13 @@ const MAX_FORMULA_DEPTH: usize = 8;
 const MAX_FORMULA_CALLS: usize = 1024;
 
 pub(super) struct Formulas {
-    functions: String,
+    program: algobox::Program,
     source: Arc<str>,
     path: PathBuf,
-    debugging: bool,
-    debug_functions: RefCell<Option<Result<(Rc<str>, Trace), String>>>,
-    programs: RefCell<HashMap<(String, usize), Rc<algobox::Program>>>,
 }
 
 impl Formulas {
-    pub(super) fn load(root: Option<&Path>, debugging: bool) -> Result<Option<Self>, String> {
+    pub(super) fn load(root: Option<&Path>, _debugging: bool) -> Result<Option<Self>, String> {
         let Some(root) = root else { return Ok(None) };
         let path = root.join(FILE_NAME);
         let path = match fs::canonicalize(&path) {
@@ -47,7 +40,7 @@ impl Formulas {
         if source.len() as u64 > MAX_FILE_BYTES {
             return Err(format!("{FILE_NAME}: limite de tamanho excedido"));
         }
-        algobox::parse(&source).map_err(|diagnostics| {
+        let program = algobox::parse(&source).map_err(|diagnostics| {
             format!(
                 "{FILE_NAME}: {}",
                 diagnostics
@@ -55,67 +48,14 @@ impl Formulas {
                     .map_or("sintaxe inválida", |d| d.message.as_str())
             )
         })?;
-        // The configuration contains functions only. Its main block is never executed.
-        let mut lines = source.lines();
-        let mut functions = String::new();
-        let mut found = false;
-        for line in lines.by_ref() {
-            if source_body(line).eq_ignore_ascii_case("VARIABLES") {
-                found = true;
-                break;
-            }
-            functions.push_str(line);
-            functions.push('\n');
-        }
-        let tail: Vec<_> = std::iter::once("VARIABLES")
-            .chain(
-                lines
-                    .map(source_body)
-                    .filter(|line| !line.is_empty() && !line.starts_with("//")),
-            )
-            .collect();
-        if !found
-            || tail.len() != 3
-            || !tail[1].eq_ignore_ascii_case("DEBUT_ALGORITHME")
-            || !tail[2].eq_ignore_ascii_case("FIN_ALGORITHME")
-        {
+        if !program.has_empty_main() {
             return Err(format!("{FILE_NAME}: o bloco principal deve estar vazio"));
         }
         Ok(Some(Self {
-            functions,
+            program,
             source: Arc::from(source),
             path,
-            debugging,
-            debug_functions: RefCell::new(None),
-            programs: RefCell::new(HashMap::new()),
         }))
-    }
-
-    fn debug_functions(&self) -> Result<(Rc<str>, Trace), String> {
-        let mut cached = self.debug_functions.borrow_mut();
-        if cached.is_none() {
-            let result = Trace::instrument(&self.source).and_then(|(instrumented, trace)| {
-                let mut functions = String::new();
-                let mut found = false;
-                for line in instrumented.lines() {
-                    if source_body(line).eq_ignore_ascii_case("VARIABLES") {
-                        found = true;
-                        break;
-                    }
-                    functions.push_str(line);
-                    functions.push('\n');
-                }
-                if !found {
-                    return Err(format!("{FILE_NAME}: bloco de variáveis ausente"));
-                }
-                Ok((
-                    Rc::from(functions),
-                    trace.with_source(self.path.clone(), Arc::clone(&self.source)),
-                ))
-            });
-            *cached = Some(result);
-        }
-        cached.as_ref().unwrap().clone()
     }
 
     pub(super) fn call(
@@ -138,64 +78,24 @@ impl Formulas {
         if depth >= MAX_FORMULA_DEPTH || calls.get() >= MAX_FORMULA_CALLS {
             return Err("limite de chamadas de fórmulas excedido".to_owned());
         }
-        let mut inputs = VecDeque::new();
         for arg in args {
             match arg {
-                Value::Number(value) if value.is_finite() => inputs.push_back(value.to_string()),
+                Value::Number(value) if value.is_finite() => (),
                 _ => return Err(format!("{name}: argumentos devem ser números finitos")),
             }
         }
         calls.set(calls.get() + 1);
-        let (functions, trace) = if self.debugging {
-            let (functions, trace) = self.debug_functions()?;
-            (Some(functions), Some(trace))
-        } else {
-            (None, None)
-        };
-        let key = (name.clone(), args.len());
-        let cached = self.programs.borrow().get(&key).cloned();
-        let program = match cached {
-            Some(program) => program,
-            None => {
-                let arguments: Vec<_> = (0..args.len()).map(|i| format!("argumento{i}")).collect();
-                let mut source = functions.as_deref().unwrap_or(&self.functions).to_owned();
-                source.push_str("VARIABLES\n");
-                for argument in &arguments {
-                    source.push_str(&format!("{argument} EST_DU_TYPE NOMBRE\n"));
-                }
-                source.push_str("resultadointerno EST_DU_TYPE NOMBRE\nDEBUT_ALGORITHME\n");
-                for argument in &arguments {
-                    source.push_str(&format!("LIRE {argument}\n"));
-                }
-                source.push_str(&format!(
-                    "resultadointerno PREND_LA_VALEUR formule{name}({})\nFIN_ALGORITHME\n",
-                    arguments.join(", ")
-                ));
-                let program = Rc::new(algobox::parse(&source).map_err(|diagnostics| {
-                    format!(
-                        "{FILE_NAME}: {}",
-                        diagnostics
-                            .first()
-                            .map_or("sintaxe inválida", |d| d.message.as_str())
-                    )
-                })?);
-                self.programs.borrow_mut().insert(key, program.clone());
-                program
-            }
-        };
         let host = FormulaHost {
             formulas: self,
             io,
-            inputs,
             depth: depth + 1,
             calls,
-            trace,
         };
-        let execution = algobox::Interpreter::new(host)
-            .run(&program)
+        let value = algobox::Interpreter::new(host)
+            .invoke_function(&self.program, &format!("formule{name}"), args)
             .map_err(|error| format!("{FILE_NAME}: {}", error.message))?;
-        match execution.variables.get("resultadointerno") {
-            Some(Value::Number(value)) if value.is_finite() => Ok(Some(Value::Number(*value))),
+        match value {
+            Value::Number(value) if value.is_finite() => Ok(Some(Value::Number(value))),
             _ => Err(format!("{name}: resultado numérico inválido")),
         }
     }
@@ -204,25 +104,16 @@ impl Formulas {
 struct FormulaHost<'a> {
     formulas: &'a Formulas,
     io: &'a mut WorkerIo,
-    inputs: VecDeque<String>,
     depth: usize,
     calls: &'a Cell<usize>,
-    trace: Option<Trace>,
 }
 
 impl algobox::Host for FormulaHost<'_> {
     fn input(&mut self) -> Result<String, String> {
-        self.inputs
-            .pop_front()
-            .ok_or_else(|| "entrada não permitida em fórmula".to_owned())
+        Err("entrada não permitida em fórmula".to_owned())
     }
 
-    fn display(&mut self, value: &Value, _: bool) -> Result<(), String> {
-        if let Some(trace) = &mut self.trace {
-            if trace.output(&value.to_string(), self.io)? {
-                return Ok(());
-            }
-        }
+    fn display(&mut self, _value: &Value, _: bool) -> Result<(), String> {
         Err("saída não permitida em fórmula".to_owned())
     }
 
@@ -240,6 +131,38 @@ impl algobox::Host for FormulaHost<'_> {
             true
         } else {
             false
+        }
+    }
+
+    fn is_debugging(&self) -> bool {
+        self.io.debugging
+    }
+
+    fn on_statement(&mut self, point: &algobox::ExecutionPoint) -> Result<(), String> {
+        use crate::features::execution::{ControlAction, DebugPauseReason, STOP_SENTINEL};
+        let snapshot = WorkerIo::execution_snapshot(
+            point.location.line,
+            point.location.column,
+            point
+                .variables
+                .iter()
+                .map(|value| (value.name.clone(), value.value.clone())),
+            Some(DebugPauseReason::Step),
+        )
+        .with_source(
+            self.formulas.path.clone(),
+            Arc::clone(&self.formulas.source),
+        );
+        match self.io.await_action(snapshot)? {
+            ControlAction::Step => Ok(()),
+            ControlAction::Continue => {
+                self.io.debugging = false;
+                Ok(())
+            }
+            ControlAction::Stop => {
+                self.io.stopped = true;
+                Err(STOP_SENTINEL.to_owned())
+            }
         }
     }
 

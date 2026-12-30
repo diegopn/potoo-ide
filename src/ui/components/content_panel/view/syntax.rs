@@ -2,7 +2,8 @@ mod queue;
 pub(crate) use queue::HighlightQueue;
 
 use super::*;
-use crate::features::source::{RegionKind, visit_regions_cancellable};
+use crate::features::source::RegionKind;
+use crate::languages::editor::EditorTokenKind;
 use std::ops::Range;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -291,7 +292,12 @@ pub(crate) fn highlight_buffer_incrementally(
     let start_iter = buffer.iter_at_offset(first as i32);
     let end_iter = buffer.iter_at_offset(last as i32);
     let source = buffer.text(&start_iter, &end_iter, false);
-    if language.profile().lexer.line_comment_filter.is_some() && source.contains('*') {
+    if source.contains('*')
+        && (language.profile().editor_regions)(&source, &|| false)
+            .unwrap_or_default()
+            .iter()
+            .any(|region| region.kind == crate::features::source::RegionKind::Comment)
+    {
         // Editing a numbered line can turn the rest of it into a comment.
         return false;
     }
@@ -346,25 +352,13 @@ fn shift_edit_offset(offset: usize, old_end: usize, offset_delta: isize) -> usiz
     }
 }
 
+#[cfg(test)]
 fn syntax_regions(
     source: &str,
     language: Language,
     cancelled: &dyn Fn() -> bool,
 ) -> Option<Vec<(Range<usize>, RegionKind)>> {
-    let mut regions = Vec::new();
-    let (mut byte, mut position) = (0, 0);
-    let complete = visit_regions_cancellable(
-        source,
-        &language.profile().lexer,
-        |range, kind, _| {
-            let first = position + source[byte..range.start].chars().count();
-            byte = range.end;
-            position = first + source[range].chars().count();
-            regions.push((first..position, kind));
-        },
-        cancelled,
-    );
-    complete.then_some(regions)
+    (language.profile().editor_lexical_facts)(source, cancelled).map(|facts| facts.regions)
 }
 
 #[derive(Clone, Copy)]
@@ -390,63 +384,27 @@ fn highlight_plan(
     if cancelled() {
         return None;
     }
-    let regions = syntax_regions(source, language, &cancelled)?;
+    let facts = (language.profile().editor_lexical_facts)(source, &cancelled)?;
+    let regions = facts.regions;
     if cancelled() {
         return None;
     }
-    let mut next = regions.iter().peekable();
-    let profile = language.profile();
-    let mut spans = Vec::new();
-    let mut index = 0;
-    let mut next_check = 0;
-    while index < chars.len() {
-        if index >= next_check {
-            if cancelled() {
-                return None;
-            }
-            next_check = index.saturating_add(4096);
-        }
-        if let Some((range, kind)) = next.next_if(|(range, _)| range.start == index) {
-            let kind = match kind {
-                RegionKind::Literal => HighlightKind::String,
-                RegionKind::Comment => HighlightKind::Comment,
-            };
-            spans.push((range.clone(), kind));
-            index = range.end;
-            continue;
-        }
-        if chars[index].is_alphabetic() || chars[index] == '_' {
-            let first = index;
-            index += 1;
-            while index < chars.len() && (profile.identifier_char)(chars[index]) {
-                index += 1;
-            }
-            let word: String = chars[first..index].iter().collect();
-            let is_keyword = if !profile.case_sensitive_keywords {
-                let uppercase = word.to_uppercase();
-                language
-                    .keywords()
-                    .iter()
-                    .any(|keyword| keyword.to_uppercase() == uppercase)
-            } else {
-                language.keywords().contains(&word.as_str())
-            };
-            if is_keyword {
-                spans.push((first..index, HighlightKind::Keyword));
-            }
-            continue;
-        }
-        if chars[index].is_ascii_digit() {
-            let first = index;
-            index += 1;
-            while index < chars.len() && chars[index].is_ascii_digit() {
-                index += 1;
-            }
-            spans.push((first..index, HighlightKind::Number));
-            continue;
-        }
-        index += 1;
-    }
+    let mut spans = Vec::with_capacity(facts.tokens.len() + regions.len());
+    spans.extend(facts.tokens.into_iter().map(|(range, kind)| {
+        let kind = match kind {
+            EditorTokenKind::Keyword => HighlightKind::Keyword,
+            EditorTokenKind::Number => HighlightKind::Number,
+        };
+        (range, kind)
+    }));
+    spans.extend(regions.iter().map(|(range, kind)| {
+        let kind = match kind {
+            RegionKind::Literal => HighlightKind::String,
+            RegionKind::Comment => HighlightKind::Comment,
+        };
+        (range.clone(), kind)
+    }));
+    spans.sort_by_key(|(range, _)| range.start);
     if cancelled() {
         return None;
     }
@@ -735,7 +693,7 @@ mod syntax_cache_tests {
         let fixtures = [
             (Language::Calango, "f(']')", vec![(1, 5), (5, 1)]),
             (Language::Potigol, "f(1) # ]", vec![(1, 3), (3, 1)]),
-            (Language::Visualg, "f(1) { ] }", vec![(1, 3), (3, 1)]),
+            (Language::Visualg, "f(1) // ]", vec![(1, 3), (3, 1)]),
             (Language::Portugol, "f(1) /* ] */", vec![(1, 3), (3, 1)]),
         ];
 

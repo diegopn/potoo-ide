@@ -46,3 +46,15 @@ fn jerimum_graphics_completion_requires_a_typed_parameter_in_scope() {
     let cursor = untyped[..untyped.find("g.").unwrap() + 2].chars().count();
     assert!(library_members(untyped, cursor, "g").is_empty());
 }
+
+#[test]
+fn declarations_come_from_the_parser_and_recover_incomplete_statements() {
+    let source =
+        "val primeiro = 1\nsegundo = 2\ndef soma(x: Inteiro): Inteiro = x + 1\nvar incompleta :=";
+    let names = declared_identifiers(source, source.chars().count());
+    assert!(names.contains(&"primeiro".to_owned()));
+    assert!(names.contains(&"segundo".to_owned()));
+    assert!(names.contains(&"soma".to_owned()));
+    assert!(names.contains(&"x".to_owned()));
+    assert!(!names.contains(&"incompleta".to_owned()));
+}

@@ -147,75 +147,145 @@ pub(super) fn supported_save_path(
     }
 }
 
-pub(super) fn scan_project_files(root: &Path) -> std::io::Result<Vec<ProjectFile>> {
-    let mut entries = Vec::new();
-    scan_source_directory(root, root, &mut entries)?;
-    Ok(entries)
-}
-
-pub(super) fn scan_source_directory(
+pub(super) fn scan_project_files(
     root: &Path,
-    directory: &Path,
-    project_entries: &mut Vec<ProjectFile>,
-) -> std::io::Result<()> {
+    cancelled: &dyn Fn() -> bool,
+) -> std::io::Result<Vec<ProjectFile>> {
     struct ScannedChild {
-        entry: fs::DirEntry,
-        file_type: fs::FileType,
-        visible_name: String,
+        path: PathBuf,
+        is_directory: bool,
         sort_name: String,
     }
 
-    let children = fs::read_dir(directory)?.collect::<Result<Vec<_>, _>>()?;
-    let mut children = children
-        .into_iter()
-        .map(|entry| {
+    let check_cancelled = || {
+        if cancelled() {
+            Err(std::io::Error::from(std::io::ErrorKind::Interrupted))
+        } else {
+            Ok(())
+        }
+    };
+    let children = |directory: &Path| -> std::io::Result<Vec<ScannedChild>> {
+        check_cancelled()?;
+        let mut children = Vec::new();
+        for entry in fs::read_dir(directory)? {
+            check_cancelled()?;
+            let entry = entry?;
             let file_type = entry.file_type()?;
             let visible_name = entry.file_name().to_string_lossy().into_owned();
-            let sort_name = visible_name.to_lowercase();
-            Ok(ScannedChild {
-                entry,
-                file_type,
-                visible_name,
-                sort_name,
-            })
-        })
-        .collect::<Result<Vec<_>, std::io::Error>>()?;
-    children.sort_by(|left, right| {
-        right
-            .file_type
-            .is_dir()
-            .cmp(&left.file_type.is_dir())
-            .then_with(|| left.sort_name.cmp(&right.sort_name))
-    });
-    for child in children {
-        if child.visible_name.starts_with('.')
-            || matches!(child.visible_name.as_str(), "target" | "node_modules")
-        {
-            continue;
+            if visible_name.starts_with('.')
+                || matches!(visible_name.as_str(), "target" | "node_modules")
+                || !(file_type.is_dir() || file_type.is_file())
+            {
+                continue;
+            }
+            children.push(ScannedChild {
+                path: entry.path(),
+                is_directory: file_type.is_dir(),
+                sort_name: visible_name.to_lowercase(),
+            });
         }
-        let path = child.entry.path();
-        if child.file_type.is_dir() {
-            project_entries.push(ProjectFile {
-                relative_path: path
-                    .strip_prefix(root)
-                    .unwrap_or(&path)
-                    .to_string_lossy()
-                    .into_owned(),
-                path: path.clone(),
-                is_directory: true,
-            });
-            scan_source_directory(root, &path, project_entries)?;
-        } else if child.file_type.is_file() {
-            project_entries.push(ProjectFile {
-                relative_path: path
-                    .strip_prefix(root)
-                    .unwrap_or(&path)
-                    .to_string_lossy()
-                    .into_owned(),
-                path,
-                is_directory: false,
-            });
+        children.sort_by(|left, right| {
+            right
+                .is_directory
+                .cmp(&left.is_directory)
+                .then_with(|| left.sort_name.cmp(&right.sort_name))
+        });
+        children.reverse();
+        Ok(children)
+    };
+
+    let mut entries = Vec::new();
+    let mut pending = children(root)?;
+    while let Some(child) = pending.pop() {
+        check_cancelled()?;
+        if child.is_directory {
+            pending.extend(children(&child.path)?);
+        }
+        entries.push(ProjectFile {
+            relative_path: child
+                .path
+                .strip_prefix(root)
+                .unwrap_or(&child.path)
+                .to_string_lossy()
+                .into_owned(),
+            path: child.path,
+            is_directory: child.is_directory,
+        });
+    }
+    Ok(entries)
+}
+
+#[cfg(test)]
+mod scan_tests {
+    use super::*;
+    use std::cell::Cell;
+    use std::time::{SystemTime, UNIX_EPOCH};
+
+    struct Directory(PathBuf);
+
+    impl Directory {
+        fn new() -> Self {
+            let nonce = SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .unwrap()
+                .as_nanos();
+            let path = std::env::temp_dir()
+                .join(format!("potoo-project-scan-{}-{nonce}", std::process::id()));
+            fs::create_dir(&path).unwrap();
+            Self(path)
         }
     }
-    Ok(())
+
+    impl Drop for Directory {
+        fn drop(&mut self) {
+            let _ = fs::remove_dir_all(&self.0);
+        }
+    }
+
+    #[test]
+    fn scan_keeps_depth_first_order_and_skips_generated_directories() {
+        let root = Directory::new();
+        for directory in ["Alpha/nested", "target", ".hidden"] {
+            fs::create_dir_all(root.0.join(directory)).unwrap();
+        }
+        for file in [
+            "Alpha/nested/a.por",
+            "Alpha/z.por",
+            "b.por",
+            "target/ignored",
+        ] {
+            fs::write(root.0.join(file), "").unwrap();
+        }
+        let entries = scan_project_files(&root.0, &|| false).unwrap();
+        let paths: Vec<_> = entries
+            .iter()
+            .map(|entry| entry.path.strip_prefix(&root.0).unwrap())
+            .collect();
+        let expected: Vec<_> = [
+            "Alpha",
+            "Alpha/nested",
+            "Alpha/nested/a.por",
+            "Alpha/z.por",
+            "b.por",
+        ]
+        .into_iter()
+        .map(Path::new)
+        .collect();
+        assert_eq!(paths, expected);
+    }
+
+    #[test]
+    fn scan_stops_when_a_new_request_supersedes_it() {
+        let root = Directory::new();
+        for index in 0..20 {
+            fs::write(root.0.join(format!("{index}.por")), "").unwrap();
+        }
+        let checks = Cell::new(0);
+        let error = scan_project_files(&root.0, &|| {
+            checks.set(checks.get() + 1);
+            checks.get() >= 5
+        })
+        .unwrap_err();
+        assert_eq!(error.kind(), std::io::ErrorKind::Interrupted);
+    }
 }

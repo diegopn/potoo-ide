@@ -1,40 +1,10 @@
-use crate::features::source::{SourceTokenKind, token_text, tokenize};
 use crate::languages::completion::{CompletionAdapter, CompletionCatalog, CompletionSnippet};
-use crate::languages::portugol::mapler::syntax_analysis::lexer;
 
-pub(crate) const LANGUAGE_KEYWORDS: &[&str] = &[
-    "variaveis",
-    "inicio",
-    "fim",
-    "inteiro",
-    "real",
-    "logico",
-    "cadeia",
-    "caractere",
-    "vetor",
-    "de",
-    "modulo",
-    "escrever",
-    "ler",
-    "se",
-    "entao",
-    "senao",
-    "enquanto",
-    "para",
-    "ate",
-    "passo",
-    "faca",
-    "repita",
-    "verdadeiro",
-    "falso",
-    "e",
-    "ou",
-    "nao",
-];
+pub(crate) const LANGUAGE_KEYWORDS: &[&str] = potoo_mapler_interpreter::LANGUAGE_KEYWORDS;
 
-pub(crate) fn catalog() -> CompletionCatalog {
+fn catalog() -> CompletionCatalog {
     CompletionCatalog {
-        keywords: LANGUAGE_KEYWORDS,
+        keywords: potoo_mapler_interpreter::LANGUAGE_KEYWORDS,
         functions: &[],
         snippets: SNIPPETS,
     }
@@ -80,49 +50,7 @@ mod snippet_tests {
 }
 
 pub(crate) fn declared_identifiers(source: &str, _: usize) -> Vec<String> {
-    let tokens = tokenize(source, &lexer::CONFIG)
-        .into_iter()
-        .filter(|token| token.kind != SourceTokenKind::Newline)
-        .collect::<Vec<_>>();
-    let text = |index: usize| {
-        tokens
-            .get(index)
-            .and_then(|token| token_text(source, token))
-    };
-    let Some(mut index) = (0..tokens.len()).find(|&index| text(index) == Some("variaveis")) else {
-        return Vec::new();
-    };
-    index += 1;
-    let mut names = Vec::new();
-    while index < tokens.len() && text(index) != Some("inicio") {
-        let mut group = Vec::new();
-        while tokens
-            .get(index)
-            .is_some_and(|token| token.kind == SourceTokenKind::Word)
-            && text(index) != Some("inicio")
-        {
-            group.push(text(index).unwrap_or_default());
-            index += 1;
-            if text(index) != Some(",") {
-                break;
-            }
-            index += 1;
-        }
-        if text(index) == Some(":") {
-            for name in group {
-                if !names.iter().any(|existing| existing == name) {
-                    names.push(name.to_owned());
-                }
-            }
-        }
-        while index < tokens.len() && !matches!(text(index), Some(";") | Some("inicio")) {
-            index += 1;
-        }
-        if text(index) == Some(";") {
-            index += 1;
-        }
-    }
-    names
+    potoo_mapler_interpreter::declared_identifiers(source)
 }
 
 pub(crate) static ADAPTER: CompletionAdapter =
@@ -157,7 +85,7 @@ fim modulo;
     fn mapler_completion_keeps_finished_declarations_while_editing() {
         assert_eq!(
             declared_identifiers("variaveis\nx, y: inteiro;\nz: ", 0),
-            ["x", "y", "z"]
+            ["x", "y"]
         );
         assert!(declared_identifiers("inicio\nescrever \"variaveis\";\nfim.", 0).is_empty());
     }

@@ -1,6 +1,4 @@
-use crate::languages::completion::{
-    CompletionAdapter, CompletionCatalog, CompletionSnippet, collect_identifiers,
-};
+use crate::languages::completion::{CompletionAdapter, CompletionCatalog, CompletionSnippet};
 
 const SNIPPETS: &[CompletionSnippet] = &[
     CompletionSnippet {
@@ -27,28 +25,20 @@ const SNIPPETS: &[CompletionSnippet] = &[
 
 fn catalog() -> CompletionCatalog {
     CompletionCatalog {
-        keywords: super::LANGUAGE_KEYWORDS,
-        functions: &[
-            "RAC", "ABS", "ENT", "SIN", "COS", "TAN", "EXP", "LGN", "ATG", "ALE", "ICH", "TMA",
-            "TMI", "REP", "CCA", "EQC", "LGR", "POS", "RCC", "SCH", "MCH", "PTR", "GRL", "CNB",
-            "EQN", "SKP", "DAT", "TEM", "TZL", "NIV", "TYP", "IND",
-        ],
+        keywords: potoo_lse_interpreter::LANGUAGE_KEYWORDS,
+        functions: potoo_lse_interpreter::BUILTIN_FUNCTIONS,
         snippets: SNIPPETS,
     }
 }
 
 fn identifiers(source: &str, _: usize) -> Vec<String> {
-    collect_identifiers(
-        &super::views::without_literals_and_comments(source),
-        |line, add| {
-            let Some(line) = super::views::statement(line) else {
-                return;
-            };
-            if let Some((target, _)) = line.split_once('←').or_else(|| line.split_once("<-")) {
-                add(target);
-            }
-        },
-    )
+    let mut seen = std::collections::HashSet::new();
+    potoo_lse_interpreter::inspect_source(source, &|| false)
+        .unwrap_or_default()
+        .into_iter()
+        .flat_map(|line| line.identifiers)
+        .filter(|name| seen.insert(name.to_ascii_lowercase()))
+        .collect()
 }
 
 pub(crate) static ADAPTER: CompletionAdapter = CompletionAdapter::new(catalog, identifiers);

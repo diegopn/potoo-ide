@@ -9,19 +9,18 @@ pub(crate) fn mask_diagnostic_statement(
 }
 
 pub(crate) fn source_line_code(source: &str, line: usize) -> String {
-    super::lexer::source_line_code(source, line)
+    (crate::languages::editor::native_source_line!(potoo_visualg_interpreter, Universal))(
+        source, line,
+    )
 }
 
+#[cfg(test)]
 pub(crate) fn without_literals_and_comments(source: &str) -> String {
-    super::lexer::without_literals_and_comments(source)
+    (crate::languages::editor::native_masked_source!(potoo_visualg_interpreter))(source)
 }
 
 pub(crate) fn is_blank_or_line_comment(source: &str, line_number: usize) -> bool {
     source_line_code(source, line_number).trim().is_empty()
-}
-
-pub(crate) fn debugger_prefix(source: &str, line: usize, column: usize) -> Option<String> {
-    structure::debugger_prefix(source, line, column)
 }
 
 #[cfg(test)]

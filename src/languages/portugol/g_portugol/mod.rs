@@ -22,8 +22,13 @@ pub(crate) static PROFILE: LanguageProfile = LanguageProfile {
     file_name: "principal.gpt",
     extension: "gpt",
     sample: examples::SAMPLE,
-    lexer: syntax_analysis::lexer::CONFIG,
-    case_sensitive_keywords: true,
+    line_endings: crate::features::source::LineEndingPolicy::Universal,
+    editor_expression: crate::languages::editor::native_expression!(potoo_gportugol_interpreter),
+    editor_regions: crate::languages::editor::native_regions!(potoo_gportugol_interpreter),
+    editor_lexical_facts: crate::languages::editor::native_lexical_facts!(
+        potoo_gportugol_interpreter,
+        potoo_gportugol_interpreter::BUILTIN_FUNCTIONS
+    ),
     identifier_char: crate::languages::completion::is_identifier_char,
     keywords: completion::LANGUAGE_KEYWORDS,
     diagnostics: diagnostics::analyze,
@@ -33,10 +38,12 @@ pub(crate) static PROFILE: LanguageProfile = LanguageProfile {
     source_line_code: syntax_analysis::views::source_line_code,
     source_statement_range: syntax_analysis::structure::statement_range,
     is_blank_or_line_comment: syntax_analysis::views::is_blank_or_line_comment,
-    without_literals_and_comments: syntax_analysis::views::without_literals_and_comments,
-    case_sensitive_identifiers: true,
-    declared_array_bounds: Some(learning::profile_declared_array_bounds),
-    debugger_prefix: Some(syntax_analysis::views::debugger_prefix),
+    constant_conditions: Some(crate::languages::editor::native_constant_conditions!(
+        potoo_gportugol_interpreter
+    )),
+    constant_indices: Some(crate::languages::editor::native_constant_indices!(
+        potoo_gportugol_interpreter
+    )),
     step_debugging: Some(runtime::execute),
     completion: Some(&completion::ADAPTER),
     execution: runtime::execute,

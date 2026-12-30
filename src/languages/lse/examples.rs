@@ -2,7 +2,7 @@ pub(crate) const SAMPLE: &str = r#"10 S <- 0
 20 N <- 0
 30 AFFICHER 'Entrez une note (ou -1 pour terminer) : '
 40 LIRE X
-50 SI X = -1 ALORS ALLER EN 100
+50 SI X = (-1) ALORS ALLER EN 100
 60 SI X < 0 OU X > 10 ALORS ALLER EN 40
 70 S <- S + X
 80 N <- N + 1

@@ -574,7 +574,28 @@ jobs:
             exit 1
           fi
           if gh release view "$tag" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
-            gh release upload "$tag" release-assets/* --repo "$GITHUB_REPOSITORY" --clobber
+            metadata=$(mktemp)
+            trap 'rm -f "$error" "$metadata"' EXIT
+            gh api "repos/$GITHUB_REPOSITORY/releases/tags/$tag" > "$metadata"
+            python3 - "$metadata" <<'PYTHON'
+          import hashlib, json, re, sys
+          from pathlib import Path
+
+          assets = json.loads(Path(sys.argv[1]).read_text())["assets"]
+          local = {path.name: path for path in Path("release-assets").iterdir() if path.is_file()}
+          remote = {asset["name"]: asset for asset in assets}
+          if not local or len(remote) != len(assets) or local.keys() != remote.keys():
+              raise SystemExit("Release asset names differ. Refusing to reuse the release.")
+          for name, path in local.items():
+              digest = re.fullmatch(r"sha256:([0-9a-fA-F]{64})", remote[name].get("digest") or "")
+              if not digest or remote[name].get("state") != "uploaded":
+                  raise SystemExit(f"Missing digest or incomplete release asset: {name}")
+              with path.open("rb") as asset:
+                  actual = hashlib.file_digest(asset, "sha256").hexdigest()
+              if actual != digest[1].lower():
+                  raise SystemExit(f"Release asset digest differs: {name}")
+          print("Existing release assets match the published SHA-256 digests.")
+          PYTHON
             gh release edit "$tag" --repo "$GITHUB_REPOSITORY" \
               --title "Potoo IDE $tag" \
               --notes-file release-assets/RELEASE_NOTES.md
@@ -622,13 +643,21 @@ jobs:
   publish-snap:
     name: Publish Snap Store release
     needs: publish
-    if: needs.publish.result == 'success' && vars.PUBLISH_SNAP == 'true'
+    if: needs.publish.result == 'success'
     runs-on: ubuntu-24.04
     strategy:
       fail-fast: false
       matrix:
         arch: [x86_64, aarch64]
+    concurrency:
+      group: potoo-ide-snap-${{ matrix.arch }}
+      cancel-in-progress: false
     steps:
+      - name: Check release is still current
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.publish.outputs.tag }}
+        run: test "$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name)" = "$TAG"
       - uses: actions/download-artifact@v8
         with:
           name: release-assets
@@ -655,18 +684,44 @@ jobs:
           snap: ${{ steps.verified_snap.outputs.path }}
           release: stable
 
-  notify-flatpark:
-    name: Notify FlatPark
+  publish-microsoft-store:
+    name: Submit to Microsoft Store
     needs: publish
-    if: needs.publish.result == 'success' && vars.PUBLISH_FLATPARK == 'true'
-    continue-on-error: true
     runs-on: ubuntu-24.04
+    concurrency:
+      group: potoo-ide-microsoft-store
+      cancel-in-progress: false
     steps:
       - uses: actions/checkout@v7
-      - name: Read release version
-        id: version
-        run: echo "tag=v$(python3 -c 'import tomllib; print(tomllib.load(open("Cargo.toml", "rb"))["package"]["version"])')" >> "$GITHUB_OUTPUT"
+      - name: Check release is still current
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.publish.outputs.tag }}
+        run: test "$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name)" = "$TAG"
+      - name: Submit signed Windows installers
+        env:
+          RELEASE_TAG: ${{ needs.publish.outputs.tag }}
+          STORE_PRODUCT_ID: ${{ vars.MICROSOFT_STORE_PRODUCT_ID }}
+          STORE_TENANT_ID: ${{ secrets.MICROSOFT_STORE_TENANT_ID }}
+          STORE_CLIENT_ID: ${{ secrets.MICROSOFT_STORE_CLIENT_ID }}
+          STORE_CLIENT_SECRET: ${{ secrets.MICROSOFT_STORE_CLIENT_SECRET }}
+          STORE_SELLER_ID: ${{ secrets.MICROSOFT_STORE_SELLER_ID }}
+        run: python3 packaging/windows/publish_store.py
+
+  notify-flatpark:
+    name: Publish to FlatPark
+    needs: publish
+    runs-on: ubuntu-24.04
+    concurrency:
+      group: potoo-ide-flatpark
+      cancel-in-progress: false
+    steps:
+      - name: Check release is still current
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.publish.outputs.tag }}
+        run: test "$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name)" = "$TAG"
       - uses: flatpark/publish-action@v1
         with:
           app-id: io.github.diegopn.potooide
-          tag: ${{ steps.version.outputs.tag }}
+          tag: ${{ needs.publish.outputs.tag }}

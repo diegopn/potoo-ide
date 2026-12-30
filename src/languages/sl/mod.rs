@@ -10,30 +10,7 @@ mod messages;
 pub(crate) mod runtime;
 mod teaching;
 
-pub(crate) const LANGUAGE_KEYWORDS: &[&str] = &[
-    "programa",
-    "inicio",
-    "fin",
-    "imprimir",
-    "leer",
-    "si",
-    "sino",
-    "eval",
-    "caso",
-    "mientras",
-    "repetir",
-    "hasta",
-    "desde",
-    "paso",
-    "dim",
-    "funcion",
-    "procedimiento",
-    "retorna",
-    "const",
-    "var",
-    "TRUE",
-    "FALSE",
-];
+pub(crate) const LANGUAGE_KEYWORDS: &[&str] = potoo_sl_interpreter::LANGUAGE_KEYWORDS;
 
 pub(crate) static PROFILE: LanguageProfile = LanguageProfile {
     messages: &messages::MESSAGES,
@@ -46,21 +23,29 @@ pub(crate) static PROFILE: LanguageProfile = LanguageProfile {
     file_name: "principal.sl",
     extension: "sl",
     sample: examples::SAMPLE,
-    lexer: super::support::SLASH_LEXER,
-    case_sensitive_keywords: true,
+    line_endings: crate::features::source::LineEndingPolicy::Universal,
+    editor_expression: crate::languages::editor::native_expression!(potoo_sl_interpreter),
+    editor_regions: crate::languages::editor::native_regions!(potoo_sl_interpreter),
+    editor_lexical_facts: crate::languages::editor::native_lexical_facts!(potoo_sl_interpreter),
     identifier_char: crate::languages::completion::is_identifier_char,
     keywords: LANGUAGE_KEYWORDS,
     diagnostics: diagnostics::analyze,
     localized_diagnostic: None,
     diagnostic_suggestion: None,
     adapt_syntax_message: None,
-    source_line_code: crate::languages::support::source_line_code,
+    source_line_code: crate::languages::editor::native_source_line!(
+        potoo_sl_interpreter,
+        Universal
+    ),
     source_statement_range: crate::languages::support::source_statement_range,
-    is_blank_or_line_comment: crate::languages::support::is_blank_or_line_comment,
-    without_literals_and_comments: crate::languages::support::without_literals_and_comments,
-    case_sensitive_identifiers: false,
-    declared_array_bounds: None,
-    debugger_prefix: None,
+    is_blank_or_line_comment: crate::languages::editor::native_blank_line!(
+        potoo_sl_interpreter,
+        Universal
+    ),
+    constant_conditions: Some(crate::languages::editor::native_constant_conditions!(
+        potoo_sl_interpreter
+    )),
+    constant_indices: None,
     step_debugging: Some(runtime::execute),
     completion: Some(&completion::ADAPTER),
     execution: runtime::execute,

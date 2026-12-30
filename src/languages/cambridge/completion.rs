@@ -1,6 +1,4 @@
-use crate::languages::completion::{
-    CompletionAdapter, CompletionCatalog, CompletionSnippet, collect_identifiers,
-};
+use crate::languages::completion::{CompletionAdapter, CompletionCatalog, CompletionSnippet};
 
 const SNIPPETS: &[CompletionSnippet] = &[
     CompletionSnippet {
@@ -43,30 +41,14 @@ const SNIPPETS: &[CompletionSnippet] = &[
 
 fn catalog() -> CompletionCatalog {
     CompletionCatalog {
-        keywords: super::LANGUAGE_KEYWORDS,
-        functions: &[
-            "LENGTH", "RIGHT", "MID", "LCASE", "UCASE", "INT", "RAND", "EOF",
-        ],
+        keywords: potoo_cambridge_pseudocode_interpreter::COMPLETION_KEYWORDS,
+        functions: potoo_cambridge_pseudocode_interpreter::BUILTIN_FUNCTIONS,
         snippets: SNIPPETS,
     }
 }
 
 fn identifiers(source: &str, _: usize) -> Vec<String> {
-    collect_identifiers(
-        &crate::languages::support::without_literals_and_comments(source),
-        |line, add| {
-            if line
-                .get(..8)
-                .is_some_and(|w| w.eq_ignore_ascii_case("DECLARE "))
-                && let Some((name, _)) = line[8..].split_once(':')
-            {
-                add(name);
-            }
-            if let Some((target, _)) = line.split_once('←').or_else(|| line.split_once("<-")) {
-                add(target);
-            }
-        },
-    )
+    potoo_cambridge_pseudocode_interpreter::editor_identifiers(source)
 }
 
 pub(crate) static ADAPTER: CompletionAdapter = CompletionAdapter::new(catalog, identifiers);

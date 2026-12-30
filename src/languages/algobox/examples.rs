@@ -1,12 +1,12 @@
 pub(crate) const SAMPLE: &str = r#"VARIABLES
-nombre EST_DU_TYPE NOMBRE
+nombreSaisi EST_DU_TYPE NOMBRE
 somme EST_DU_TYPE NOMBRE
 indice EST_DU_TYPE NOMBRE
 DEBUT_ALGORITHME
 AFFICHER* "Entrez un nombre positif :"
-LIRE nombre
+LIRE nombreSaisi
 somme PREND_LA_VALEUR 0
-POUR indice ALLANT_DE 1 A nombre
+POUR indice ALLANT_DE 1 A nombreSaisi
 DEBUT_POUR
   somme PREND_LA_VALEUR somme + indice
 FIN_POUR

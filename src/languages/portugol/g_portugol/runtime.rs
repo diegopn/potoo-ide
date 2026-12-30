@@ -87,9 +87,8 @@ fn control_action(io: &mut WorkerIo, action: ControlAction) -> gportugol::Contro
     }
 }
 
-// The pinned interpreter keeps combined byte offsets in events, while reporting
-// line and column within each source. Its source separator is one newline and
-// an auxiliary BOM is replaced by three spaces, preserving byte lengths.
+// Events carry source-local offsets. The map translates them to a combined
+// index for coordinate validation, preserving BOM byte lengths.
 struct SourceMap<'a> {
     ranges: Vec<SourceRange<'a>>,
 }
@@ -192,13 +191,23 @@ impl gportugol::RuntimeIo for ComposedIo<'_, '_> {
         self.io.debugging
     }
 
-    fn on_execution_event(
+    fn on_execution_event_with_source(
         &mut self,
+        source_index: usize,
         event: &gportugol::ExecutionEvent,
     ) -> Result<gportugol::ControlAction, String> {
         let range = self
             .sources
-            .locate(event.location)
+            .ranges
+            .get(source_index)
+            .filter(|range| event.location.byte_offset < range.text.len())
+            .and_then(|range| {
+                let location = gportugol::SourceLocation {
+                    byte_offset: range.start.checked_add(event.location.byte_offset)?,
+                    ..event.location
+                };
+                self.sources.locate(location)
+            })
             .ok_or_else(|| "origem da instrução de depuração indisponível".to_owned())?;
         let mut snapshot = snapshot(event);
         if let Some((path, text)) = &range.external {
@@ -284,6 +293,45 @@ pub(crate) fn execute(source: &str, io: &mut WorkerIo) -> Result<(), Vec<Executi
 mod tests {
     use super::*;
     use std::path::PathBuf;
+
+    #[test]
+    fn external_debug_events_use_local_offsets_with_bom_and_unicode() {
+        #[derive(Default)]
+        struct Events(Vec<(usize, usize, usize, usize)>);
+
+        impl gportugol::RuntimeIo for Events {
+            fn write(&mut self, _: &str) {}
+
+            fn read_line(&mut self, _: &gportugol::InputPrompt) -> Result<String, String> {
+                Err("Entrada indisponível.".to_owned())
+            }
+
+            fn is_debugging(&self) -> bool {
+                true
+            }
+
+            fn on_execution_event_with_source(
+                &mut self,
+                source_index: usize,
+                event: &gportugol::ExecutionEvent,
+            ) -> Result<gportugol::ControlAction, String> {
+                self.0.push((
+                    source_index,
+                    event.location.byte_offset,
+                    event.location.line,
+                    event.location.column,
+                ));
+                Ok(gportugol::ControlAction::Step)
+            }
+        }
+
+        let main = "algoritmo principal; início imprima(valor()); fim";
+        let external = "\u{feff}// ação\r\nfunção valor(): inteiro início\r\n  retorne 7;\r\nfim";
+        let mut events = Events::default();
+        gportugol::execute_with_sources(main, &[external], &mut events).unwrap();
+        let offset = external.find("retorne").unwrap();
+        assert!(events.0.contains(&(1, offset, 3, 3)), "{:?}", events.0);
+    }
 
     #[test]
     fn source_map_rejects_separators_invalid_offsets_and_inconsistent_coordinates() {

@@ -1,9 +1,4 @@
-use crate::features::learning::AssignmentSyntax;
 use crate::features::learning::{DimensionStyle, LearningHint, LearningTopic, TeachingRules};
-
-fn output_line_break(hint: &LearningHint) -> Option<bool> {
-    (hint.topic == LearningTopic::Output && hint.name.is_some()).then_some(true)
-}
 
 fn loop_copy(hint: &LearningHint) -> Option<[&'static str; 3]> {
     if hint.topic != LearningTopic::Loop {
@@ -26,37 +21,29 @@ fn loop_copy(hint: &LearningHint) -> Option<[&'static str; 3]> {
 }
 
 pub(crate) static RULES: TeachingRules = TeachingRules {
-    syntax: crate::features::learning::TeachingSyntax {
-        true_literals: &[],
-        false_literals: &[],
-        declaration_prefixes: &[],
-        condition_starts: &[],
-        condition_ends: &[],
-        loop_starts: &[],
-        repeat_starts: &[],
-        repeat_ends: &[],
-        loop_ends: &[],
-        return_starts: &[],
-    },
-    assignment_syntax: AssignmentSyntax::Alternatives(&["←", "<-", "_"]),
-    prefix_expression: true,
-    prepare_statement: Some(|_, _, statement| {
-        Some(
-            statement
-                .trim_start()
-                .trim_start_matches('?')
-                .trim_start()
-                .split_once(char::is_whitespace)
-                .map_or(statement, |(_, body)| body.trim_start())
-                .to_owned(),
-        )
-    }),
-    condition: Some(|line| crate::features::learning::context::profile_clause(line, &["ALORS"])),
-    loop_condition: Some(|_| None),
-
-    assignment_operator: "←",
+    assignment_operator: potoo_lse_interpreter::ASSIGNMENT_OPERATOR,
     dimensions: DimensionStyle::Default,
-    output_line_break,
+    output_line_break_at: Some(potoo_lse_interpreter::editor_output_line_break),
     loop_copy,
     ..TeachingRules::DEFAULT
 };
+
+#[cfg(test)]
+mod tests {
+    use crate::features::learning::{LearningTopic, learning_hint};
+    use crate::languages::model::Language;
+
+    #[test]
+    fn output_explanations_use_the_native_format() {
+        for (statement, expected) in [
+            ("AFFICHER 42", Some(true)),
+            ("AFFICHER [U] 42", Some(false)),
+            ("AFFICHER [/]", None),
+        ] {
+            let source = format!("10 {statement}\n20 TERMINER");
+            let hint = learning_hint(&source, 1, Language::Lse);
+            assert_eq!(hint.topic, LearningTopic::Output, "{statement}");
+            assert_eq!(hint.output_line_break, expected, "{statement}");
+        }
+    }
+}

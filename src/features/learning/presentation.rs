@@ -6,7 +6,8 @@ use crate::languages::model::Language;
 use crate::localization::UiLanguage;
 
 fn output_line_break(hint: &LearningHint) -> Option<bool> {
-    (hint.language.profile().teaching.output_line_break)(hint)
+    hint.output_line_break
+        .or_else(|| (hint.language.profile().teaching.output_line_break)(hint))
 }
 
 pub(crate) fn learning_copy(hint: &LearningHint, language: UiLanguage) -> (String, String, String) {

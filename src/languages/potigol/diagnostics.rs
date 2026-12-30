@@ -22,6 +22,7 @@ pub(crate) fn analyze(source: &str) -> Vec<SourceDiagnostic> {
                     kind,
                     &diagnostic.message,
                     diagnostic.span.start.line,
+                    diagnostic.span.start.column,
                 ) {
                 (line, column, None)
             } else {
@@ -43,21 +44,10 @@ pub(crate) fn analyze(source: &str) -> Vec<SourceDiagnostic> {
 }
 
 pub(crate) fn adapt_message(source: &str, message: &str, line: usize, column: usize) -> String {
-    let is_field_assignment = message == "esperava '=' na declaração de valor"
-        && line
-            .checked_sub(1)
-            .and_then(|line| source.lines().nth(line))
-            .is_some_and(|source_line| {
-                let Some((dot_offset, '.')) = column
-                    .checked_sub(1)
-                    .and_then(|column| source_line.char_indices().nth(column))
-                else {
-                    return false;
-                };
-                source_line
-                    .get(dot_offset + 1..)
-                    .is_some_and(has_assignment_operator)
-            });
+    let is_field_assignment = matches!(
+        potoo_potigol_interpreter::editor_diagnostic_context(source, message, line, column),
+        Some(potoo_potigol_interpreter::EditorDiagnosticContext::FieldAssignment)
+    );
 
     if is_field_assignment {
         "A atribuição em Potigol usa ':='; substitua '=' por ':='.".to_owned()
@@ -71,60 +61,24 @@ pub(crate) fn missing_output_argument_location(
     kind: SourceDiagnosticKind,
     message: &str,
     diagnostic_line: usize,
+    diagnostic_column: usize,
 ) -> Option<(usize, usize)> {
-    if kind != SourceDiagnosticKind::Syntax || message != "esperava uma expressão" {
+    if kind != SourceDiagnosticKind::Syntax {
         return None;
     }
-    let lines = source
-        .lines()
-        .take(diagnostic_line.checked_sub(1)?)
-        .collect::<Vec<_>>();
-    let (command_index, command_line) = lines
-        .iter()
-        .enumerate()
-        .rev()
-        .find(|(_, line)| !line.trim().is_empty())?;
-    if !matches!(command_line.trim(), "escreva" | "imprima") {
-        return None;
+    match potoo_potigol_interpreter::editor_diagnostic_context(
+        source,
+        message,
+        diagnostic_line,
+        diagnostic_column,
+    )? {
+        potoo_potigol_interpreter::EditorDiagnosticContext::MissingOutputArgument {
+            line,
+            column,
+            ..
+        } => Some((line, column)),
+        potoo_potigol_interpreter::EditorDiagnosticContext::FieldAssignment => None,
     }
-    let line = command_index + 1;
-    let column = command_line
-        .chars()
-        .take_while(|character| character.is_whitespace())
-        .count()
-        + 1;
-    Some((line, column))
-}
-
-fn has_assignment_operator(source: &str) -> bool {
-    let mut quote = None;
-    let mut escaped = false;
-    let mut previous = None;
-    for (offset, character) in source.char_indices() {
-        if let Some(delimiter) = quote {
-            if escaped {
-                escaped = false;
-            } else if character == '\\' {
-                escaped = true;
-            } else if character == delimiter {
-                quote = None;
-            }
-            continue;
-        }
-        if character == '#' || (character == '/' && source[offset..].starts_with("//")) {
-            break;
-        }
-        if matches!(character, '\'' | '"') {
-            quote = Some(character);
-        } else if character == '='
-            && !matches!(previous, Some(':' | '=' | '!' | '<' | '>'))
-            && source[offset + character.len_utf8()..].chars().next() != Some('=')
-        {
-            return true;
-        }
-        previous = Some(character);
-    }
-    false
 }
 
 pub(crate) fn learning_suggestion(

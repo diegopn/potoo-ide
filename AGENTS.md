@@ -13,7 +13,7 @@ BLUEPRINT identifies the implemented boundaries and remaining verification. Keep
 - Check the branch and working tree before editing. Stay on the current branch and preserve preexisting changes. Use neutral, task-based names when branch creation is explicitly authorized.
 - Keep changes local unless commits or publication are explicitly authorized.
 - Keep authored text, metadata and publications free of automated-assistant, model and provider names and contribution claims. Preserve human author identities. Review every changed file, diff, identity, message and trailer before an authorized Git mutation or publication.
-- Keep interpreter repositories independent and untouched during IDE work. Implement adapters and integration changes in this repository. Record any limitation of the available interpreter API.
+- Each language or pseudolanguage uses one interpreter as the source of truth for syntax, commands, functions, and execution semantics. The IDE must consume that interpreter for normal execution, debugging, validation, syntax and command or function catalogs. Do not add a second lexer, parser, evaluator, semantic checker, source-rewriting debugger or independently maintained language catalog to the IDE. Use interpreter-owned APIs for source facts and capabilities. If an API is missing, implement it in the interpreter repository and pin the integration to a published revision. UI, host services, presentation, and pedagogical explanations remain in the IDE.
 - Keep internal planning, measurements and one-off artifacts in the ignored `docs/` directory. Preserve its exclusion from version control.
 
 ## Product, technology and platforms
@@ -24,7 +24,7 @@ The profiles are Portugol Studio 2.0, VisuAlg, G-Portugol, Portugol Mapler, Cala
 
 Classic and Jerimum are starter models of one Potigol profile. Cambridge uses one profile and the existing interpreter API. Preserve these choices when extending templates.
 
-The application uses Rust, GTK 4.20 and Relm4 0.11 with Potoo-owned styling. Linux, Windows and macOS are target platforms. Keep platform-specific work behind the existing `cfg` boundaries and packaging scripts. Describe a platform or capability as verified only after the relevant checks.
+The application uses Rust, GTK 4.20 and Relm4 0.11 with Potoo-owned styling. Linux and Windows are distribution targets for x86_64 and ARM64. Keep platform-specific work behind the existing `cfg` boundaries and packaging scripts. Describe a platform or capability as verified only after the relevant checks.
 
 Preserve dependency choices unless an approved task demonstrates a concrete benefit. Keep `Cargo.lock` synchronized with `Cargo.toml` and use locked validation commands. The localization format is evaluated in T15 before its migration.
 
@@ -46,6 +46,20 @@ Preserve dependency choices unless an approved task demonstrates a concrete bene
 | Pedagogical translation resources | Each integration's `messages/` directory |
 
 ## Mandatory language ownership
+
+**Non-negotiable rule.** The IDE must never reimplement any part of a language or
+pseudolanguage interpreter. The interpreter is the sole source of truth for
+syntax, lexical rules, parsing, validation, semantics, execution, source facts,
+and command and function catalogs. This applies to normal execution, debugging,
+the editor, completion, diagnostics and Aprenda. Do not add or retain a second
+implementation in the IDE, even as a fallback or for a single language.
+
+The IDE may adapt interpreter results, provide host services, render debugger
+state and program graphics, and write pedagogical explanations. Debugger
+controls, game displays and Aprenda text may use interpreter-provided data and
+callbacks. They must not infer or reproduce interpreter behavior. When an API
+is missing, implement it in the interpreter repository and pin a published
+revision before integrating it. Never rewrite source to emulate debugging.
 
 All language and pseudolanguage-specific behavior must live in the corresponding `src/languages/` integration. This includes syntax, diagnostics, translation of interpreter messages, learning, completion, file conventions, templates, and tool capabilities. Shared application, feature, localization, and UI code must not branch on a particular language or import its implementation directly.
 
@@ -74,7 +88,7 @@ The integration selects its learning explanation. The common service coordinates
 
 Background results carry document, revision and language identity. Execution events carry session identity. The approved Debug behavior ends the session when its source document is edited, clears the highlight and rejects late events. T06 implements that behavior. Editing another document preserves the active session.
 
-Step debugging is optional. Preserve existing support and prepare contracts for later expansion of Cambridge, AlgoBox and LSE. Test observable equivalence between normal and debug execution where supported, especially for Glossa's local debug machine.
+Step debugging is optional. Preserve existing support and prepare contracts for later expansion of Cambridge, AlgoBox and LSE. Test observable equivalence between normal and debug execution through the same interpreter.
 
 ## Localization
 
@@ -106,7 +120,7 @@ Keep platform-neutral widgets and component-owned state together. Introduce comp
 
 Format changed Rust with `cargo fmt --all`. Use `cargo fmt --all -- --check`, `cargo check --locked` and focused tests as appropriate. Run shared contracts when changing a shared boundary. Confirm that test filters execute the intended cases and run GTK tests in the required environment. Report the tree and platforms checked.
 
-Every distributable installer must pass signature and expected-identity verification before upload, including manual validation builds. Require macOS notarization as well. The workflow and packaging scripts enforce these requirements. Inspect the current configuration when changing release behavior. Keep credentials in authorized protected storage and clean temporary signing material. Development compilation and tests remain available when credentials are missing, while installer distribution stays blocked.
+Every distributable installer must pass signature and expected-identity verification before upload, including manual validation builds. The workflow and packaging scripts enforce these requirements. Inspect the current configuration when changing release behavior. Keep credentials in authorized protected storage and clean temporary signing material. Development compilation and tests remain available when credentials are missing, while installer distribution stays blocked.
 
 T33 enables network access for Studio HTTP programs in the installed Flatpak. Preserve request limits and cancellation, and verify the packaged behavior.
 

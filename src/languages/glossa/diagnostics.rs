@@ -2,7 +2,20 @@ use crate::languages::model::{SourceDiagnostic, SourceDiagnosticKind};
 
 pub(crate) fn analyze(source: &str) -> Vec<SourceDiagnostic> {
     let errors = match potoo_glossa_interpreter::parse(source) {
-        Ok(_) => return super::semantic::analyze(source),
+        Ok(program) => {
+            return potoo_glossa_interpreter::check(&program)
+                .err()
+                .map(|error| {
+                    SourceDiagnostic::at_line(
+                        SourceDiagnosticKind::StaticAnalysis,
+                        error.message,
+                        error.span.line,
+                        error.span.column,
+                    )
+                })
+                .into_iter()
+                .collect();
+        }
         Err(errors) => errors,
     };
     errors
@@ -115,6 +128,25 @@ pub(crate) fn suggestion_key(text: &str) -> Option<&'static str> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn semantic_diagnostics_match_the_interpreter_check() {
+        for statement in ["ΓΡΑΨΕ missing", "x <- 'text'", "ΚΑΛΕΣΕ Missing()"] {
+            let source = format!(
+                "ΠΡΟΓΡΑΜΜΑ P\nΜΕΤΑΒΛΗΤΕΣ\nΑΚΕΡΑΙΕΣ: x\nΑΡΧΗ\n{statement}\nΤΕΛΟΣ_ΠΡΟΓΡΑΜΜΑΤΟΣ"
+            );
+            let program = potoo_glossa_interpreter::parse(&source).unwrap();
+            let native = potoo_glossa_interpreter::check(&program).unwrap_err();
+            let diagnostics = analyze(&source);
+            assert_eq!(diagnostics.len(), 1);
+            assert_eq!(diagnostics[0].kind, SourceDiagnosticKind::StaticAnalysis);
+            assert_eq!(diagnostics[0].message, native.message);
+            assert_eq!(
+                (diagnostics[0].line, diagnostics[0].column),
+                (native.span.line, native.span.column)
+            );
+        }
+    }
 
     #[test]
     fn invalid_source_parse_measurement() {

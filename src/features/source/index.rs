@@ -60,14 +60,17 @@ impl<'a> SourceIndex<'a> {
     }
 
     pub(crate) fn line_text(&self, line: usize) -> Option<&'a str> {
+        self.source.get(self.line_range(line)?)
+    }
+
+    pub(crate) fn line_range(&self, line: usize) -> Option<std::ops::Range<usize>> {
         let start = *self.line_starts.get(line.checked_sub(1)?)?;
         let next_start = self
             .line_starts
             .get(line)
             .copied()
             .unwrap_or(self.source.len());
-        self.source
-            .get(start..line_text_end(self.source, start, next_start, self.line_endings))
+        Some(start..line_text_end(self.source, start, next_start, self.line_endings))
     }
 
     pub(crate) fn line_column_to_byte(&self, line: usize, column: usize) -> Option<usize> {

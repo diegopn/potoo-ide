@@ -68,6 +68,7 @@ fn potigol_structure_copy_is_available_in_all_locales() {
         column: 1,
         language: crate::languages::model::Language::Potigol,
         topic: LearningTopic::Decision,
+        output_line_break: None,
         name: Some("caso".to_owned()),
         return_type: None,
         target: None,

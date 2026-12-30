@@ -1,308 +1,123 @@
 use crate::languages::model::{
-    SourceConstruct, SourceDimension, SourceLineAnalysis, SourceLineAnalysisOutcome, SourceSymbol,
+    SourceCall, SourceConstruct, SourceDimension, SourceLineAnalysis, SourceLineAnalysisOutcome,
+    SourceSymbol,
 };
+use potoo_glossa_interpreter as glossa;
 
-// A leading ampersand continues the preceding physical line.
+#[cfg(test)]
 pub(crate) fn logical_statement(source: &str, line: usize) -> Option<String> {
-    let physical: Vec<_> = source
-        .lines()
-        .map(|line| super::views::source_line_code(line, 1))
-        .collect();
-    if line == 0 || line > physical.len() {
-        return None;
-    }
-    let mut start = line - 1;
-    while start > 0 && physical[start].trim_start().starts_with('&') {
-        start -= 1;
-    }
-    let mut statement = physical[start].trim().to_owned();
-    for line in physical.iter().skip(start + 1) {
-        let Some(continuation) = line.trim_start().strip_prefix('&') else {
-            break;
-        };
-        statement.push(' ');
-        statement.push_str(continuation.trim());
-    }
-    // The parser accepts punctuation immediately after a keyword.
-    let first = super::completion::identifier_at_start(&statement);
-    let end = first.len();
-    if end > 0
-        && super::LANGUAGE_KEYWORDS
-            .iter()
-            .any(|keyword| keyword.to_uppercase() == first.to_uppercase())
-        && statement[end..]
-            .chars()
-            .next()
-            .is_some_and(|c| !c.is_whitespace())
-    {
-        statement.insert(end, ' ');
-    }
-    Some(statement)
+    glossa::editor_statement(source, line)
 }
 
-fn symbol(name: &str, kind: &str) -> Option<SourceSymbol> {
-    let name = name.trim();
-    let base = super::completion::identifier_at_start(name);
-    if base.is_empty() {
-        return None;
+fn type_name(ty: glossa::Type) -> String {
+    match ty {
+        glossa::Type::Integer => "ΑΚΕΡΑΙΕΣ",
+        glossa::Type::Real => "ΠΡΑΓΜΑΤΙΚΕΣ",
+        glossa::Type::Character => "ΧΑΡΑΚΤΗΡΕΣ",
+        glossa::Type::Logical => "ΛΟΓΙΚΕΣ",
     }
-    let dimensions = name[base.len()..]
-        .trim()
-        .strip_prefix('[')
-        .and_then(|s| {
-            s.split_once(']').map(|(dims, _)| {
-                dims.split(',')
-                    .map(|d| SourceDimension {
-                        lower_bound: Some(1),
-                        upper_bound: d.trim().parse().ok(),
-                    })
-                    .collect()
-            })
-        })
-        .unwrap_or_default();
-    Some(SourceSymbol {
-        name: base.to_owned(),
-        type_name: kind.trim().to_owned(),
-        is_constant: false,
+    .to_owned()
+}
+
+fn symbol(symbol: glossa::EditorSymbol) -> SourceSymbol {
+    SourceSymbol {
+        name: symbol.name,
+        type_name: type_name(symbol.ty),
+        is_constant: symbol.constant.is_some(),
         by_reference: false,
-        dimensions,
-        initializer: None,
-    })
-}
-
-fn constant_bounds(source: &str, line: usize) -> std::collections::HashMap<String, i64> {
-    let mut global = std::collections::HashMap::new();
-    let mut local = std::collections::HashMap::new();
-    let mut section = String::new();
-    let mut in_routine = false;
-    for raw in super::views::without_literals_and_comments(source)
-        .lines()
-        .take(line)
-    {
-        let raw = raw.trim();
-        let upper = raw.to_uppercase();
-        match upper.split_whitespace().next().unwrap_or_default() {
-            "ΣΥΝΑΡΤΗΣΗ" | "ΔΙΑΔΙΚΑΣΙΑ" => {
-                in_routine = true;
-                local.clear();
-                section.clear();
-            }
-            "ΤΕΛΟΣ_ΣΥΝΑΡΤΗΣΗΣ" | "ΤΕΛΟΣ_ΔΙΑΔΙΚΑΣΙΑΣ" => {
-                in_routine = false;
-                local.clear();
-                section.clear();
-            }
-            "ΣΤΑΘΕΡΕΣ" | "ΜΕΤΑΒΛΗΤΕΣ" | "ΑΡΧΗ" => section = upper,
-            _ if section == "ΣΤΑΘΕΡΕΣ" => {
-                if let Some((name, value)) = raw.split_once('=')
-                    && let Ok(value) = value.trim().parse::<i64>()
-                {
-                    if in_routine {
-                        local.insert(name.trim().to_uppercase(), value);
-                    } else {
-                        global.insert(name.trim().to_uppercase(), value);
-                    }
-                }
-            }
-            _ => {}
-        }
+        dimensions: symbol
+            .dimensions
+            .into_iter()
+            .map(|upper| SourceDimension {
+                lower_bound: Some(1),
+                upper_bound: upper.and_then(|value| i64::try_from(value).ok()),
+            })
+            .collect(),
+        initializer: symbol.constant.map(|value| value.to_string()),
     }
-    if in_routine { local } else { global }
-}
-
-fn resolve_bounds(
-    symbol: &mut SourceSymbol,
-    text: &str,
-    bounds: &std::collections::HashMap<String, i64>,
-) {
-    if let Some((_, dimensions)) = text.split_once('[')
-        && let Some((dimensions, _)) = dimensions.split_once(']')
-    {
-        for (dimension, extent) in symbol.dimensions.iter_mut().zip(dimensions.split(',')) {
-            if dimension.upper_bound.is_none() {
-                dimension.upper_bound = bounds.get(&extent.trim().to_uppercase()).copied();
-            }
-        }
-    }
-}
-
-fn section_at(source: &str, line: usize) -> (String, Option<String>) {
-    let masked = super::views::without_literals_and_comments(source);
-    let mut section = String::new();
-    let mut function = None;
-    for raw in masked.lines().take(line.saturating_sub(1)) {
-        let raw = raw.trim();
-        let upper = raw.to_uppercase();
-        match upper.split_whitespace().next().unwrap_or_default() {
-            "ΣΤΑΘΕΡΕΣ" | "ΜΕΤΑΒΛΗΤΕΣ" | "ΑΡΧΗ" => section = upper,
-            "ΣΥΝΑΡΤΗΣΗ" => {
-                function = raw
-                    .split_once(char::is_whitespace)
-                    .map(|(_, rest)| super::completion::identifier_at_start(rest).to_uppercase());
-                section.clear();
-            }
-            "ΔΙΑΔΙΚΑΣΙΑ"
-            | "ΠΡΟΓΡΑΜΜΑ"
-            | "ΤΕΛΟΣ_ΣΥΝΑΡΤΗΣΗΣ"
-            | "ΤΕΛΟΣ_ΔΙΑΔΙΚΑΣΙΑΣ"
-            | "ΤΕΛΟΣ_ΠΡΟΓΡΑΜΜΑΤΟΣ" => {
-                function = None;
-                section.clear();
-            }
-            _ => {}
-        }
-    }
-    (section, function)
 }
 
 pub(crate) fn profile_adapter(
     source: &str,
     line: usize,
-    is_cancelled: &dyn Fn() -> bool,
+    cancelled: &dyn Fn() -> bool,
 ) -> SourceLineAnalysisOutcome {
-    if is_cancelled() {
+    if cancelled() {
         return SourceLineAnalysisOutcome::Cancelled;
     }
     let diagnostics = super::diagnostics::analyze(source);
-    if is_cancelled() {
-        return SourceLineAnalysisOutcome::Cancelled;
-    }
-    let raw = super::views::source_line_code(source, line);
-    let logical = logical_statement(source, line).unwrap_or_default();
-    let code = logical.trim();
-    let word = code
-        .split_whitespace()
-        .next()
-        .unwrap_or_default()
-        .trim_end_matches(':')
-        .to_uppercase();
-    let (section, function) = section_at(source, line);
-    let mut analysis = SourceLineAnalysis {
-        line,
-        column: raw.chars().take_while(|c| c.is_whitespace()).count() + 1,
-        construct: SourceConstruct::Other,
-        name: Some(word.clone()),
-        return_type: None,
-        parameters: Vec::new(),
-        variables: Vec::new(),
-        call: None,
-    };
-    use SourceConstruct::*;
-    analysis.construct = match word.as_str() {
-        "ΠΡΟΓΡΑΜΜΑ"
-        | "ΣΤΑΘΕΡΕΣ"
-        | "ΜΕΤΑΒΛΗΤΕΣ"
-        | "ΑΡΧΗ"
-        | "ΤΕΛΟΣ_ΠΡΟΓΡΑΜΜΑΤΟΣ"
-        | "ΤΕΛΟΣ_ΣΥΝΑΡΤΗΣΗΣ"
-        | "ΤΕΛΟΣ_ΔΙΑΔΙΚΑΣΙΑΣ" => Program,
-        "ΣΥΝΑΡΤΗΣΗ" | "ΔΙΑΔΙΚΑΣΙΑ" => {
-            if let Some((_, rest)) = code.split_once(char::is_whitespace) {
-                analysis.name = Some(super::completion::identifier_at_start(rest).to_owned());
-                if let Some((_, tail)) = rest.split_once('(')
-                    && let Some((params, suffix)) = tail.split_once(')')
-                {
-                    analysis.parameters =
-                        params.split(',').filter_map(|p| symbol(p, "?")).collect();
-                    analysis.return_type =
-                        suffix.trim().strip_prefix(':').map(|s| s.trim().to_owned());
-                    let declaration_end = source
-                        .lines()
-                        .enumerate()
-                        .skip(line)
-                        .find(|(_, s)| {
-                            super::views::source_line_code(s, 1).trim().to_uppercase() == "ΑΡΧΗ"
-                        })
-                        .map_or(line, |(index, _)| index + 1);
-                    let bounds = constant_bounds(source, declaration_end);
-                    let masked = super::views::without_literals_and_comments(source);
-                    for (_, declaration) in super::views::logical_lines(&masked)
-                        .into_iter()
-                        .filter(|(index, _)| *index >= line)
-                        .take_while(|(_, text)| text.to_uppercase() != "ΑΡΧΗ")
-                    {
-                        if let Some((kind, names)) = declaration.split_once(':')
-                            && matches!(
-                                kind.trim().to_uppercase().as_str(),
-                                "ΑΚΕΡΑΙΕΣ" | "ΠΡΑΓΜΑΤΙΚΕΣ" | "ΧΑΡΑΚΤΗΡΕΣ" | "ΛΟΓΙΚΕΣ"
-                            )
-                        {
-                            for name in super::completion::declarations(names) {
-                                if let Some(mut item) = symbol(name, kind)
-                                    && let Some(parameter) = analysis
-                                        .parameters
-                                        .iter_mut()
-                                        .find(|p| p.name.to_uppercase() == item.name.to_uppercase())
-                                {
-                                    resolve_bounds(&mut item, name, &bounds);
-                                    *parameter = item;
-                                }
-                            }
-                        }
-                    }
+    let analysis = (|| {
+        let program = glossa::parse_for_editor(source)?;
+        let native = program.editor_analysis(source, line).or_else(|| {
+            let scope = program.editor_scope(line);
+            let variables = scope
+                .symbols
+                .into_iter()
+                .filter(|symbol| symbol.span.line == line)
+                .collect::<Vec<_>>();
+            if variables.is_empty() {
+                return None;
+            }
+            Some(glossa::EditorAnalysis {
+                line,
+                column: 1,
+                kind: if variables.iter().all(|symbol| symbol.constant.is_some()) {
+                    glossa::EditorLineKind::ConstantDeclaration
+                } else {
+                    glossa::EditorLineKind::VariableDeclaration
+                },
+                name: None,
+                return_type: None,
+                parameters: Vec::new(),
+                variables,
+                call: None,
+            })
+        })?;
+        use glossa::EditorLineKind::*;
+        let construct = match native.kind {
+            Program => SourceConstruct::Program,
+            Function => SourceConstruct::Function,
+            Procedure => SourceConstruct::Procedure,
+            VariableDeclaration | ConstantDeclaration => SourceConstruct::VariableDeclaration,
+            Output => SourceConstruct::Output,
+            Input => SourceConstruct::Input,
+            Decision => SourceConstruct::Decision,
+            Loop => SourceConstruct::Loop,
+            Call => SourceConstruct::Call,
+            Assignment => SourceConstruct::Assignment,
+            Return => SourceConstruct::Return,
+        };
+        Some(SourceLineAnalysis {
+            line: native.line,
+            column: native.column,
+            construct,
+            name: native.name,
+            return_type: native.return_type.map(|ty| {
+                match ty {
+                    glossa::Type::Integer => "ΑΚΕΡΑΙΑ",
+                    glossa::Type::Real => "ΠΡΑΓΜΑΤΙΚΗ",
+                    glossa::Type::Character => "ΧΑΡΑΚΤΗΡΑΣ",
+                    glossa::Type::Logical => "ΛΟΓΙΚΗ",
                 }
-            }
-            if word == "ΣΥΝΑΡΤΗΣΗ" {
-                Function
-            } else {
-                Procedure
-            }
+                .to_owned()
+            }),
+            parameters: native.parameters.into_iter().map(symbol).collect(),
+            variables: native.variables.into_iter().map(symbol).collect(),
+            call: native.call.map(|call| SourceCall {
+                receiver: None,
+                member: call.member,
+                arguments: call.arguments,
+                library: None,
+            }),
+        })
+    })();
+    if cancelled() {
+        SourceLineAnalysisOutcome::Cancelled
+    } else {
+        SourceLineAnalysisOutcome::Complete {
+            analysis,
+            diagnostics,
         }
-        "ΑΚΕΡΑΙΕΣ" | "ΠΡΑΓΜΑΤΙΚΕΣ" | "ΧΑΡΑΚΤΗΡΕΣ" | "ΛΟΓΙΚΕΣ" =>
-        {
-            if let Some((kind, rest)) = code.split_once(':') {
-                let bounds = constant_bounds(source, line);
-                analysis.variables = super::completion::declarations(rest)
-                    .into_iter()
-                    .filter_map(|n| {
-                        let mut item = symbol(n, kind)?;
-                        resolve_bounds(&mut item, n, &bounds);
-                        Some(item)
-                    })
-                    .collect();
-            }
-            VariableDeclaration
-        }
-        "ΓΡΑΨΕ" => Output,
-        "ΔΙΑΒΑΣΕ" => Input,
-        "ΑΝ" | "ΑΛΛΙΩΣ_ΑΝ" | "ΑΛΛΙΩΣ" | "ΤΕΛΟΣ_ΑΝ" | "ΕΠΙΛΕΞΕ" | "ΠΕΡΙΠΤΩΣΗ" | "ΤΕΛΟΣ_ΕΠΙΛΟΓΩΝ" => {
-            Decision
-        }
-        "ΟΣΟ" | "ΓΙΑ" | "ΑΡΧΗ_ΕΠΑΝΑΛΗΨΗΣ" | "ΜΕΧΡΙΣ_ΟΤΟΥ" | "ΤΕΛΟΣ_ΕΠΑΝΑΛΗΨΗΣ" => {
-            Loop
-        }
-        "ΚΑΛΕΣΕ" => Call,
-        _ if section == "ΣΤΑΘΕΡΕΣ" && code.contains('=') => {
-            if let Some((name, value)) = code.split_once('=')
-                && let Some(mut item) = symbol(name, "?")
-            {
-                item.is_constant = true;
-                item.initializer = Some(value.trim().to_owned());
-                analysis.variables.push(item);
-            }
-            VariableDeclaration
-        }
-        _ if code.contains("<-") => {
-            let (target, _) = code.split_once("<-").unwrap();
-            analysis.name = Some(target.trim().to_owned());
-            if function
-                .as_ref()
-                .is_some_and(|f| *f == target.trim().to_uppercase())
-            {
-                Return
-            } else {
-                Assignment
-            }
-        }
-        _ => {
-            analysis.name = None;
-            Unrecognized
-        }
-    };
-    let analysis = (analysis.construct != Unrecognized).then_some(analysis);
-    SourceLineAnalysisOutcome::Complete {
-        analysis,
-        diagnostics,
     }
 }
 
@@ -314,7 +129,7 @@ mod tests {
             analysis: Some(a), ..
         } = profile_adapter(source, line, &|| false)
         else {
-            panic!("missing analysis")
+            panic!("missing analysis at line {line}")
         };
         a
     }

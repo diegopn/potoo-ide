@@ -2,11 +2,10 @@ use crate::features::learning::{DimensionStyle, LearningHint, LearningTopic, Tea
 use crate::localization::UiLanguage;
 
 fn output_line_break(hint: &LearningHint) -> Option<bool> {
-    match hint.name.as_deref() {
-        Some("escreva") => Some(true),
-        Some("imprima") => Some(false),
-        _ => None,
+    if hint.topic != crate::features::learning::LearningTopic::Output {
+        return None;
     }
+    potoo_potigol_interpreter::editor_output_line_break(hint.name.as_deref()?)
 }
 
 fn input_description(command: &str) -> Option<&'static str> {
@@ -46,20 +45,8 @@ fn structure_copy(hint: &LearningHint, language: UiLanguage) -> Option<(String, 
 }
 
 pub(crate) static RULES: TeachingRules = TeachingRules {
-    syntax: crate::features::learning::TeachingSyntax {
-        true_literals: &["verdadeiro"],
-        false_literals: &["falso"],
-        declaration_prefixes: &["var ", "var\t"],
-        condition_starts: &["se "],
-        condition_ends: &[" então", " entao"],
-        loop_starts: &["enquanto"],
-        repeat_starts: &["repita"],
-        repeat_ends: &["até", "ate"],
-        loop_ends: &[" faça", " faca", " {"],
-        return_starts: &["retorne", "retorna"],
-    },
     specialized_copy: Some(structure_copy),
-    assignment_operator: ":=",
+    assignment_operator: potoo_potigol_interpreter::ASSIGNMENT_OPERATOR,
     dimensions: DimensionStyle::Default,
     output_line_break,
     input_description,

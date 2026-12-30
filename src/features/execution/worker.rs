@@ -84,12 +84,12 @@ pub(crate) fn start_shared(
                         .any(|diagnostic| diagnostic.kind != DiagnosticKind::Runtime) =>
             {
                 match crate::features::debugging::diagnostic_location(&diagnostics) {
-                    Some(location) => {
-                        let prefix = crate::features::debugging::executable_prefix(
-                            language, &source, location.0, location.1,
-                        );
-                        execute_debugger_prefix(language, prefix, location, diagnostics, &mut io)
-                    }
+                    Some(location) => pause_at_location(
+                        location,
+                        DebugPauseReason::StaticErrorNotReached,
+                        diagnostics,
+                        &mut io,
+                    ),
                     None => Err(diagnostics),
                 }
             }
@@ -111,60 +111,6 @@ pub(crate) fn start_shared(
         input,
         control,
         cancellable,
-    }
-}
-
-fn execute_debugger_prefix(
-    language: Language,
-    prefix: Option<String>,
-    location: (usize, usize),
-    diagnostics: Vec<ExecutionDiagnostic>,
-    io: &mut WorkerIo,
-) -> Result<(), Vec<ExecutionDiagnostic>> {
-    let Some(prefix) = prefix.filter(|prefix| !prefix.is_empty()) else {
-        return pause_at_location(
-            location,
-            DebugPauseReason::StaticErrorNotReached,
-            diagnostics,
-            io,
-        );
-    };
-
-    let prefix_has_static_errors =
-        crate::features::diagnostics::analyze(0, "<debugger-prefix>", None, language, &prefix)
-            .iter()
-            .any(|diagnostic| {
-                diagnostic.severity == crate::features::diagnostics::DiagnosticSeverity::Error
-                    && diagnostic.category
-                        != crate::features::diagnostics::DiagnosticCategory::Runtime
-            });
-    if prefix_has_static_errors {
-        return pause_at_location(
-            location,
-            DebugPauseReason::StaticErrorNotReached,
-            diagnostics,
-            io,
-        );
-    }
-
-    match execute_source(language, &prefix, io) {
-        Ok(()) => pause_at_location(location, DebugPauseReason::Debug, diagnostics, io),
-        Err(prefix_diagnostics)
-            if prefix_diagnostics.iter().any(|diagnostic| {
-                diagnostic.kind == DiagnosticKind::Runtime
-                    && diagnostic
-                        .location
-                        .is_some_and(|position| position < location)
-            }) =>
-        {
-            Err(prefix_diagnostics)
-        }
-        Err(_) => pause_at_location(
-            location,
-            DebugPauseReason::StaticErrorNotReached,
-            diagnostics,
-            io,
-        ),
     }
 }
 

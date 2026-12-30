@@ -1,7 +1,9 @@
 //! Run the interpreter in a child process so cancellation also interrupts
 //! computation that never calls the host.
+use std::cell::RefCell;
 use std::io::{self, Read, Write};
 use std::process::{Child, Command, Stdio};
+use std::rc::Rc;
 use std::sync::mpsc::{self, RecvTimeoutError};
 use std::time::Duration;
 
@@ -50,17 +52,16 @@ fn receive_frame(stream: &mut impl Read) -> io::Result<(u8, String)> {
 }
 
 struct ChildHost<R, W> {
-    input: R,
-    output: W,
-    debug_enabled: bool,
+    input: Rc<RefCell<R>>,
+    output: Rc<RefCell<W>>,
 }
 
 impl<R: Read, W: Write> Host for ChildHost<R, W> {
     fn read_values(&mut self, count: usize) -> io::Result<Vec<String>> {
         let mut values = Vec::new();
         for _ in 0..count {
-            send_frame(&mut self.output, b'I', "")?;
-            let (tag, value) = receive_frame(&mut self.input)?;
+            send_frame(&mut *self.output.borrow_mut(), b'I', "")?;
+            let (tag, value) = receive_frame(&mut *self.input.borrow_mut())?;
             if tag != b'V' {
                 return Err(io::Error::other("resposta de entrada inválida"));
             }
@@ -75,11 +76,14 @@ impl<R: Read, W: Write> Host for ChildHost<R, W> {
             .map(ToString::to_string)
             .collect::<Vec<_>>()
             .join(" ");
-        send_frame(&mut self.output, b'O', &format!("{line}\n"))
+        send_frame(&mut *self.output.borrow_mut(), b'O', &format!("{line}\n"))
     }
 }
 
-fn encode_snapshot(span: super::debug_vm::Span, variables: Vec<(String, String)>) -> String {
+fn encode_snapshot(
+    span: potoo_glossa_interpreter::Span,
+    variables: Vec<(String, String)>,
+) -> String {
     let mut data = format!("{}:{}:", span.line, span.column);
     for (name, value) in variables {
         data.push_str(&format!("{}:{name}{}:{value}", name.len(), value.len()));
@@ -108,72 +112,90 @@ fn decode_snapshot(mut data: &str) -> Option<(usize, usize, Vec<(String, String)
     Some((line, column, variables))
 }
 
-impl<R: Read, W: Write> super::debug_vm::Host for ChildHost<R, W> {
-    fn wants_debug_step(&self) -> bool {
-        self.debug_enabled
-    }
-
-    fn debug_step(
-        &mut self,
-        span: super::debug_vm::Span,
-        variables: Vec<(String, String)>,
-    ) -> io::Result<()> {
-        send_frame(&mut self.output, b'B', &encode_snapshot(span, variables))?;
-        let (tag, action) = receive_frame(&mut self.input)?;
-        if tag != b'V' {
-            return Err(io::Error::other("controle de depuração inválido"));
+fn snapshot_variables(event: &potoo_glossa_interpreter::DebugEvent) -> Vec<(String, String)> {
+    fn add(
+        result: &mut Vec<(String, String)>,
+        vars: &[potoo_glossa_interpreter::DebugVariable],
+        prefix: &str,
+    ) {
+        for var in vars {
+            let values: Vec<_> = var
+                .values
+                .iter()
+                .map(|value| {
+                    value
+                        .as_ref()
+                        .map(ToString::to_string)
+                        .unwrap_or_else(|| "—".into())
+                })
+                .collect();
+            let text = if var.dimensions.is_empty() {
+                values.first().cloned().unwrap_or_else(|| "—".into())
+            } else {
+                let count = var
+                    .dimensions
+                    .iter()
+                    .fold(1_usize, |a, b| a.saturating_mul(*b));
+                format!(
+                    "[{}{}]",
+                    values.join(", "),
+                    if count > values.len() { ", …" } else { "" }
+                )
+            };
+            result.push((format!("{prefix}{}", var.name), text));
         }
-        match action.as_str() {
-            "S" => Ok(()),
-            "C" => {
-                self.debug_enabled = false;
-                Ok(())
-            }
-            _ => Err(io::Error::other("controle de depuração inválido")),
-        }
     }
-
-    fn read_values(&mut self, count: usize) -> io::Result<Vec<String>> {
-        Host::read_values(self, count)
+    let mut result = Vec::new();
+    for (depth, frame) in event.callers.iter().enumerate().rev() {
+        add(
+            &mut result,
+            &frame.variables,
+            &format!("{} [{depth}] / ", frame.name),
+        );
     }
-
-    fn write_values(&mut self, values: &[super::debug_vm::Value]) -> io::Result<()> {
-        let line = values
-            .iter()
-            .map(ToString::to_string)
-            .collect::<Vec<_>>()
-            .join(" ");
-        send_frame(&mut self.output, b'O', &format!("{line}\n"))
-    }
+    let prefix = if event.depth == 0 {
+        String::new()
+    } else {
+        format!("{} [{}] / ", event.frame_name, event.depth)
+    };
+    add(&mut result, &event.variables, &prefix);
+    result.sort_by(|a, b| a.0.cmp(&b.0));
+    result
 }
 
-fn run_debug(
-    source: &str,
-    host: &mut impl super::debug_vm::Host,
-) -> Result<(), Vec<ExecutionDiagnostic>> {
-    use super::debug_vm::{Diagnostic, RunError};
-    fn diagnostic(d: Diagnostic) -> ExecutionDiagnostic {
-        ExecutionDiagnostic {
-            kind: if d.message.starts_with("unexpected character")
-                || d.message == "unterminated character literal"
-            {
-                DiagnosticKind::Lexical
-            } else {
-                DiagnosticKind::Syntax
-            },
-            message: d.message,
-            location: Some((d.span.line, d.span.column)),
+struct ChildDebugger<R, W> {
+    input: Rc<RefCell<R>>,
+    output: Rc<RefCell<W>>,
+    error: Option<io::Error>,
+}
+
+impl<R: Read, W: Write> potoo_glossa_interpreter::Debugger for ChildDebugger<R, W> {
+    fn before_statement(
+        &mut self,
+        event: &potoo_glossa_interpreter::DebugEvent,
+    ) -> potoo_glossa_interpreter::DebugAction {
+        use potoo_glossa_interpreter::DebugAction;
+        let action = (|| -> io::Result<DebugAction> {
+            send_frame(
+                &mut *self.output.borrow_mut(),
+                b'B',
+                &encode_snapshot(event.span, snapshot_variables(event)),
+            )?;
+            let (tag, action) = receive_frame(&mut *self.input.borrow_mut())?;
+            match (tag, action.as_str()) {
+                (b'V', "S") => Ok(DebugAction::Step),
+                (b'V', "C") => Ok(DebugAction::Continue),
+                _ => Err(io::Error::other("controle de depuração inválido")),
+            }
+        })();
+        match action {
+            Ok(action) => action,
+            Err(error) => {
+                self.error = Some(error);
+                DebugAction::Stop
+            }
         }
     }
-    super::debug_vm::run(source, host).map_err(|error| match error {
-        RunError::Parse(errors) => errors.into_iter().map(diagnostic).collect(),
-        RunError::Runtime(error) => vec![ExecutionDiagnostic {
-            kind: DiagnosticKind::Runtime,
-            message: error.message,
-            location: Some((error.span.line, error.span.column)),
-        }],
-        RunError::Host(error) => vec![runtime_error(error.to_string())],
-    })
 }
 
 fn parse_diagnostic(diagnostic: potoo_glossa_interpreter::Diagnostic) -> ExecutionDiagnostic {
@@ -190,14 +212,22 @@ fn parse_diagnostic(diagnostic: potoo_glossa_interpreter::Diagnostic) -> Executi
     }
 }
 
-fn run(source: &str, host: &mut impl Host) -> Result<(), Vec<ExecutionDiagnostic>> {
+fn run(
+    source: &str,
+    host: &mut impl Host,
+    debugger: Option<&mut dyn potoo_glossa_interpreter::Debugger>,
+) -> Result<(), Vec<ExecutionDiagnostic>> {
     let program = potoo_glossa_interpreter::parse(source).map_err(|diagnostics| {
         diagnostics
             .into_iter()
             .map(parse_diagnostic)
             .collect::<Vec<_>>()
     })?;
-    potoo_glossa_interpreter::execute(&program, host).map_err(|error| match error {
+    let result = match debugger {
+        Some(debugger) => potoo_glossa_interpreter::execute_debug(&program, host, debugger),
+        None => potoo_glossa_interpreter::execute(&program, host),
+    };
+    result.map_err(|error| match error {
         RunError::Parse(diagnostics) => diagnostics.into_iter().map(parse_diagnostic).collect(),
         RunError::Runtime(error) => vec![ExecutionDiagnostic {
             kind: DiagnosticKind::Runtime,
@@ -217,23 +247,31 @@ fn runtime_error(message: String) -> ExecutionDiagnostic {
 }
 
 fn worker_protocol(input: impl Read, output: impl Write) -> io::Result<()> {
-    let mut host = ChildHost {
-        input,
-        output,
-        debug_enabled: false,
-    };
-    let (tag, source) = receive_frame(&mut host.input)?;
+    let input = Rc::new(RefCell::new(input));
+    let output = Rc::new(RefCell::new(output));
+    let (tag, source) = receive_frame(&mut *input.borrow_mut())?;
     if tag != b'S' && tag != b'G' {
         return Err(io::Error::other("código fonte inválido"));
     }
-    host.debug_enabled = tag == b'G';
-    let result = if host.debug_enabled {
-        run_debug(&source, &mut host)
-    } else {
-        run(&source, &mut host)
+    let mut host = ChildHost {
+        input: input.clone(),
+        output: output.clone(),
     };
+    let mut debugger = ChildDebugger {
+        input,
+        output,
+        error: None,
+    };
+    let result = run(
+        &source,
+        &mut host,
+        (tag == b'G').then_some(&mut debugger as &mut dyn potoo_glossa_interpreter::Debugger),
+    );
+    if let Some(error) = debugger.error {
+        return Err(error);
+    }
     match result {
-        Ok(()) => send_frame(&mut host.output, b'F', ""),
+        Ok(()) => send_frame(&mut *host.output.borrow_mut(), b'F', ""),
         Err(diagnostics) => {
             for diagnostic in diagnostics {
                 let kind = match diagnostic.kind {
@@ -244,9 +282,9 @@ fn worker_protocol(input: impl Read, output: impl Write) -> io::Result<()> {
                 };
                 let (line, column) = diagnostic.location.unwrap_or((0, 0));
                 let data = format!("{kind}\t{line}\t{column}\t{}", diagnostic.message);
-                send_frame(&mut host.output, b'D', &data)?;
+                send_frame(&mut *host.output.borrow_mut(), b'D', &data)?;
             }
-            send_frame(&mut host.output, b'F', "")
+            send_frame(&mut *host.output.borrow_mut(), b'F', "")
         }
     }
 }
@@ -461,7 +499,6 @@ mod tests {
 
 #[cfg(test)]
 mod debug_tests {
-    use super::super::debug_vm;
     use super::*;
     use crate::languages::model::Language;
     use std::collections::VecDeque;
@@ -496,34 +533,30 @@ mod debug_tests {
         }
     }
 
-    impl debug_vm::Host for Capture {
-        fn wants_debug_step(&self) -> bool {
-            true
-        }
-
-        fn debug_step(
+    #[derive(Default)]
+    struct CaptureDebugger {
+        steps: Vec<(usize, Vec<(String, String)>)>,
+    }
+    impl potoo_glossa_interpreter::Debugger for CaptureDebugger {
+        fn before_statement(
             &mut self,
-            span: debug_vm::Span,
-            variables: Vec<(String, String)>,
-        ) -> io::Result<()> {
-            self.steps.push((span.line, variables));
-            Ok(())
+            event: &potoo_glossa_interpreter::DebugEvent,
+        ) -> potoo_glossa_interpreter::DebugAction {
+            self.steps
+                .push((event.span.line, snapshot_variables(event)));
+            potoo_glossa_interpreter::DebugAction::Step
         }
-
-        fn read_values(&mut self, count: usize) -> io::Result<Vec<String>> {
-            Host::read_values(self, count)
-        }
-
-        fn write_values(&mut self, values: &[debug_vm::Value]) -> io::Result<()> {
-            self.output.push(
-                values
-                    .iter()
-                    .map(ToString::to_string)
-                    .collect::<Vec<_>>()
-                    .join(" "),
-            );
-            Ok(())
-        }
+    }
+    fn run_stepped(
+        source: &str,
+        host: &mut Capture,
+    ) -> Result<(), potoo_glossa_interpreter::RunError> {
+        let program = potoo_glossa_interpreter::parse(source)
+            .map_err(potoo_glossa_interpreter::RunError::Parse)?;
+        let mut debugger = CaptureDebugger::default();
+        let result = potoo_glossa_interpreter::execute_debug(&program, host, &mut debugger);
+        host.steps = debugger.steps;
+        result
     }
 
     const PROGRAM: &str = r#"ΠΡΟΓΡΑΜΜΑ Test
@@ -569,7 +602,7 @@ mod debug_tests {
 
     #[test]
     fn snapshot_protocol_preserves_unicode_and_delimiters() {
-        let span = debug_vm::Span {
+        let span = potoo_glossa_interpreter::Span {
             line: 19,
             column: 7,
         };
@@ -582,6 +615,25 @@ mod debug_tests {
         for invalid in ["", "1:2:1:α", "1:2:99:x", "1:2:1:x", "x:2:"] {
             assert!(decode_snapshot(invalid).is_none(), "{invalid}");
         }
+    }
+
+    #[test]
+    fn worker_uses_same_semantic_check_in_normal_and_debug_modes() {
+        let source =
+            "ΠΡΟΓΡΑΜΜΑ P\nΑΡΧΗ\nΑΝ ΨΕΥΔΗΣ ΤΟΤΕ\nΓΡΑΨΕ missing\nΤΕΛΟΣ_ΑΝ\nΤΕΛΟΣ_ΠΡΟΓΡΑΜΜΑΤΟΣ";
+        let mut results = Vec::new();
+        for mode in [b'S', b'G'] {
+            let mut input = Vec::new();
+            send_frame(&mut input, mode, source).unwrap();
+            let mut output = Vec::new();
+            worker_protocol(io::Cursor::new(input), &mut output).unwrap();
+            let mut output = io::Cursor::new(output);
+            let diagnostic = receive_frame(&mut output).unwrap();
+            assert_eq!(diagnostic.0, b'D');
+            assert_eq!(receive_frame(&mut output).unwrap(), (b'F', String::new()));
+            results.push(diagnostic.1);
+        }
+        assert_eq!(results[0], results[1]);
     }
 
     #[test]
@@ -642,7 +694,7 @@ x <- x + 1
         let mut regular = Capture::default();
         let mut debug = Capture::default();
         let normal = potoo_glossa_interpreter::run(source, &mut regular);
-        let stepped = debug_vm::run(source, &mut debug);
+        let stepped = run_stepped(source, &mut debug);
         assert_eq!(
             normal.map_err(|e| e.to_string()),
             stepped.map_err(|e| e.to_string())
@@ -676,7 +728,7 @@ x <- x + 1
                 ..Default::default()
             };
             let normal = potoo_glossa_interpreter::run(source, &mut regular);
-            let stepped = debug_vm::run(source, &mut debug);
+            let stepped = run_stepped(source, &mut debug);
             assert_eq!(
                 normal.map_err(|e| e.to_string()),
                 stepped.map_err(|e| e.to_string())
@@ -731,7 +783,7 @@ x <- x + 1
                 ..Default::default()
             };
             potoo_glossa_interpreter::run(source, &mut regular).unwrap();
-            debug_vm::run(source, &mut debug).unwrap();
+            run_stepped(source, &mut debug).unwrap();
             assert_eq!(regular.output, debug.output);
             assert!(!debug.steps.is_empty());
             assert_eq!(regular.output[0], expected);
@@ -758,84 +810,13 @@ x <- x + 1
             ..Default::default()
         };
         let normal = potoo_glossa_interpreter::run(source, &mut regular);
-        let stepped = debug_vm::run(source, &mut debug);
+        let stepped = run_stepped(source, &mut debug);
         assert!(normal.is_err());
         assert_eq!(
             normal.map_err(|e| e.to_string()),
             stepped.map_err(|e| e.to_string())
         );
         assert_eq!(regular.output, debug.output);
-    }
-
-    #[test]
-    fn snapshots_include_callers_when_debugging_is_enabled_inside_a_call() {
-        struct LateDebug {
-            enabled: bool,
-            snapshots: Vec<Vec<(String, String)>>,
-        }
-
-        impl debug_vm::Host for LateDebug {
-            fn wants_debug_step(&self) -> bool {
-                self.enabled
-            }
-
-            fn debug_step(
-                &mut self,
-                _span: debug_vm::Span,
-                variables: Vec<(String, String)>,
-            ) -> io::Result<()> {
-                self.snapshots.push(variables);
-                Ok(())
-            }
-
-            fn read_values(&mut self, _count: usize) -> io::Result<Vec<String>> {
-                Ok(Vec::new())
-            }
-
-            fn write_values(&mut self, _values: &[debug_vm::Value]) -> io::Result<()> {
-                self.enabled = true;
-                Ok(())
-            }
-        }
-
-        let source = r#"ΠΡΟΓΡΑΜΜΑ P
-ΜΕΤΑΒΛΗΤΕΣ
-ΑΚΕΡΑΙΕΣ: x
-ΑΡΧΗ
-x <- 7
-ΚΑΛΕΣΕ outer(x)
-ΤΕΛΟΣ_ΠΡΟΓΡΑΜΜΑΤΟΣ
-ΔΙΑΔΙΚΑΣΙΑ outer(y)
-ΜΕΤΑΒΛΗΤΕΣ
-ΑΚΕΡΑΙΕΣ: y
-ΑΡΧΗ
-y <- y + 1
-ΓΡΑΨΕ y
-ΚΑΛΕΣΕ inner(y)
-ΤΕΛΟΣ_ΔΙΑΔΙΚΑΣΙΑΣ
-ΔΙΑΔΙΚΑΣΙΑ inner(z)
-ΜΕΤΑΒΛΗΤΕΣ
-ΑΚΕΡΑΙΕΣ: z
-ΑΡΧΗ
-ΓΡΑΨΕ z
-ΤΕΛΟΣ_ΔΙΑΔΙΚΑΣΙΑΣ"#;
-        let mut host = LateDebug {
-            enabled: false,
-            snapshots: Vec::new(),
-        };
-        debug_vm::run(source, &mut host).expect("nested calls succeed");
-        assert!(
-            host.snapshots.iter().any(|variables| {
-                variables
-                    .iter()
-                    .any(|(name, value)| name == "main [0] / X" && value == "7")
-                    && variables
-                        .iter()
-                        .any(|(name, value)| name == "OUTER [1] / Y" && value == "8")
-            }),
-            "{:?}",
-            host.snapshots
-        );
     }
 
     #[test]
@@ -848,7 +829,7 @@ y <- y + 1
             let mut debug = Capture::default();
             assert_eq!(
                 potoo_glossa_interpreter::run(&source, &mut regular).map_err(|e| e.to_string()),
-                debug_vm::run(&source, &mut debug).map_err(|e| e.to_string())
+                run_stepped(&source, &mut debug).map_err(|e| e.to_string())
             );
             assert_eq!(regular.output, debug.output);
         }

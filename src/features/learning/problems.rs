@@ -1,24 +1,34 @@
 use super::*;
 
 pub(super) fn constant_condition_problem(
-    line: &str,
-    line_number: usize,
+    source: &str,
+    statement: &str,
+    line: usize,
+    column: usize,
     language: Language,
+    cancelled: &impl Fn() -> bool,
 ) -> Option<LearningProblem> {
-    let condition = extract_condition(line, language);
-    let normalized = condition.to_lowercase();
-    let syntax = &language.profile().teaching.syntax;
-    let always_true = syntax.true_literals.contains(&normalized.as_str());
-    if !always_true && !syntax.false_literals.contains(&normalized.as_str()) {
-        return None;
-    }
+    let inspect = language.profile().constant_conditions?;
+    let positions = StatementPositions::new(statement, line, column, language, cancelled)?;
+    let mut conditions = inspect(source).into_iter();
+    let condition = loop {
+        if cancelled() {
+            return None;
+        }
+        let condition = conditions.next()?;
+        if positions.contains(condition.line, condition.column) {
+            break condition;
+        }
+    };
     Some(LearningProblem {
         kind: LearningProblemKind::PossibleLogic,
         severity: LearningSeverity::Warning,
-        line: line_number,
-        column: character_column(line, &condition),
-        text: LearningProblemText::ConstantCondition { always_true },
-        message: if always_true {
+        line: condition.line,
+        column: condition.column,
+        text: LearningProblemText::ConstantCondition {
+            always_true: condition.value,
+        },
+        message: if condition.value {
             "A condição é sempre verdadeira; o ramo alternativo pode nunca ser executado."
                 .to_owned()
         } else {
@@ -30,349 +40,183 @@ pub(super) fn constant_condition_problem(
 
 pub(super) fn constant_index_problems(
     source: &str,
-    selected_statement: &str,
-    line_number: usize,
-    statement_column: usize,
+    statement: &str,
+    line: usize,
+    column: usize,
     language: Language,
-    is_cancelled: &impl Fn() -> bool,
+    cancelled: &impl Fn() -> bool,
 ) -> Option<Vec<LearningProblem>> {
-    // No indexed expression can occur without an opening bracket in the statement.
-    // Avoid masking and scanning the entire document for ordinary statements.
-    if !selected_statement.contains('[') {
+    if cancelled() {
+        return None;
+    }
+    if !statement.contains('[') {
         return Some(Vec::new());
     }
-    let source_code = (language.profile().without_literals_and_comments)(source);
-    let arrays = declared_array_bounds(source, &source_code, language, is_cancelled)?;
-    let code = (language.profile().without_literals_and_comments)(selected_statement);
-    let characters = code.chars().collect::<Vec<_>>();
-    let positions = statement_positions(&characters, line_number, statement_column, language);
+    let Some(inspect) = language.profile().constant_indices else {
+        return Some(Vec::new());
+    };
+    let indices = inspect(source);
+    if cancelled() {
+        return None;
+    }
+    let positions = StatementPositions::new(statement, line, column, language, cancelled)?;
     let mut problems = Vec::new();
-    let mut index = 0;
-    while index < characters.len() {
-        if is_cancelled() {
+    for index in indices {
+        if cancelled() {
             return None;
         }
-        skip_spaces(&characters, &mut index);
-        let name_start = index;
-        let Some(name) = read_identifier(&characters, &mut index) else {
-            index += 1;
-            continue;
-        };
-        let array_name = if language.profile().case_sensitive_identifiers {
-            name.clone()
-        } else {
-            name.to_lowercase()
-        };
-        let Some(dimensions) = arrays.get(&array_name) else {
-            continue;
-        };
-        skip_spaces(&characters, &mut index);
-        let mut dimension_index = 0;
-        while characters.get(index) == Some(&'[') {
-            // A multidimensional index can use separate brackets or a
-            // comma-separated group. Only inspect groups of literal integers.
-            let mut next = index + 1;
-            let mut values = Vec::new();
-            let closed = loop {
-                skip_spaces(&characters, &mut next);
-                let Some(value) = read_integer(&characters, &mut next) else {
-                    break false;
-                };
-                values.push(value);
-                if values.len() > dimensions.len().saturating_sub(dimension_index) {
-                    break false;
-                }
-                skip_spaces(&characters, &mut next);
-                match characters.get(next) {
-                    Some(']') => {
-                        next += 1;
-                        break true;
-                    }
-                    Some(',') => next += 1,
-                    _ => break false,
-                }
-            };
-            if !closed {
-                break;
-            }
-            index = next;
-            for value in values {
-                if let Some(dimension) = dimensions.get(dimension_index)
-                    && let (Some(lower), Some(upper)) =
-                        (dimension.lower_bound, dimension.upper_bound)
-                    && !(lower..=upper).contains(&value)
-                {
-                    problems.push(LearningProblem {
-                        kind: LearningProblemKind::Logic,
-                        severity: LearningSeverity::Error,
-                        line: positions
-                            .get(name_start)
-                            .map_or(line_number, |(line, _)| *line),
-                        column: positions
-                            .get(name_start)
-                            .map_or(statement_column + name_start, |(_, column)| *column),
-                        text: LearningProblemText::ConstantIndex {
-                            index: value,
-                            name: name.clone(),
-                            lower_bound: lower,
-                            upper_bound: upper,
-                        },
-                        message: format!(
-                            "O índice {value} está fora dos limites de `{name}` ({lower} a {upper})."
-                        ),
-                        suggestion: Some(format!(
-                            "Use um índice entre {lower} e {upper} em `{name}`."
-                        )),
-                    });
-                }
-                dimension_index += 1;
-            }
-            skip_spaces(&characters, &mut index);
+        if positions.contains(index.line, index.column) {
+            problems.push(LearningProblem {
+                kind: LearningProblemKind::Logic,
+                severity: LearningSeverity::Error,
+                line: index.line,
+                column: index.column,
+                text: LearningProblemText::ConstantIndex {
+                    index: index.index,
+                    name: index.name.clone(),
+                    lower_bound: index.lower_bound,
+                    upper_bound: index.upper_bound,
+                },
+                message: format!(
+                    "O índice {} está fora dos limites de `{}` ({} a {}).",
+                    index.index, index.name, index.lower_bound, index.upper_bound
+                ),
+                suggestion: Some(format!(
+                    "Use um índice entre {} e {} em `{}`.",
+                    index.lower_bound, index.upper_bound, index.name
+                )),
+            });
         }
     }
     Some(problems)
 }
 
-fn statement_positions(
-    characters: &[char],
+struct StatementPositions {
     first_line: usize,
-    first_column: usize,
-    language: Language,
-) -> Vec<(usize, usize)> {
-    let universal_line_endings = language.profile().lexer.line_endings
-        == crate::features::source::LineEndingPolicy::Universal;
-    let mut positions = Vec::with_capacity(characters.len());
-    let (mut line, mut column) = (first_line, first_column);
-    let mut previous_was_carriage_return = false;
+    columns: Vec<(usize, usize)>,
+}
 
-    for character in characters {
-        positions.push((line, column));
-        match character {
-            '\r' if universal_line_endings => {
-                line += 1;
-                column = 1;
-                previous_was_carriage_return = true;
+impl StatementPositions {
+    fn new(
+        statement: &str,
+        first_line: usize,
+        first_column: usize,
+        language: Language,
+        cancelled: &impl Fn() -> bool,
+    ) -> Option<Self> {
+        let universal =
+            language.profile().line_endings == crate::features::source::LineEndingPolicy::Universal;
+        let mut columns: Vec<(usize, usize)> = Vec::new();
+        let (mut line, mut column) = (first_line, first_column);
+        let mut previous_was_carriage_return = false;
+
+        for (index, character) in statement.chars().enumerate() {
+            if index % 1024 == 0 && cancelled() {
+                return None;
             }
-            '\n' => {
-                if !(universal_line_endings && previous_was_carriage_return) {
+            if let Some((_, end)) = columns.get_mut(line - first_line) {
+                *end = column;
+            } else {
+                columns.push((column, column));
+            }
+            match character {
+                '\r' if universal => {
                     line += 1;
+                    column = 1;
+                    previous_was_carriage_return = true;
                 }
-                column = 1;
-                previous_was_carriage_return = false;
-            }
-            _ => {
-                column += 1;
-                previous_was_carriage_return = false;
-            }
-        }
-    }
-    positions
-}
-
-fn declared_array_bounds(
-    source: &str,
-    masked_source: &str,
-    language: Language,
-    is_cancelled: &impl Fn() -> bool,
-) -> Option<HashMap<String, Vec<SourceDimension>>> {
-    match language.profile().declared_array_bounds {
-        Some(adapter) => adapter(source, masked_source, is_cancelled),
-        None => Some(HashMap::new()),
-    }
-}
-
-fn character_column(line: &str, fragment: &str) -> usize {
-    line.find(fragment)
-        .map(|byte_offset| line[..byte_offset].chars().count() + 1)
-        .unwrap_or(1)
-}
-
-pub(super) fn extract_condition(line: &str, language: Language) -> String {
-    let syntax = &language.profile().teaching.syntax;
-    let mut condition = line.trim();
-    let lowercase = condition.to_lowercase();
-    if let Some(keyword) = syntax
-        .condition_starts
-        .iter()
-        .find(|keyword| lowercase.starts_with(**keyword))
-    {
-        condition = condition[keyword.len()..].trim();
-    }
-    if let Some(end) = syntax
-        .condition_ends
-        .iter()
-        .find_map(|ending| condition.to_lowercase().find(ending))
-    {
-        condition = condition[..end].trim();
-    }
-    condition
-        .trim_end_matches(['{', ';'])
-        .trim()
-        .trim_matches(['(', ')', ' '])
-        .to_owned()
-}
-
-pub(super) fn suggest_condition_change(condition: &str) -> Option<String> {
-    let mut index = 0;
-    let mut quote: Option<char> = None;
-    while index < condition.len() {
-        let character = condition[index..].chars().next()?;
-        let next_index = index + character.len_utf8();
-
-        if let Some(active_quote) = quote {
-            if character == '\\' {
-                index = condition[next_index..]
-                    .chars()
-                    .next()
-                    .map_or(next_index, |escaped| next_index + escaped.len_utf8());
-            } else {
-                if character == active_quote {
-                    quote = None;
+                '\n' => {
+                    if !(universal && previous_was_carriage_return) {
+                        line += 1;
+                    }
+                    column = 1;
+                    previous_was_carriage_return = false;
                 }
-                index = next_index;
+                _ => {
+                    column += 1;
+                    previous_was_carriage_return = false;
+                }
             }
-            continue;
         }
-
-        if matches!(character, '\'' | '"') {
-            quote = Some(character);
-            index = next_index;
-            continue;
-        }
-        if character == '#'
-            || condition[index..].starts_with("//")
-            || condition[index..].starts_with("/*")
-        {
-            break;
-        }
-        if !character.is_ascii_digit() {
-            index = next_index;
-            continue;
-        }
-
-        let end = condition[index..]
-            .find(|next: char| !next.is_ascii_digit())
-            .map_or(condition.len(), |offset| index + offset);
-        let previous = condition[..index].chars().next_back();
-        let next = condition[end..].chars().next();
-        let is_exponent_continuation = matches!(previous, Some('+' | '-'))
-            && condition[..index]
-                .chars()
-                .rev()
-                .nth(1)
-                .is_some_and(|character| matches!(character, 'e' | 'E'));
-        let is_identifier_continuation = previous.is_some_and(is_identifier_character)
-            || next.is_some_and(is_identifier_character)
-            || is_exponent_continuation;
-
-        if !is_identifier_continuation && let Ok(number) = condition[index..end].parse::<i64>() {
-            let replacement = if number > 2 {
-                number.saturating_sub(2)
-            } else {
-                number.saturating_add(2)
-            }
-            .to_string();
-            return Some(format!(
-                "{}{}{}",
-                &condition[..index],
-                replacement,
-                &condition[end..]
-            ));
-        }
-        index = end;
+        Some(Self {
+            first_line,
+            columns,
+        })
     }
-    None
+
+    fn contains(&self, line: usize, column: usize) -> bool {
+        line.checked_sub(self.first_line)
+            .and_then(|index| self.columns.get(index))
+            .is_some_and(|(start, end)| (*start..=*end).contains(&column))
+    }
 }
 
-fn is_identifier_character(character: char) -> bool {
-    character.is_alphanumeric() || character == '_'
+pub(super) fn suggest_condition_change(
+    condition: &str,
+    integer_range: std::ops::Range<usize>,
+) -> Option<String> {
+    let number = condition.get(integer_range.clone())?.parse::<i64>().ok()?;
+    let replacement = if number > 2 {
+        number.saturating_sub(2)
+    } else {
+        number.saturating_add(2)
+    };
+    Some(format!(
+        "{}{}{}",
+        condition.get(..integer_range.start)?,
+        replacement,
+        condition.get(integer_range.end..)?
+    ))
 }
 
 #[cfg(test)]
 mod condition_suggestion_tests {
-    use super::suggest_condition_change;
+    use super::{Language, StatementPositions, suggest_condition_change};
 
     #[test]
-    fn does_not_change_digits_in_identifiers_strings_or_comments() {
+    fn statement_positions_follow_language_line_endings_and_unicode() {
+        let universal =
+            StatementPositions::new("aé\r\nβ\nz", 4, 3, Language::Visualg, &|| false).unwrap();
+        assert!(universal.contains(4, 3));
+        assert!(universal.contains(4, 5));
+        assert!(!universal.contains(4, 6));
+        assert!(universal.contains(5, 2));
+        assert!(universal.contains(6, 1));
+        assert!(!universal.contains(6, 2));
+
+        let lf_only =
+            StatementPositions::new("aé\r\nβ", 4, 3, Language::Calango, &|| false).unwrap();
+        assert!(lf_only.contains(4, 6));
+        assert!(lf_only.contains(5, 1));
+        assert!(!lf_only.contains(5, 2));
+    }
+
+    #[test]
+    fn statement_positions_stop_when_cancelled() {
+        let checks = std::cell::Cell::new(0);
+        let positions =
+            StatementPositions::new(&"x".repeat(4096), 1, 1, Language::Portugol, &|| {
+                checks.set(checks.get() + 1);
+                checks.get() >= 2
+            });
+        assert!(positions.is_none());
+        assert_eq!(checks.get(), 2);
+    }
+
+    #[test]
+    fn changes_only_the_integer_identified_by_the_interpreter() {
         assert_eq!(
-            suggest_condition_change("nota1 > 0"),
+            suggest_condition_change("nota1 > 0", 8..9),
             Some("nota1 > 2".to_owned())
         );
-        assert_eq!(suggest_condition_change("texto == \"nota1\""), None);
-        assert_eq!(suggest_condition_change("texto == palavra // nota1"), None);
-    }
-}
-
-#[cfg(test)]
-mod constant_index_location_tests {
-    use super::{LearningProblemText, constant_index_problems};
-    use crate::languages::model::Language;
-
-    #[test]
-    fn constant_index_location_tracks_lf_only_and_universal_line_endings() {
-        let calango = constant_index_problems(
-            "algoritmo dados;\nprincipal\ninteiro dados[3];\nfimPrincipal",
-            "escreva(\r\n dados[3]\r\n)",
-            4,
-            2,
-            Language::Calango,
-            &|| false,
-        )
-        .expect("the analysis is not cancelled");
-        assert_eq!((calango[0].line, calango[0].column), (5, 2));
-
-        let visualg = constant_index_problems(
-            "dados: vetor[1..3] de inteiro",
-            "escreva(\r\n  dados[0]\r\n)",
-            4,
-            1,
-            Language::Visualg,
-            &|| false,
-        )
-        .expect("the analysis is not cancelled");
-        assert_eq!((visualg[0].line, visualg[0].column), (5, 3));
-    }
-
-    #[test]
-    fn multidimensional_constant_indices_check_each_declared_bound() {
-        let source = "dados: vetor[1..3, 2..4] de inteiro";
-        let problems = constant_index_problems(
-            source,
-            "escreva(dados[0, 5])",
-            7,
-            1,
-            Language::Visualg,
-            &|| false,
-        )
-        .unwrap();
-        assert_eq!(problems.len(), 2);
-        assert!(matches!(
-            problems[0].text,
-            LearningProblemText::ConstantIndex {
-                index: 0,
-                lower_bound: 1,
-                upper_bound: 3,
-                ..
-            }
-        ));
-        assert!(matches!(
-            problems[1].text,
-            LearningProblemText::ConstantIndex {
-                index: 5,
-                lower_bound: 2,
-                upper_bound: 4,
-                ..
-            }
-        ));
-        let dynamic = constant_index_problems(
-            source,
-            "escreva(dados[0, i + 1])",
-            7,
-            1,
-            Language::Visualg,
-            &|| false,
-        )
-        .unwrap();
-        assert!(dynamic.is_empty());
+        assert_eq!(
+            suggest_condition_change("texto == \"nota1\"", 99..100),
+            None
+        );
+        assert_eq!(
+            suggest_condition_change("ação > 4", 9..10),
+            Some("ação > 2".to_owned())
+        );
+        assert_eq!(suggest_condition_change("x > 4", 3..4), None);
     }
 }

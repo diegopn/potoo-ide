@@ -1,27 +1,14 @@
 use crate::features::learning::{DimensionStyle, LearningHint, TeachingRules};
 
 fn output_line_break(hint: &LearningHint) -> Option<bool> {
-    match hint.name.as_deref() {
-        Some("escrever") => Some(true),
-        _ => None,
+    if hint.topic != crate::features::learning::LearningTopic::Output {
+        return None;
     }
+    potoo_mapler_interpreter::editor_output_line_break(hint.name.as_deref()?)
 }
 
 pub(crate) static RULES: TeachingRules = TeachingRules {
-    syntax: crate::features::learning::TeachingSyntax {
-        true_literals: &["verdadeiro"],
-        false_literals: &["falso"],
-        declaration_prefixes: &[],
-        condition_starts: &["se "],
-        condition_ends: &[" entao"],
-        loop_starts: &["enquanto ", "para "],
-        repeat_starts: &["repita"],
-        repeat_ends: &["ate "],
-        loop_ends: &[" faca"],
-        return_starts: &[],
-    },
-    assignment_operator: "<-",
-    prefix_expression: true,
+    assignment_operator: potoo_mapler_interpreter::ASSIGNMENT_OPERATOR,
     dimensions: DimensionStyle::Default,
     output_line_break,
     module_calls: true,

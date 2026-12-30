@@ -14,7 +14,7 @@ pub(crate) enum MainWindowMsg {
     ProjectSelected(PathBuf),
     RecentSelected(PathBuf),
     RecentRemoved(PathBuf),
-    ProjectSwitchDecision(bool),
+    ProjectSwitchDecision(PathBuf, bool),
     ProjectScanCompleted {
         project_generation: u64,
         scan_generation: u64,
@@ -100,7 +100,7 @@ pub(crate) fn should_persist_after(message: &MainWindowMsg) -> bool {
         message,
         MainWindowMsg::ProjectSelected(_)
             | MainWindowMsg::RecentSelected(_)
-            | MainWindowMsg::ProjectSwitchDecision(_)
+            | MainWindowMsg::ProjectSwitchDecision(..)
             | MainWindowMsg::ProjectScanCompleted { .. }
             | MainWindowMsg::DocumentReadCompleted { .. }
             | MainWindowMsg::CreateProject(_, _, _)

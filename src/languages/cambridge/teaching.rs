@@ -1,4 +1,3 @@
-use crate::features::learning::AssignmentSyntax;
 use crate::features::learning::{DimensionStyle, LearningHint, LearningTopic, TeachingRules};
 use crate::localization::UiLanguage;
 
@@ -32,7 +31,10 @@ fn structure_copy(hint: &LearningHint, language: UiLanguage) -> Option<(String, 
 }
 
 fn output_line_break(hint: &LearningHint) -> Option<bool> {
-    (hint.topic == LearningTopic::Output && hint.name.is_some()).then_some(true)
+    if hint.topic != crate::features::learning::LearningTopic::Output {
+        return None;
+    }
+    potoo_cambridge_pseudocode_interpreter::editor_output_line_break(hint.name.as_deref()?)
 }
 
 fn loop_copy(hint: &LearningHint) -> Option<[&'static str; 3]> {
@@ -61,46 +63,7 @@ fn loop_copy(hint: &LearningHint) -> Option<[&'static str; 3]> {
 }
 
 pub(crate) static RULES: TeachingRules = TeachingRules {
-    syntax: crate::features::learning::TeachingSyntax {
-        true_literals: &["true"],
-        false_literals: &["false"],
-        declaration_prefixes: &[],
-        condition_starts: &["if "],
-        condition_ends: &[" then"],
-        loop_starts: &["while"],
-        repeat_starts: &["repeat"],
-        repeat_ends: &["until"],
-        loop_ends: &[" do", " {"],
-        return_starts: &["return"],
-    },
-    assignment_syntax: AssignmentSyntax::Alternatives(&["←", "<-"]),
-    prefix_expression: true,
-    condition: Some(|line| {
-        if line
-            .trim_start()
-            .to_ascii_uppercase()
-            .starts_with("CASE OF ")
-        {
-            line.trim_start()[8..].trim().to_owned()
-        } else {
-            crate::features::learning::context::profile_clause(line, &["THEN", "OF"])
-        }
-    }),
-    loop_condition: Some(|line| {
-        if line
-            .split_whitespace()
-            .next()?
-            .eq_ignore_ascii_case("WHILE")
-        {
-            crate::features::learning::context::nonempty(
-                &crate::features::learning::context::profile_clause(line, &["FAIRE"]),
-            )
-        } else {
-            None
-        }
-    }),
-
-    assignment_operator: "←",
+    assignment_operator: potoo_cambridge_pseudocode_interpreter::ASSIGNMENT_OPERATOR,
     specialized_copy: Some(structure_copy),
     dimensions: DimensionStyle::Default,
     output_line_break,

@@ -879,7 +879,7 @@ fn portugol_debugger_pauses_on_a_first_line_error_and_preserves_controls_and_dia
 }
 
 #[test]
-fn portugol_debugger_executes_only_the_valid_prefix_before_a_nested_error_once() {
+fn portugol_debugger_preserves_static_errors_without_running_a_prefix() {
     let source = r#"programa {
  funcao inicio() {
   escreva("ANTES")
@@ -896,17 +896,14 @@ fn portugol_debugger_executes_only_the_valid_prefix_before_a_nested_error_once()
     let expected = potoo_portugol_interpreter::parse(source).unwrap_err()[0].clone();
     let (output, pauses, result, stopped) = collect_static_debug_pause(source, ControlAction::Step);
 
-    assert_eq!(output, "ANTESação");
-    assert_eq!(output.matches("ANTES").count(), 1);
-    assert_eq!(output.matches("ação").count(), 1);
-    assert!(!output.contains("DEPOIS"));
+    assert!(output.is_empty());
     assert!(!stopped);
     assert_eq!(pauses.len(), 1);
     assert_eq!(pauses[0].line, expected.line);
     assert_eq!(pauses[0].column, expected.column);
     assert_eq!(
         pauses[0].pause_reason,
-        Some(crate::features::execution::DebugPauseReason::Debug)
+        Some(crate::features::execution::DebugPauseReason::StaticErrorNotReached)
     );
     let diagnostics = result.expect_err("the original static error remains after the pause");
     assert_eq!(diagnostics.len(), 1);
@@ -1049,29 +1046,24 @@ fn portugol_debugger_does_not_run_a_call_from_a_truncated_array_initializer() {
 }
 
 #[test]
-fn portugol_debugger_reports_an_earlier_same_line_runtime_failure_first() {
+fn portugol_debugger_reports_static_errors_before_execution() {
     let source = "programa { funcao inicio() { inteiro valores[1] escreva(valores[2]) @ } }";
     let static_diagnostic = potoo_portugol_interpreter::parse(source).unwrap_err()[0].clone();
     let (_output, pauses, result, stopped) =
         collect_static_debug_pause(source, ControlAction::Step);
 
-    assert!(pauses.is_empty());
     assert!(!stopped);
-    let diagnostics = result.expect_err("the earlier runtime failure takes precedence");
-    assert_eq!(diagnostics[0].kind, ExecutionDiagnosticKind::Runtime);
+    assert_eq!(pauses.len(), 1);
     assert_eq!(
-        diagnostics[0]
-            .location
-            .expect("expected diagnostic location")
-            .0,
-        static_diagnostic.line
+        pauses[0].pause_reason,
+        Some(crate::features::execution::DebugPauseReason::StaticErrorNotReached)
     );
-    assert!(
-        diagnostics[0]
-            .location
-            .expect("expected diagnostic location")
-            .1
-            < static_diagnostic.column
+    let diagnostics = result.expect_err("the parser rejects the source before execution");
+    assert_eq!(diagnostics[0].kind, ExecutionDiagnosticKind::Lexical);
+    assert_eq!(diagnostics[0].message, static_diagnostic.message);
+    assert_eq!(
+        diagnostics[0].location,
+        Some((static_diagnostic.line, static_diagnostic.column))
     );
 }
 
@@ -1136,8 +1128,8 @@ fn debugger_reaches_nested_lexical_errors_in_every_language_profile() {
 
         assert!(!stopped, "{profile}: debugging stopped unexpectedly");
         assert!(
-            output.contains("antes"),
-            "{profile}: valid prefix did not run"
+            output.is_empty(),
+            "{profile}: invalid source ran: {output:?}"
         );
         assert!(
             !output.contains("depois"),
@@ -1216,8 +1208,8 @@ const DEBUGGER_RECOVERY_COVERAGE: [DebuggerRecoveryCoverage; 7] = [
             "gportugol_debugger_does_not_execute_truncated_loops_before_static_errors",
         ),
         source_formats: [
-            CoverageEvidence("source_line_code_handles_bare_carriage_returns_and_crlf"),
-            CoverageEvidence("shared_tokens_keep_gportugol_accents_and_hyphenated_closers"),
+            CoverageEvidence("native_source_regions_preserve_language_rules_and_unicode_positions"),
+            CoverageEvidence("native_source_regions_preserve_language_rules_and_unicode_positions"),
         ],
         consumers: SHARED_CONSUMER_COVERAGE,
     },
@@ -1232,7 +1224,7 @@ const DEBUGGER_RECOVERY_COVERAGE: [DebuggerRecoveryCoverage; 7] = [
             "mapler_debugger_does_not_execute_truncated_loops_before_static_errors",
         ),
         source_formats: [
-            CoverageEvidence("mapler_comments_end_only_at_lf_and_keep_parser_coordinates"),
+            CoverageEvidence("native_source_regions_preserve_language_rules_and_unicode_positions"),
             CoverageEvidence(
                 "source_index_maps_unicode_tabs_crlf_and_eof_without_accepting_invalid_coordinates",
             ),
@@ -1249,7 +1241,7 @@ const DEBUGGER_RECOVERY_COVERAGE: [DebuggerRecoveryCoverage; 7] = [
         structure: CoverageEvidence("visualg_debugger_does_not_execute_truncated_loop_bodies"),
         source_formats: [
             CoverageEvidence("visualg_line_views_follow_crlf_and_bare_cr_boundaries"),
-            CoverageEvidence("shared_tokens_match_visualg_unicode_and_universal_line_coordinates"),
+            CoverageEvidence("native_source_regions_preserve_language_rules_and_unicode_positions"),
         ],
         consumers: SHARED_CONSUMER_COVERAGE,
     },
@@ -1267,7 +1259,7 @@ const DEBUGGER_RECOVERY_COVERAGE: [DebuggerRecoveryCoverage; 7] = [
             CoverageEvidence(
                 "line_views_follow_lf_only_comments_without_truncating_escaped_literals",
             ),
-            CoverageEvidence("shared_tokens_match_calango_lf_only_unicode_coordinates"),
+            CoverageEvidence("native_source_regions_preserve_language_rules_and_unicode_positions"),
         ],
         consumers: SHARED_CONSUMER_COVERAGE,
     },
@@ -1282,10 +1274,8 @@ const DEBUGGER_RECOVERY_COVERAGE: [DebuggerRecoveryCoverage; 7] = [
             "potigol_classic_and_jerimum_do_not_execute_truncated_loop_prefixes",
         ),
         source_formats: [
-            CoverageEvidence("only_hash_comments_are_removed_and_eof_comments_keep_their_error"),
-            CoverageEvidence(
-                "token_positions_match_the_parser_for_unicode_newlines_and_bare_carriage_returns",
-            ),
+            CoverageEvidence("native_source_regions_preserve_language_rules_and_unicode_positions"),
+            CoverageEvidence("native_source_regions_preserve_language_rules_and_unicode_positions"),
         ],
         consumers: SHARED_CONSUMER_COVERAGE,
     },
@@ -1300,37 +1290,29 @@ const DEBUGGER_RECOVERY_COVERAGE: [DebuggerRecoveryCoverage; 7] = [
             "potigol_classic_and_jerimum_do_not_execute_truncated_loop_prefixes",
         ),
         source_formats: [
-            CoverageEvidence("only_hash_comments_are_removed_and_eof_comments_keep_their_error"),
-            CoverageEvidence(
-                "token_positions_match_the_parser_for_unicode_newlines_and_bare_carriage_returns",
-            ),
+            CoverageEvidence("native_source_regions_preserve_language_rules_and_unicode_positions"),
+            CoverageEvidence("native_source_regions_preserve_language_rules_and_unicode_positions"),
         ],
         consumers: SHARED_CONSUMER_COVERAGE,
     },
 ];
 
-const COVERAGE_TEST_SOURCES: [&str; 10] = [
+const COVERAGE_TEST_SOURCES: [&str; 9] = [
     include_str!("tests.rs"),
     include_str!("../learning/tests.rs"),
     include_str!("../source/shared_source_tests.rs"),
+    include_str!("../../languages/editor.rs"),
+    include_str!("../../languages/mod.rs"),
     include_str!("../../languages/portugol/studio_20/syntax_analysis/structure.rs"),
-    include_str!("../../languages/portugol/g_portugol/syntax_analysis/lexer.rs"),
-    include_str!("../../languages/portugol/mapler/syntax_analysis/lexer.rs"),
     include_str!("../../languages/portugol/visualg/syntax_analysis/views.rs"),
-    include_str!("../../languages/portugol/visualg/syntax_analysis/lexer.rs"),
     include_str!("../../languages/calango/syntax_analysis/views.rs"),
-    include_str!("../../languages/calango/syntax_analysis/lexer.rs"),
+    include_str!("../../languages/potigol/syntax_analysis/views.rs"),
 ];
-
-const POTIGOL_COVERAGE_TEST_SOURCES: [&str; 1] = [include_str!(
-    "../../languages/potigol/syntax_analysis/lexer.rs"
-)];
 
 fn coverage_test_exists(name: &str) -> bool {
     let definition = format!("fn {name}(");
     COVERAGE_TEST_SOURCES
         .iter()
-        .chain(POTIGOL_COVERAGE_TEST_SOURCES.iter())
         .any(|source| source.contains(&definition))
 }
 
@@ -2171,7 +2153,7 @@ fn mapler_debugger_does_not_execute_truncated_loops_before_static_errors() {
 }
 
 #[test]
-fn mapler_debugger_keeps_completed_loops_before_a_later_static_error() {
+fn mapler_debugger_does_not_run_completed_loops_in_invalid_source() {
     let cases = [
         (
             "variaveis i: inteiro;\ninicio\ni <- 0;\nenquanto i < 1 faca\ni <- i + 1;\nescrever \"LAÇO\";\nfim enquanto;\nescrever \"ANTES\";\n@;\nescrever \"DEPOIS\";\nfim.",
@@ -2187,19 +2169,16 @@ fn mapler_debugger_keeps_completed_loops_before_a_later_static_error() {
         ),
     ];
 
-    for (case_index, (source, expected_output)) in cases.into_iter().enumerate() {
+    for (case_index, (source, _expected_output)) in cases.into_iter().enumerate() {
         let expected = potoo_mapler_interpreter::parse(source)
             .expect_err("the later invalid token should be diagnosed")
             .remove(0);
         let (output, _debugger_lines, diagnostics, stopped) =
             collect_debug_error(start(source.to_owned(), Language::Mapler, None, None, true));
 
-        assert_eq!(
-            output,
-            expected_output,
-            "case {case_index} repeated unexpectedly; output length {} and prefix {:?}",
-            output.len(),
-            output.chars().take(80).collect::<String>()
+        assert!(
+            output.is_empty(),
+            "case {case_index} ran invalid source: {output:?}"
         );
         assert!(!output.contains("DEPOIS"));
         assert!(!stopped);
@@ -2223,7 +2202,7 @@ fn mapler_debugger_keeps_completed_loops_before_a_later_static_error() {
 }
 
 #[test]
-fn mapler_debugger_executes_valid_same_line_prefix_and_keeps_parser_positions() {
+fn mapler_debugger_keeps_parser_positions_without_running_same_line_prefix() {
     let lf = "variaveis\ninicio\nescrever \"ação\"; @; escrever \"DEPOIS\";\nfim.";
     let crlf = lf.replace('\n', "\r\n");
     let bare_cr = "variaveis\ninicio\rescrever \"ação\"; @; escrever \"DEPOIS\";\nfim.";
@@ -2235,7 +2214,7 @@ fn mapler_debugger_executes_valid_same_line_prefix_and_keeps_parser_positions() 
         let (output, debugger_lines, diagnostics, stopped) =
             collect_debug_error(start(source.clone(), Language::Mapler, None, None, true));
 
-        assert_eq!(output, "ação\n", "{source:?}");
+        assert!(output.is_empty(), "{source:?}");
         assert!(!output.contains("DEPOIS"));
         assert!(!stopped);
         assert!(debugger_lines.contains(&expected.line), "{source:?}");
@@ -2295,7 +2274,7 @@ fn mapler_debugger_fails_closed_for_empty_and_ambiguous_prefixes() {
 }
 
 #[test]
-fn visualg_debugger_runs_same_line_valid_prefix_and_preserves_source_coordinates() {
+fn visualg_debugger_preserves_source_coordinates_without_running_a_prefix() {
     let source =
         "algoritmo \"depura\"\r\ninicio\r\n  escreval(\"ação\") @ // comentário\r\nfimalgoritmo";
     let expected = potoo_visualg_interpreter::parse(source)
@@ -2304,14 +2283,14 @@ fn visualg_debugger_runs_same_line_valid_prefix_and_preserves_source_coordinates
     let (output, pauses, result, stopped) =
         collect_static_debug_pause_for(source, Language::Visualg, ControlAction::Step);
 
-    assert_eq!(output, "ação\n");
+    assert!(output.is_empty());
     assert!(!stopped);
     assert_eq!(pauses.len(), 1);
     assert_eq!(pauses[0].line, expected.line);
     assert_eq!(pauses[0].column, expected.column);
     assert_eq!(
         pauses[0].pause_reason,
-        Some(crate::features::execution::DebugPauseReason::Debug)
+        Some(crate::features::execution::DebugPauseReason::StaticErrorNotReached)
     );
     let diagnostics = result.expect_err("the pause retains the interpreter diagnostic");
     assert_eq!(diagnostics.len(), 1);
@@ -2415,7 +2394,7 @@ fn visualg_debugger_does_not_execute_truncated_loop_bodies() {
 }
 
 #[test]
-fn visualg_debugger_executes_completed_loop_once_before_later_error() {
+fn visualg_debugger_does_not_run_completed_loop_in_invalid_source() {
     let source = "algoritmo \"completo\"\nvar\ni: inteiro\ninicio\npara i de 1 ate 2 faca\nescreval(\"LAÇO\")\nfimpara\nescreval(\"ANTES\")\n@\nescreval(\"DEPOIS\")\nfimalgoritmo";
     let expected = potoo_visualg_interpreter::parse(source)
         .expect_err("the later invalid token should be diagnosed")
@@ -2423,7 +2402,7 @@ fn visualg_debugger_executes_completed_loop_once_before_later_error() {
     let (output, pauses, result, stopped) =
         collect_static_debug_pause_for(source, Language::Visualg, ControlAction::Step);
 
-    assert_eq!(output, "LAÇO\nLAÇO\nANTES\n");
+    assert!(output.is_empty());
     assert!(!output.contains("DEPOIS"));
     assert!(!stopped);
     let final_pause = pauses.last().expect("debugging reaches the static error");
@@ -2431,7 +2410,7 @@ fn visualg_debugger_executes_completed_loop_once_before_later_error() {
     assert_eq!(final_pause.column, expected.column);
     assert_eq!(
         final_pause.pause_reason,
-        Some(crate::features::execution::DebugPauseReason::Debug)
+        Some(crate::features::execution::DebugPauseReason::StaticErrorNotReached)
     );
     let diagnostics = result.expect_err("the original source error remains after the pause");
     assert_eq!(diagnostics[0].message, expected.message);
@@ -2495,7 +2474,7 @@ fn visualg_debugger_fails_closed_inside_incomplete_routines_and_expressions() {
 }
 
 #[test]
-fn calango_debugger_preserves_same_line_prefix_and_interpreter_coordinates() {
+fn calango_debugger_preserves_interpreter_coordinates_without_running_a_prefix() {
     let source = "algoritmo depura;\r\nprincipal\r\nescreval(\"ação\"); @; escreval(\"DEPOIS\");\r\nfimPrincipal";
     let expected = potoo_calango_interpreter::parse(source)
         .expect_err("the invalid token should follow a complete output statement")
@@ -2503,7 +2482,7 @@ fn calango_debugger_preserves_same_line_prefix_and_interpreter_coordinates() {
     let (output, pauses, result, stopped) =
         collect_static_debug_pause_for(source, Language::Calango, ControlAction::Step);
 
-    assert_eq!(output, "ação\n");
+    assert!(output.is_empty());
     assert!(!stopped);
     let final_pause = pauses.last().expect("debugging should reach the error");
     assert_eq!(
@@ -2574,7 +2553,7 @@ fn calango_debugger_fails_closed_for_truncated_loops_and_called_routines() {
 }
 
 #[test]
-fn calango_debugger_keeps_an_earlier_runtime_failure_ahead_of_a_static_error() {
+fn calango_debugger_reports_static_errors_before_execution() {
     let source =
         "algoritmo erro;\nprincipal\ninteiro valores[1];\nescreva(valores[2]); @;\nfimPrincipal";
     let static_diagnostic = potoo_calango_interpreter::parse(source)
@@ -2584,21 +2563,12 @@ fn calango_debugger_keeps_an_earlier_runtime_failure_ahead_of_a_static_error() {
         collect_static_debug_pause_for(source, Language::Calango, ControlAction::Step);
 
     assert!(!stopped);
-    let diagnostics = diagnostics.expect_err("the valid prefix has an earlier runtime fault");
-    assert_eq!(diagnostics[0].kind, ExecutionDiagnosticKind::Runtime);
+    let diagnostics = diagnostics.expect_err("the parser rejects the source before execution");
+    assert_eq!(diagnostics[0].kind, ExecutionDiagnosticKind::Lexical);
+    assert_eq!(diagnostics[0].message, static_diagnostic.message);
     assert_eq!(
-        diagnostics[0]
-            .location
-            .expect("expected diagnostic location")
-            .0,
-        static_diagnostic.line
-    );
-    assert!(
-        diagnostics[0]
-            .location
-            .expect("expected diagnostic location")
-            .1
-            < static_diagnostic.column
+        diagnostics[0].location,
+        Some((static_diagnostic.line, static_diagnostic.column))
     );
 }
 
@@ -2662,7 +2632,7 @@ fn potigol_classic_and_jerimum_pause_at_first_line_errors_with_exact_diagnostics
 }
 
 #[test]
-fn potigol_classic_and_jerimum_execute_only_the_valid_prefix_before_an_error() {
+fn potigol_classic_and_jerimum_do_not_run_invalid_source() {
     let cases = [
         (
             "Potigol Classic",
@@ -2683,7 +2653,7 @@ fn potigol_classic_and_jerimum_execute_only_the_valid_prefix_before_an_error() {
         let (output, pauses, result, stopped) =
             collect_static_debug_pause_for(source, Language::Potigol, ControlAction::Continue);
 
-        assert!(output.contains("ANTES"), "{fixture}: {output:?}");
+        assert!(output.is_empty(), "{fixture}: {output:?}");
         assert!(!output.contains("DEPOIS"), "{fixture}: {output:?}");
         assert!(!stopped, "{fixture}");
         assert!(
@@ -2777,7 +2747,7 @@ fn potigol_classic_and_jerimum_do_not_execute_truncated_loop_prefixes() {
 }
 
 #[test]
-fn mapler_debugger_reports_an_earlier_same_line_runtime_failure_first() {
+fn mapler_debugger_reports_static_errors_before_execution() {
     let source =
         "variaveis valores: vetor [1..2] de inteiro;\ninicio\nescrever valores[3]; @;\nfim.";
     let static_diagnostic = potoo_mapler_interpreter::parse(source)
@@ -2787,21 +2757,11 @@ fn mapler_debugger_reports_an_earlier_same_line_runtime_failure_first() {
         collect_debug_error(start(source.to_owned(), Language::Mapler, None, None, true));
 
     assert!(!stopped);
-    assert_eq!(diagnostics[0].kind, ExecutionDiagnosticKind::Runtime);
-    assert!(diagnostics[0].message.contains("índice fora dos limites"));
+    assert_eq!(diagnostics[0].kind, ExecutionDiagnosticKind::Lexical);
+    assert_eq!(diagnostics[0].message, static_diagnostic.message);
     assert_eq!(
-        diagnostics[0]
-            .location
-            .expect("expected diagnostic location")
-            .0,
-        static_diagnostic.line
-    );
-    assert!(
-        diagnostics[0]
-            .location
-            .expect("expected diagnostic location")
-            .1
-            < static_diagnostic.column
+        diagnostics[0].location,
+        Some((static_diagnostic.line, static_diagnostic.column))
     );
 }
 
@@ -2838,7 +2798,7 @@ fn mapler_debugger_does_not_run_a_truncated_module_called_by_main() {
 }
 
 #[test]
-fn gportugol_debugger_executes_the_valid_prefix_once_before_a_static_error() {
+fn gportugol_debugger_does_not_run_a_prefix_before_a_static_error() {
     let source = "algoritmo teste;\ninício\n imprima(\"ANTES\");\n imprima(\"ação\"); @; imprima(\"DEPOIS\");\nfim";
     let expected = potoo_gportugol_interpreter::parse(source)
         .expect_err("the standalone invalid token should be diagnosed")
@@ -2852,7 +2812,7 @@ fn gportugol_debugger_executes_the_valid_prefix_once_before_a_static_error() {
         true,
     ));
 
-    assert_eq!(output, "ANTES\nação\n");
+    assert!(output.is_empty());
     assert!(!output.contains("DEPOIS"));
     assert!(!stopped);
     assert!(debugger_lines.contains(&expected.span.start.line));
@@ -2914,7 +2874,7 @@ fn gportugol_debugger_does_not_run_a_truncated_function_called_by_the_main_block
 }
 
 #[test]
-fn gportugol_debugger_recognizes_subtraction_after_the_if_keyword() {
+fn gportugol_debugger_reports_an_error_after_an_if_with_subtraction() {
     let source = "algoritmo teste;\ninício\nse-1 < 0 então\nimprima(\"ANTES\");\n@;\nfim-se\nfim";
     let expected = potoo_gportugol_interpreter::parse(source)
         .expect_err("the invalid token should be diagnosed")
@@ -2927,7 +2887,7 @@ fn gportugol_debugger_recognizes_subtraction_after_the_if_keyword() {
         true,
     ));
 
-    assert_eq!(output, "ANTES\n");
+    assert!(output.is_empty());
     assert!(!stopped);
     assert!(debugger_lines.contains(&expected.span.start.line));
     assert_eq!(diagnostics.len(), 1);

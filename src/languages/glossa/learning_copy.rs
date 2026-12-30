@@ -10,22 +10,19 @@ fn localize(id: Translations, language: UiLanguage) -> String {
         .format_id(language.key(), id)
 }
 
-// Match complete identifiers even when whitespace separates the name and '('.
-fn has_function(expression: &str, function: &str) -> bool {
-    let masked = crate::languages::glossa::views::without_literals_and_comments(expression);
-    let mut rest = masked.as_str();
-    while let Some(start) = rest.find(|c: char| c.is_alphabetic() || c == '_') {
-        rest = &rest[start..];
-        let end = rest
-            .find(|c: char| !c.is_alphanumeric() && c != '_')
-            .unwrap_or(rest.len());
-        let (word, tail) = rest.split_at(end);
-        if word.to_uppercase() == function && tail.trim_start().starts_with('(') {
-            return true;
-        }
-        rest = tail;
-    }
-    false
+fn has_function(tokens: &[potoo_glossa_interpreter::SourceToken], function: &str) -> bool {
+    use potoo_glossa_interpreter::SourceTokenKind;
+    tokens.windows(2).any(|pair| {
+        matches!(&pair[0].kind, SourceTokenKind::Word(word) if word == function)
+            && matches!(&pair[1].kind, SourceTokenKind::Symbol(symbol) if symbol == "(")
+    })
+}
+
+fn has_token(tokens: &[potoo_glossa_interpreter::SourceToken], value: &str) -> bool {
+    use potoo_glossa_interpreter::SourceTokenKind;
+    tokens.iter().any(|token| {
+        matches!(&token.kind, SourceTokenKind::Word(word) | SourceTokenKind::Symbol(word) if word == value)
+    })
 }
 
 fn base_copy(hint: &LearningHint, language: UiLanguage) -> Option<(String, String, String)> {
@@ -194,6 +191,7 @@ fn base_copy(hint: &LearningHint, language: UiLanguage) -> Option<(String, Strin
 pub(crate) fn copy(hint: &LearningHint, language: UiLanguage) -> Option<(String, String, String)> {
     let (explanation, mut concept, mut experiment) = base_copy(hint, language)?;
     if let Some(expression) = hint.expression.as_deref() {
+        let tokens = potoo_glossa_interpreter::source_tokens(expression).unwrap_or_default();
         for (function, meaning) in [
             ("ΗΜ", "g-105afb65451e7f84"),
             ("ΣΥΝ", "g-2fac33f6acc6c0f3"),
@@ -204,7 +202,7 @@ pub(crate) fn copy(hint: &LearningHint, language: UiLanguage) -> Option<(String,
             ("Α_Μ", "g-47af26acd1d3569d"),
             ("Α_Τ", "g-57bbd66503183355"),
         ] {
-            if has_function(expression, function) {
+            if has_function(&tokens, function) {
                 concept.push_str(&format!(" {function}: {}.", localize(meaning, language)));
                 let (first, second) = match function {
                     "ΛΟΓ" => (1, 2),
@@ -217,8 +215,6 @@ pub(crate) fn copy(hint: &LearningHint, language: UiLanguage) -> Option<(String,
                 );
             }
         }
-        let masked = crate::languages::glossa::views::without_literals_and_comments(expression);
-        let upper = masked.to_uppercase();
         let operators = [
             ("DIV", "g-9ceebb541b4fc8e9"),
             ("MOD", "g-101383c1e3a8dd53"),
@@ -227,10 +223,7 @@ pub(crate) fn copy(hint: &LearningHint, language: UiLanguage) -> Option<(String,
             ("ΟΧΙ", "g-0a15342ea748e58a"),
         ];
         for (operator, meaning) in operators {
-            if upper
-                .split(|c: char| !c.is_alphanumeric() && c != '_')
-                .any(|word| word == operator)
-            {
+            if has_token(&tokens, operator) {
                 concept.push(' ');
                 concept.push_str(&localize(meaning, language));
             }
@@ -242,7 +235,7 @@ pub(crate) fn copy(hint: &LearningHint, language: UiLanguage) -> Option<(String,
             ("/", "g-a8596910e32f85aa"),
             ("^", "g-d5f3c0c9033bb48f"),
         ] {
-            if upper.contains(operator) {
+            if has_token(&tokens, operator) {
                 concept.push(' ');
                 concept.push_str(&localize(meaning, language));
             }
@@ -255,22 +248,13 @@ pub(crate) fn copy(hint: &LearningHint, language: UiLanguage) -> Option<(String,
             ("<", "g-15ee4aa7cf50465d"),
             (">", "g-0f686efce22af1bc"),
         ];
-        let mut rest = upper.as_str();
-        let mut seen = std::collections::HashSet::new();
-        while !rest.is_empty() {
-            if let Some((operator, meaning)) =
-                comparisons.iter().find(|(op, _)| rest.starts_with(op))
-            {
-                if seen.insert(*operator) {
-                    concept.push(' ');
-                    concept.push_str(&localize(*meaning, language));
-                }
-                rest = &rest[operator.len()..];
-            } else {
-                rest = &rest[rest.chars().next().unwrap().len_utf8()..];
+        for (operator, meaning) in comparisons {
+            if has_token(&tokens, operator) {
+                concept.push(' ');
+                concept.push_str(&localize(meaning, language));
             }
         }
-        if masked.contains('[') && masked.contains(']') {
+        if has_token(&tokens, "[") && has_token(&tokens, "]") {
             concept.push(' ');
             concept.push_str(&localize("g-9cc1df36fe370a54", language));
         }
@@ -310,8 +294,14 @@ mod tests {
                 }
             }
         }
-        assert!(!has_function("'ΗΜ (1)' ! ΗΜ(2)", "ΗΜ"));
-        assert!(!has_function("OTHER_ΗΜ (1)", "ΗΜ"));
+        assert!(!has_function(
+            &potoo_glossa_interpreter::source_tokens("'ΗΜ (1)' ! ΗΜ(2)").unwrap(),
+            "ΗΜ"
+        ));
+        assert!(!has_function(
+            &potoo_glossa_interpreter::source_tokens("OTHER_ΗΜ (1)").unwrap(),
+            "ΗΜ"
+        ));
     }
 
     #[test]

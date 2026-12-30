@@ -117,6 +117,7 @@ pub(super) fn init(
         project_files,
         project_generation: 0,
         project_scan_generation: 0,
+        project_scan_worker: Default::default(),
         source_buffer_revision: 0,
         last_syntax_edit: Cell::new(None),
         pending_project: None,

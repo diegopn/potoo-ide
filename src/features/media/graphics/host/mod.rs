@@ -127,9 +127,6 @@ impl GraphicsHost {
         let mut state = self.state.borrow_mut();
         state.window = Some(window.clone());
         state.area = Some(area.clone());
-        if let Some(surface) = &state.presented_surface {
-            let _ = surface.flush();
-        }
         drop(state);
         window.present();
         area.grab_focus();

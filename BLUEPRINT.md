@@ -21,31 +21,31 @@ The following boundaries are implemented in the working tree. Platform packaging
 
 ## Product and technology
 
-Potoo IDE is a desktop environment for students learning programming logic and the teachers supporting them. It uses Rust, GTK 4.20 and Relm4 0.11. Platform-specific behavior is isolated for Linux, Windows and macOS. Cross-platform readiness depends on platform builds and runtime checks.
+Potoo IDE is a desktop environment for students learning programming logic and the teachers supporting them. It uses Rust, GTK 4.20 and Relm4 0.11. Linux and Windows are distribution targets for x86_64 and ARM64. Readiness depends on platform builds and runtime checks.
 
 Thirteen profiles are registered. The Portugol group contains Studio 2.0, VisuAlg, G-Portugol and Mapler. The other integrations are Calango, Potigol, PSeInt, SL/SLE, AP CSP pseudocode, Glossa, Cambridge pseudocode, AlgoBox and LSE. Keep each educational language or notation accurately classified.
 
-Potigol Classic and Jerimum are starter models of one profile. Cambridge uses a single profile with the existing interpreter API. Fourteen starter models are currently registered. All thirteen profiles expose step debugging. Cambridge, AlgoBox and LSE use bounded IDE traces with source locations, stepping, continuation and stopping. Their trace adapters preserve the original interpreter APIs.
+Potigol Classic and Jerimum are starter models of one profile. Cambridge uses a single profile with the existing interpreter API. Fourteen starter models are currently registered. All thirteen profiles expose step debugging. AlgoBox and LSE use interpreter callbacks for stepping and stopping. Cambridge also uses native debugger events and snapshots.
 
-G-Portugol discovers function-only sources inside the active project. External diagnostics retain their file and position in the message. Multi-file debugging maps combined byte offsets to validated local positions and retains immutable source text for the read-only debugger excerpt. Events with unverifiable source locations are rejected. AlgoBox and LSE external traces also carry a source path and immutable text.
+G-Portugol discovers function-only sources inside the active project. External diagnostics retain their file and position in the message. Multi-file debugging maps combined byte offsets to validated local positions and retains immutable source text for the read-only debugger excerpt. Events with unverifiable source locations are rejected. AlgoBox and LSE debugger events for external sources also carry a source path and immutable text.
 
-Cambridge uses the 2027–2029 guide profile. Its random-record host uses a bounded, versioned IDE storage format. Compound input supports arrays, records, objects and sets through individual prompts. Pointer input accepts NULL, the current reference, or a same-type reference previously observed in input during the current execution. The interpreter validates reference lifetime on use. New target addresses require the interpreter. The IDE trace instruments functions, procedures, class methods and structured control flow. It displays declared values, nested record fields and visible object fields according to their visibility. Pointers can be matched to visible variables, fields and indexed elements without dereferencing them, with at most 64 address comparisons per step. Other pointers retain the interpreter’s summary. Captures are bounded to 128 values and eight levels, and an ellipsis marks omitted values. In normal execution, bounded source instrumentation checks cancellation at loop and routine entries when the transformed program can be parsed and checked.
+Cambridge uses the 2027–2029 guide profile. Its random-record host uses a bounded, versioned IDE storage format. Compound input supports arrays, records, objects and sets through individual prompts. Pointer input accepts NULL, the current reference, or a same-type reference previously observed in input during the current execution. The interpreter validates reference lifetime on use. New target addresses require the interpreter. The native debugger reports execution events and structured values. The IDE presents declared values, nested fields and visible object fields within its display budget. Pointer values and reference validation come from the interpreter. Normal execution and debugging both support cancellation through the host.
 
 PSeInt previews sample both ends of large arrays within a shared per-step budget. SL/SLE previews show the first and last entries of large structures and the number omitted, within the existing character and depth limits.
 
-AlgoBox can load native formula functions from a project file. Structured insertion uses the shared completion interface. Step debugging instruments local functions and their parameters, local variables and lists. Project formula functions execute through the existing host interface.
+AlgoBox can load native formula functions from a project file. Structured insertion uses the shared completion interface. Step debugging uses interpreter events for local functions, parameters, variables and lists. Project formula functions execute through the existing host interface.
 
-The AP CSP simulator accepts a validated grid configuration, persists its initial state and snapshots it for each execution. New starters use the configured position and direction. LSE provides a local-time query and rejects external program execution. Its graphics host maintains typed forms, pages and motifs, applies bounded vector transformations and displays page snapshots in a graphics window. TRACE supports RGB channel combinations with shape 1, captured when a form is inserted into a page. Other shapes and aspects are rejected until their behavior can be verified. The host uses provisional Cartesian geometry, radians and percentage device margins. The indexed reference does not establish all historical graphics semantics, and the API does not notify the host of variable reassignment or expose live variable state. Consequently, full historical graphics compatibility, target-name rebinding and the TZL, NIV, TYP and IND system queries remain unverified or unavailable. The execution API does not expose native step events or cancellation during hostless computation.
+The AP CSP simulator accepts a validated grid configuration, persists its initial state and snapshots it for each execution. New starters use the configured position and direction. LSE provides a local-time query and rejects external program execution. Its graphics host maintains typed forms, pages and motifs, applies bounded vector transformations and displays page snapshots in a graphics window. TRACE supports RGB channel combinations with shape 1, captured when a form is inserted into a page. Other shapes and aspects are rejected until their behavior can be verified. The host uses provisional Cartesian geometry, radians and percentage device margins. The indexed reference does not establish all historical graphics semantics, and the API does not notify the host of variable reassignment or expose live variable state. Consequently, full historical graphics compatibility, target-name rebinding and the TZL, NIV, TYP and IND system queries remain unverified or unavailable. The interpreter provides step events and cancellation polling. A hostless expression can only stop at an interpreter polling boundary.
 
-The LSE trace supports numbered statements, procedures, recursive calls, multiple statements per line and structured control flow. Straight-line assignments and output on the same numbered line can be stepped separately using their source columns. Compound statements retain line-level stepping. Snapshots include parameters when their scalar or table shape can be established, bounded tables, and literal indexed elements whose initialization can be established through control flow. Dynamic dimensions composed of supported pure arithmetic are captured through bounded host storage. Parameters that always receive the same initialized global table can share its allocation guard. Large tables expose known literal indices without copying the entire table. Potentially freed or replaced values and values whose initialization cannot be established are omitted. Normal execution checks cancellation at instrumented control transfers and calls when preparation succeeds. The three trace adapters add internal statements during debugging, which count toward interpreter execution limits. Source size and trace size remain bounded. Cancellation checkpoints also count toward execution limits and cannot interrupt a single hostless expression.
+LSE uses native statement events for numbered lines, procedures, recursion and structured control flow. The IDE uses the native source columns and retains immutable text for external sources. Debug snapshots are bounded to 128 displayed values. Array previews sample both ends within the remaining budget and query at most 64 elements per request. Cambridge uses native structured snapshots and host cancellation without rewriting source.
 
 Studio graphics opacity accepts integral real values at the integration boundary. Audio playback uses independent handles and limits retained simultaneous playbacks. The source handle continues to address its most recent playback for existing programs.
 
 Data-file operations use regular-file checks before truncation. Unix opens also reject final symbolic links and avoid blocking on special files. Path resolution does not protect against concurrent replacement of an ancestor directory.
 
-The 0.5.0 release workflow prepares Linux DEB, RPM and Snap packages and Windows x64 and ARM64 installers. AppStream owns shared package descriptions and links. Store publishing remains disabled until explicitly enabled. The existing Flatpak manifest and macOS packaging scripts remain available locally.
+The 0.5.0 release workflow prepares Linux DEB, RPM and Snap packages and Windows x64 and ARM64 installers. AppStream owns shared package descriptions and links. Each published release triggers FlatPark, Snap Store and Microsoft Store publication. The existing Flatpak manifest and macOS packaging scripts remain available locally. macOS is outside the distribution and CI workflows.
 
-Interpreter repositories remain independent. This architecture governs the IDE adapters and services. Limits of an interpreter API are recorded and handled inside the authorized IDE scope.
+Each language or pseudolanguage has one interpreter responsible for syntax, commands, functions and execution semantics. Normal and debug execution use that same interpreter. The IDE supplies host services, user interface and educational presentation. Missing interpreter capabilities are implemented in the corresponding interpreter repository and consumed through its API. This includes parsing, validation, source facts and command and function catalogs. The IDE must not maintain a second lexer, parser, evaluator, semantic checker or source-rewriting debugger. Adapters may convert interpreter results for display. Educational examples and explanations remain in the IDE.
 
 ## Ownership and dependencies
 
@@ -79,21 +79,36 @@ Arrows represent code dependencies. Integrations can invoke host operations decl
 | `data/` | General translations, stylesheet, metadata, fonts, icons and packaged resources |
 | `packaging/` | Platform runtime assembly, installers and signing operations |
 
-Contracts are independent of GTK and interpreter value types. Pure source utilities depend on source contracts and explicit lexical configuration. Feature coordinators select integrations through the registry. Shared UI receives presentation data and capabilities. Keep integration-specific syntax and semantics in its language module.
+Contracts are independent of GTK and interpreter value types. Pure source utilities depend on source contracts and explicit lexical configuration. Feature coordinators select integrations through the registry. Shared UI receives presentation data and capabilities. Keep interpreter adapters and presentation in the relevant language module, with language semantics in the interpreter.
 
 The Rust module layout and narrow visibility enforce ownership. Focused checks protect specific dependency boundaries. Introduce a new file or abstraction only when it has a distinct responsibility and active consumers.
 
 ## Mandatory integration boundary
 
-Language and pseudolanguage semantics belong exclusively to their integration directories. Shared modules must not inspect a specific language identity to implement behavior or import a concrete integration. The profile and integration registry map identities to contracts and capabilities. Tests may refer to concrete integrations.
+The IDE must never reimplement language or pseudolanguage behavior owned by an
+interpreter. This rule covers lexing, parsing, validation, execution, source
+inspection, completion facts, and debugging. It applies to fallbacks as well as
+primary paths. Use the interpreter API for these facts and operations. If a
+capability is missing, add it to the interpreter and pin a published revision.
+
+The IDE owns presentation and host services. Aprenda may explain interpreter
+facts, the debugger may display snapshots and send controls, and a game or
+graphics view may render host state. None of these may reproduce language
+semantics or rewrite source for execution or debugging.
+
+Language and pseudolanguage semantics belong exclusively to their interpreter repositories. IDE integration directories adapt interpreter APIs and provide presentation and host services. Shared modules must not inspect a specific language identity to implement behavior or import a concrete integration. The profile and integration registry map identities to contracts and capabilities. Tests may refer to concrete integrations.
 
 `language_api/learning.rs` owns the platform-independent learning data and prepared-analysis contract. Integrations may provide a prepared-analysis factory through `languages/integration.rs`. The application owns cache lifetime and cancellation. The integration owns its parsed representation and interpretation. File conventions, diagnostic adaptations and optional workspace tools follow the same boundary.
+
+Studio and Potigol reuse a prepared program across cursor movements in the
+same source revision. The learning worker drops it when the source changes or
+after two seconds without a request.
 
 Changes that cross this boundary require an ownership review and focused regression checks. Preserve independent interpreter repositories.
 
 ## Integration layout and registry
 
-A language directory contains its profile declaration in `mod.rs`, runtime adapter, diagnostics, completion, learning rules and examples. Larger lexical implementations may use `syntax_analysis/`. Exclusive services such as Studio HTTP or Jerimum audio remain near their integration. Glossa retains its local `debug_vm/` and its equivalence tests.
+A language directory contains its profile declaration in `mod.rs`, runtime adapter, diagnostics, completion, learning rules and examples. Larger lexical implementations may use `syntax_analysis/`. Exclusive host services such as Studio HTTP or Jerimum audio remain near their integration. Glossa execution and debugging use its interpreter API.
 
 Pedagogical resources will live under the integration's `messages/` directory. Each language owns every explanation and auxiliary instruction. English, Portuguese, Spanish, French, Russian, Arabic, German and Greek catalogs are kept independently for each integration.
 
@@ -107,7 +122,7 @@ Optional capabilities are represented by implemented adapters. A profile with st
 
 The window owns document and project state. `component/init.rs` initializes it, `component/update/` handles messages and `component/view/` synchronizes views. Dialog workflows and persistence remain in `app/window/`. Components in `ui/` present results and emit actions.
 
-Preserve incremental buffer updates, immutable source snapshots, on-demand widget initialization and lazy project-tree materialization. Background project scans identify their generation so older results can be discarded. Session recovery and preferences retain compatibility with existing user data.
+Preserve incremental buffer updates, immutable source snapshots, on-demand widget initialization and lazy project-tree materialization. A single on-demand project scan worker keeps the latest request and checks for cancellation while traversing directories. Results still carry their generation so older results can be discarded. Session recovery and preferences retain compatibility with existing user data.
 
 The interface keeps Potoo-owned GTK styling, light and dark themes, square corners, neutral surfaces and restrained green accents. Component changes must preserve keyboard navigation and accessibility.
 
@@ -127,9 +142,11 @@ The execution worker receives a source snapshot, language and relevant paths. Th
 
 Workers send output, input prompts, diagnostics, debug snapshots and completion events. GTK updates occur on the UI thread. Commands return through channels. Keep output batching, queue limits and existing cancellation behavior under test.
 
+When static validation fails, debugging reports the interpreter's diagnostic location without executing a rewritten or partial program.
+
 The approved edit behavior ends the session when its source document changes. Clear the debug highlight and discard subsequent events from the old session. Another document can be edited independently. Session identity distinguishes a new run from late events of an older one.
 
-Test cancellation during input, execution and host operations. Cambridge and LSE expose a step limit without a per-step cancellation callback. Hostless loops may run to that limit. Measure and record this limitation. Glossa's normal execution and local debug machine need tests comparing observable output, values and diagnostics for representative programs.
+Test cancellation during input, execution and host operations. Use interpreter polling where available. Cambridge checks cancellation through its native host interface. Glossa normal and debug execution use the same interpreter and need tests comparing observable output, values and diagnostics for representative programs.
 
 ## Learning lifecycle
 
@@ -173,9 +190,9 @@ Run focused checks for local changes and shared contracts for changed boundaries
 
 ## Packaging and installer policy
 
-The Flatpak manifest is `io.github.diegopn.potooide.json`. Platform scripts live under `packaging/linux/`, `packaging/windows/` and `packaging/macos/`. The build and publication workflow is `.github/workflows/release-installers.yml`.
+The Flatpak manifest is `io.github.diegopn.potooide.json`. Distribution scripts live under `packaging/linux/` and `packaging/windows/`. The build and publication workflow is `.github/workflows/release-installers.yml`.
 
-The approved policy requires verified signatures for every distributable installer before artifact upload, including manual builds. Verify the expected signing identity. Linux uses the planned GPG verification for Flatpak and checksums, Windows uses Authenticode, and macOS uses Developer ID plus notarization and ticket verification.
+The approved policy requires verified signatures for every distributable installer before artifact upload, including manual builds. Verify the expected signing identity. Linux packages and checksums use GPG, RPM packages also carry an internal signature, and Windows uses Authenticode.
 
 The workflow and `.github/RELEASE_SIGNING.md` enforce this policy. Missing or invalid credentials block installer distribution while compilation and tests remain available. Linux signing is tested with a temporary key locally. Positive verification with official credentials requires the corresponding platform runners. Keep signing secrets in protected storage and clean temporary material.
 

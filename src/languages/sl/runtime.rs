@@ -118,7 +118,6 @@ struct SlHost<'a> {
     next_pause_reason: Option<DebugPauseReason>,
     last_location: (usize, usize),
     stdin_lines: Option<VecDeque<String>>,
-    stdin_eof: bool,
     stdout_file: Option<SlOutputFile>,
     console: SlConsole,
     last_screen_update: Option<Instant>,
@@ -225,6 +224,14 @@ impl SlHost<'_> {
 }
 
 impl sl::Host for SlHost<'_> {
+    fn input_eof(&mut self) -> Result<bool, String> {
+        Ok(self.stdin_lines.as_ref().is_some_and(VecDeque::is_empty))
+    }
+
+    fn on_warning(&mut self, message: &str) {
+        self.io.write_limited(&format!("{message}\n"));
+    }
+
     fn on_line(
         &mut self,
         line: usize,
@@ -270,13 +277,7 @@ impl sl::Host for SlHost<'_> {
             return Err(STOP_SENTINEL.to_owned());
         }
         if let Some(lines) = &mut self.stdin_lines {
-            return Ok(match lines.pop_front() {
-                Some(line) => line,
-                None => {
-                    self.stdin_eof = true;
-                    String::new()
-                }
-            });
+            return Ok(lines.pop_front().unwrap_or_default());
         }
         self.io.send_input_prompt(InputPrompt {
             variable_name: None,
@@ -330,9 +331,6 @@ impl sl::Host for SlHost<'_> {
                 }
                 Ok(sl::HostResponse::default())
             }
-            "eof" => Ok(value_response(sl::Value::Boolean(
-                self.stdin_lines.is_some() && self.stdin_eof,
-            ))),
             "get_color" => {
                 let (foreground, background) = self.console.color();
                 Ok(out_response(foreground, background))
@@ -376,13 +374,11 @@ impl sl::Host for SlHost<'_> {
                 let path = string_argument(arguments, 0)?;
                 if path.is_empty() {
                     self.stdin_lines = None;
-                    self.stdin_eof = false;
                     return Ok(value_response(sl::Value::Boolean(true)));
                 }
                 match self.io.read_data_file(path)? {
                     Some(lines) => {
                         self.stdin_lines = Some(lines.into());
-                        self.stdin_eof = false;
                         Ok(value_response(sl::Value::Boolean(true)))
                     }
                     None => Ok(value_response(sl::Value::Boolean(false))),
@@ -489,7 +485,6 @@ pub(crate) fn execute(source: &str, io: &mut WorkerIo) -> Result<(), Vec<Executi
         next_pause_reason: None,
         last_location: (1, 1),
         stdin_lines: None,
-        stdin_eof: false,
         stdout_file: None,
         console: SlConsole::default(),
         last_screen_update: None,
@@ -670,7 +665,7 @@ fin"#;
         execute(source, &mut io).unwrap();
         assert_eq!(
             std::fs::read_to_string(root.join("saida.txt")).unwrap(),
-            "primeira|FALSE|segunda|FALSE||TRUE|0|0|0"
+            "primeira|FALSE|segunda|TRUE|segunda|TRUE|0|0|0"
         );
         assert!(!events.try_iter().any(|event| matches!(
             event,

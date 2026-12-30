@@ -1,7 +1,4 @@
-use crate::languages::completion::{
-    CompletionAdapter, CompletionCatalog, CompletionSnippet, add_routine, collect_identifiers,
-    identifier_at_start,
-};
+use crate::languages::completion::{CompletionAdapter, CompletionCatalog, CompletionSnippet};
 
 const SNIPPETS: &[CompletionSnippet] = &[
     CompletionSnippet {
@@ -28,81 +25,14 @@ const SNIPPETS: &[CompletionSnippet] = &[
 
 fn catalog() -> CompletionCatalog {
     CompletionCatalog {
-        keywords: super::LANGUAGE_KEYWORDS,
-        functions: &[
-            "RC",
-            "RAIZ",
-            "ABS",
-            "LN",
-            "EXP",
-            "SEN",
-            "ASEN",
-            "COS",
-            "ACOS",
-            "TAN",
-            "ATAN",
-            "TRUNC",
-            "REDON",
-            "LONGITUD",
-            "SUBCADENA",
-            "MAYUSCULAS",
-            "MINUSCULAS",
-            "CONVERTIRANUMERO",
-            "CONVERTIRANÚMERO",
-            "CONVERTIRATEXTO",
-            "CONCATENAR",
-            "MAYÚSCULAS",
-            "MINÚSCULAS",
-            "AZAR",
-            "ALEATORIO",
-            "PI",
-            "EULER",
-        ],
+        keywords: potoo_pseint_interpreter::LANGUAGE_KEYWORDS,
+        functions: potoo_pseint_interpreter::BUILTIN_FUNCTIONS,
         snippets: SNIPPETS,
     }
 }
 
 fn identifiers(source: &str, _: usize) -> Vec<String> {
-    collect_identifiers(
-        &super::without_literals_and_comments(source),
-        |line, add| {
-            let word = identifier_at_start(line);
-            let rest = &line[word.len()..];
-            let keyword = word.to_uppercase();
-            if keyword == "DEFINIR" {
-                if let Some(como) = rest.char_indices().find_map(|(index, _)| {
-                    let suffix = &rest[index..];
-                    let token = suffix.split_whitespace().next()?;
-                    (suffix.starts_with(token)
-                        && token.eq_ignore_ascii_case("como")
-                        && (index == 0 || rest[..index].ends_with(char::is_whitespace)))
-                    .then_some(index)
-                }) {
-                    for name in rest[..como].split(',') {
-                        add(name);
-                    }
-                }
-            } else if matches!(keyword.as_str(), "DIMENSION" | "DIMENSIÓN") {
-                for name in rest.split(',') {
-                    add(name);
-                }
-            } else if matches!(
-                keyword.as_str(),
-                "FUNCION" | "FUNCIÓN" | "SUBPROCESO" | "SUBALGORITMO"
-            ) {
-                let header = rest.trim();
-                let routine = if let Some((result, routine)) =
-                    header.split_once("<-").or_else(|| header.split_once('='))
-                {
-                    add(result);
-                    routine
-                } else {
-                    header
-                };
-                add_routine(routine, add);
-            }
-        },
-    )
+    potoo_pseint_interpreter::declared_names(source)
 }
 
 pub(crate) static ADAPTER: CompletionAdapter = CompletionAdapter::new(catalog, identifiers);

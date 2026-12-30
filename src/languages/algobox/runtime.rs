@@ -11,7 +11,6 @@ struct AlgoBoxHost<'a> {
     random_state: u64,
     graphics_started: bool,
     formulas: Result<Option<super::formulas::Formulas>, String>,
-    trace: Option<super::debug_trace::Trace>,
 }
 
 impl AlgoBoxHost<'_> {
@@ -82,33 +81,14 @@ impl algobox::Host for AlgoBoxHost<'_> {
             return Err(STOP_SENTINEL.to_owned());
         }
         let text = value.to_string();
-        if let Some(trace) = &mut self.trace {
-            if trace.output(&text, self.io)? {
-                return Ok(());
-            }
-            trace.visible_outputs += 1;
-        }
         self.io.write_limited(&text);
         if newline {
             self.io.write_limited("\n");
-        }
-        if self
-            .trace
-            .as_ref()
-            .is_some_and(|trace| trace.visible_outputs == 1000)
-        {
-            self.trace.as_mut().unwrap().visible_outputs = 0;
-            if !self.confirm_visible_output()? {
-                return Err("exécution arrêtée après 1 000 affichages".to_owned());
-            }
         }
         Ok(())
     }
 
     fn confirm_continue_after_output_limit(&mut self) -> Result<bool, String> {
-        if self.trace.is_some() {
-            return Ok(true);
-        }
         self.confirm_visible_output()
     }
 
@@ -122,6 +102,34 @@ impl algobox::Host for AlgoBoxHost<'_> {
             true
         } else {
             false
+        }
+    }
+
+    fn is_debugging(&self) -> bool {
+        self.io.debugging
+    }
+
+    fn on_statement(&mut self, point: &algobox::ExecutionPoint) -> Result<(), String> {
+        use crate::features::execution::{ControlAction, DebugPauseReason};
+        let snapshot = WorkerIo::execution_snapshot(
+            point.location.line,
+            point.location.column,
+            point
+                .variables
+                .iter()
+                .map(|value| (value.name.clone(), value.value.clone())),
+            Some(DebugPauseReason::Step),
+        );
+        match self.io.await_action(snapshot)? {
+            ControlAction::Step => Ok(()),
+            ControlAction::Continue => {
+                self.io.debugging = false;
+                Ok(())
+            }
+            ControlAction::Stop => {
+                self.io.stopped = true;
+                Err(STOP_SENTINEL.to_owned())
+            }
         }
     }
 
@@ -192,30 +200,6 @@ pub(crate) fn execute(source: &str, io: &mut WorkerIo) -> Result<(), Vec<Executi
             })
             .collect::<Vec<_>>()
     })?;
-    let (program, trace) = if io.debugging {
-        let (instrumented, trace) =
-            super::debug_trace::Trace::instrument(source).map_err(|message| {
-                vec![ExecutionDiagnostic {
-                    kind: DiagnosticKind::Runtime,
-                    message,
-                    location: None,
-                }]
-            })?;
-        let program = algobox::parse(&instrumented).map_err(|diagnostics| {
-            let message = diagnostics.first().map_or_else(
-                || "Não foi possível preparar a depuração AlgoBox.".to_owned(),
-                |diagnostic| trace.preparation_error(&instrumented, diagnostic),
-            );
-            vec![ExecutionDiagnostic {
-                kind: DiagnosticKind::Runtime,
-                message,
-                location: None,
-            }]
-        })?;
-        (program, Some(trace))
-    } else {
-        (program, None)
-    };
     let seed = SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map(|duration| duration.as_nanos() as u64)
@@ -227,15 +211,13 @@ pub(crate) fn execute(source: &str, io: &mut WorkerIo) -> Result<(), Vec<Executi
         random_state: seed,
         graphics_started: false,
         formulas,
-        trace,
     });
-    let result = interpreter.run(&program).map(|_| ());
+    let result = interpreter.run_located(&program).map(|_| ());
     result.map_err(|error| {
         vec![ExecutionDiagnostic {
             kind: DiagnosticKind::Runtime,
-            message: error.message,
-            // Runtime errors currently have no source location.
-            location: None,
+            message: error.error.message,
+            location: error.location.map(|span| (span.line, span.column)),
         }]
     })
 }
@@ -375,25 +357,6 @@ FIN_ALGORITHME
     }
 
     #[test]
-    fn algobox_trace_growth_respects_source_limit() {
-        let mut source = String::from("VARIABLES\n");
-        for i in 0..100 {
-            source.push_str(&format!("v{i} EST_DU_TYPE NOMBRE\n"));
-        }
-        source.push_str("DEBUT_ALGORITHME\n");
-        source.push_str(&"v0 PREND_LA_VALEUR 1\n".repeat(100));
-        source.push_str("FIN_ALGORITHME\n");
-        let (generated, _) = super::super::debug_trace::Trace::instrument(&source).unwrap();
-        assert!(generated.len() > source.len());
-        assert!(generated.len() <= 4 * 1024 * 1024);
-        let large = source.replace(
-            "v0 PREND_LA_VALEUR 1\n",
-            &"v0 PREND_LA_VALEUR 1\n".repeat(500),
-        );
-        assert!(super::super::debug_trace::Trace::instrument(&large).is_err());
-    }
-
-    #[test]
     fn stepping_preserves_output_and_reports_scalar_values() {
         let source = "VARIABLES\ni EST_DU_TYPE NOMBRE\nsomme EST_DU_TYPE NOMBRE\nDEBUT_ALGORITHME\nsomme PREND_LA_VALEUR 0\nPOUR i ALLANT_DE 1 A 3\nDEBUT_POUR\n  somme PREND_LA_VALEUR somme + i\nFIN_POUR\nAFFICHER* somme\nFIN_ALGORITHME";
         let mut outputs = Vec::new();
@@ -525,7 +488,7 @@ FIN_ALGORITHME
         );
         let errors = runtime.unwrap_err();
         assert_eq!(errors[0].kind, DiagnosticKind::Runtime);
-        assert_eq!(errors[0].location, None);
+        assert_eq!(errors[0].location, Some((4, 1)));
     }
 
     #[test]

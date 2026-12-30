@@ -61,6 +61,10 @@ impl visualg::RuntimeIo for VisualgHost<'_> {
         self.io.clear_output();
     }
 
+    fn clear_screen(&mut self) {
+        self.io.clear_output();
+    }
+
     fn on_line_changed(&mut self, line: usize) {
         // Debugger events carry the same position together with the snapshot.
         if self.debugging {

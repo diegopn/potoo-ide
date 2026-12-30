@@ -1,17 +1,19 @@
+use std::cell::RefCell;
 use std::collections::HashMap;
 use std::fs::File;
 use std::io::{BufRead, BufReader, BufWriter, Read, Take, Write};
 use std::path::{Path, PathBuf};
+use std::rc::Rc;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use super::records::Records;
 
-use cambridge::{FileMode, Host};
+use cambridge::{DebugAction, DebugEvent, Debugger, FileMode, Host};
 use potoo_cambridge_pseudocode_interpreter as cambridge;
 
 use crate::features::execution::{
-    DiagnosticKind, ExecutionDiagnostic, InputPrompt, MAX_FILE_BYTES, STOP_SENTINEL, WorkerIo,
-    open_regular_read, open_regular_write,
+    ControlAction, DebugPauseReason, DiagnosticKind, ExecutionDiagnostic, InputPrompt,
+    MAX_FILE_BYTES, STOP_SENTINEL, WorkerIo, open_regular_read, open_regular_write,
 };
 
 enum OpenFile {
@@ -21,12 +23,10 @@ enum OpenFile {
 }
 
 struct CambridgeHost<'a> {
-    io: &'a mut WorkerIo,
+    io: Rc<RefCell<&'a mut WorkerIo>>,
     random_state: u64,
     files: HashMap<String, OpenFile>,
     paths: HashMap<String, PathBuf>,
-    trace: Option<super::debug_trace::Trace>,
-    checkpoint: Option<String>,
     references: super::input::References,
 }
 
@@ -46,8 +46,9 @@ fn same_file(left: &Path, right: &Path) -> bool {
 
 impl CambridgeHost<'_> {
     fn poll_stop(&mut self) -> Result<(), String> {
-        if self.io.poll_stop() {
-            self.io.stopped = true;
+        let mut io = self.io.borrow_mut();
+        if io.poll_stop() {
+            io.stopped = true;
             return Err(STOP_SENTINEL.to_owned());
         }
         Ok(())
@@ -55,9 +56,13 @@ impl CambridgeHost<'_> {
 }
 
 impl Host for CambridgeHost<'_> {
+    fn should_stop(&mut self) -> bool {
+        self.poll_stop().is_err()
+    }
+
     fn input(&mut self) -> Result<String, String> {
         self.poll_stop()?;
-        self.io.send_input_prompt(InputPrompt {
+        self.io.borrow_mut().send_input_prompt(InputPrompt {
             variable_name: None,
             data_type: None,
             immediate_character: false,
@@ -65,7 +70,7 @@ impl Host for CambridgeHost<'_> {
     }
 
     fn input_value(&mut self, expected: &cambridge::Value) -> Result<cambridge::Value, String> {
-        let io = &mut self.io;
+        let mut io = self.io.borrow_mut();
         super::input::read_with_references(expected, &mut self.references, |name, kind| {
             if io.poll_stop() {
                 io.stopped = true;
@@ -81,15 +86,7 @@ impl Host for CambridgeHost<'_> {
 
     fn output(&mut self, text: &str) -> Result<(), String> {
         self.poll_stop()?;
-        if self.checkpoint.as_deref() == Some(text) {
-            return Ok(());
-        }
-        if let Some(trace) = &mut self.trace
-            && trace.output(text, self.io)?
-        {
-            return Ok(());
-        }
-        self.io.write_limited(&format!("{text}\n"));
+        self.io.borrow_mut().write_limited(&format!("{text}\n"));
         Ok(())
     }
 
@@ -107,7 +104,7 @@ impl Host for CambridgeHost<'_> {
         if self.files.contains_key(path) {
             return Err(format!("O arquivo {path} já está aberto."));
         }
-        let resolved = self.io.safe_data_path(path)?;
+        let resolved = self.io.borrow().safe_data_path(path)?;
         if self.paths.values().any(|open| same_file(open, &resolved)) {
             return Err(format!("O arquivo {path} já está aberto."));
         }
@@ -223,11 +220,48 @@ impl Host for CambridgeHost<'_> {
 
     fn write_record(&mut self, path: &str, value: &cambridge::Value) -> Result<(), String> {
         self.poll_stop()?;
-        let resolved = self.io.safe_data_path(path)?;
+        let resolved = self.io.borrow().safe_data_path(path)?;
         let Some(OpenFile::Random(records)) = self.files.get_mut(path) else {
             return Err("O arquivo não está aberto para registros.".to_owned());
         };
         records.write(&resolved, value)
+    }
+}
+
+struct CambridgeDebugger<'a> {
+    io: Rc<RefCell<&'a mut WorkerIo>>,
+}
+
+impl Debugger for CambridgeDebugger<'_> {
+    fn before_statement(&mut self, event: &DebugEvent) -> DebugAction {
+        let mut io = self.io.borrow_mut();
+        let mut variables = Vec::new();
+        let mut seen = std::collections::HashSet::new();
+        for (name, value) in event.values.iter().chain(&event.expanded_values) {
+            if seen.insert(name.as_str()) {
+                let display = match &value.pointer_target {
+                    Some(target) => format!("<pointer: {target}>"),
+                    None => value.display.clone(),
+                };
+                variables.push((name.clone(), display));
+            }
+        }
+        if event.omitted_values {
+            variables.push(("…".to_owned(), "…".to_owned()));
+        }
+        let reason = DebugPauseReason::Step;
+        let snapshot = WorkerIo::execution_snapshot(event.line, 1, variables, Some(reason));
+        match io.await_action(snapshot) {
+            Ok(ControlAction::Continue) => {
+                io.debugging = false;
+                DebugAction::Continue
+            }
+            Ok(ControlAction::Step) => DebugAction::Step,
+            Ok(ControlAction::Stop) | Err(_) => {
+                io.stopped = true;
+                DebugAction::Stop
+            }
+        }
     }
 }
 
@@ -244,47 +278,25 @@ pub(crate) fn execute(source: &str, io: &mut WorkerIo) -> Result<(), Vec<Executi
         .map(|duration| duration.as_nanos() as u64)
         .unwrap_or(1)
         | 1;
-    let (program, trace, checkpoint) = if io.debugging {
-        let (source, trace) = super::debug_trace::Trace::instrument(source).map_err(|message| {
-            vec![ExecutionDiagnostic {
-                kind: DiagnosticKind::Runtime,
-                message,
-                location: None,
-            }]
-        })?;
-        let preparation_error = || {
-            vec![ExecutionDiagnostic {
-                kind: DiagnosticKind::Runtime,
-                message: "Não foi possível preparar a depuração Cambridge.".to_owned(),
-                location: None,
-            }]
-        };
-        let program = cambridge::parse(&source, super::EDITION).map_err(|_| preparation_error())?;
-        cambridge::check(&program).map_err(|_| preparation_error())?;
-        (program, Some(trace), None)
-    } else {
-        let instrumented =
-            super::checkpoints::instrument(source, seed).and_then(|(source, marker)| {
-                let program = cambridge::parse(&source, super::EDITION).ok()?;
-                cambridge::check(&program).ok()?;
-                Some((program, marker))
-            });
-        match instrumented {
-            Some((program, marker)) => (program, None, Some(marker)),
-            None => (program, None, None),
-        }
-    };
+    let debugging = io.debugging;
+    let shared = Rc::new(RefCell::new(&mut *io));
     let mut interpreter = cambridge::Interpreter::new(CambridgeHost {
-        io,
+        io: Rc::clone(&shared),
         random_state: seed,
         files: HashMap::new(),
         paths: HashMap::new(),
-        trace,
-        checkpoint,
         references: Default::default(),
     });
-    let result = interpreter.run_owned(program).map(|_| ());
+    let result = if debugging {
+        let mut debugger = CambridgeDebugger {
+            io: Rc::clone(&shared),
+        };
+        interpreter.run_debug(&program, &mut debugger).map(|_| ())
+    } else {
+        interpreter.run_owned(program).map(|_| ())
+    };
     drop(interpreter);
+    drop(shared);
     check_cancelled(io)?;
     result.map_err(|error| {
         if error.message == STOP_SENTINEL {
@@ -403,26 +415,13 @@ mod tests {
     }
 
     #[test]
-    fn loop_checkpoints_observe_stop_without_publishing_output() {
+    fn native_execution_observes_stop_without_publishing_output() {
         use crate::features::execution::ControlAction;
 
-        let source = "DECLARE i : INTEGER\nFOR i <- 1 TO 100\n  i <- i\nNEXT i";
-        let (prepared, marker) = super::super::checkpoints::instrument(source, 1).unwrap();
-        let program = cambridge::parse(&prepared, super::super::EDITION).unwrap();
-        cambridge::check(&program).unwrap();
         let (mut io, events, control) = worker();
         control.send(ControlAction::Stop).unwrap();
-        let host = CambridgeHost {
-            io: &mut io,
-            random_state: 1,
-            files: HashMap::new(),
-            paths: HashMap::new(),
-            trace: None,
-            checkpoint: Some(marker),
-            references: Default::default(),
-        };
-        let error = cambridge::Interpreter::new(host).run(&program).unwrap_err();
-        assert_eq!(error.message, STOP_SENTINEL);
+        let result = execute("DECLARE i : INTEGER\nFOR i <- 1 TO 100\nNEXT i", &mut io);
+        assert!(result.is_err());
         assert!(io.stopped);
         io.flush_output();
         assert!(events.try_recv().is_err());
@@ -442,70 +441,6 @@ mod tests {
             })
             .collect::<String>();
         assert_eq!(output, "3\n");
-    }
-
-    #[test]
-    fn checkpoints_preserve_output_and_interrupt_each_loop_iteration() {
-        use std::cell::RefCell;
-        use std::rc::Rc;
-
-        struct RecordingHost {
-            marker: Option<String>,
-            output: Rc<RefCell<Vec<String>>>,
-            checkpoints: Rc<RefCell<usize>>,
-            stop_after: Option<usize>,
-        }
-        impl Host for RecordingHost {
-            fn input(&mut self) -> Result<String, String> {
-                Err("Entrada indisponível.".to_owned())
-            }
-            fn random(&mut self, _: f64) -> Result<f64, String> {
-                Ok(0.0)
-            }
-            fn output(&mut self, text: &str) -> Result<(), String> {
-                if self.marker.as_deref() == Some(text) {
-                    let mut count = self.checkpoints.borrow_mut();
-                    *count += 1;
-                    if self.stop_after == Some(*count) {
-                        return Err(STOP_SENTINEL.to_owned());
-                    }
-                } else {
-                    self.output.borrow_mut().push(text.to_owned());
-                }
-                Ok(())
-            }
-        }
-
-        let source = "DECLARE i : INTEGER\nPROCEDURE Inc()\n i <- i + 1\nENDPROCEDURE\ni <- 0\nREPEAT// comentário\n CALL Inc()\nUNTIL i = 4\nOUTPUT \"__potoo_cancel_\", \"checkpoint_0__\"\nOUTPUT i";
-        let (prepared, marker) = super::super::checkpoints::instrument(source, 1).unwrap();
-        let original = cambridge::parse(source, super::super::EDITION).unwrap();
-        let instrumented = cambridge::parse(&prepared, super::super::EDITION).unwrap();
-        cambridge::check(&instrumented).unwrap();
-        let run = |program, marker, stop_after| {
-            let output = Rc::new(RefCell::new(Vec::new()));
-            let checkpoints = Rc::new(RefCell::new(0));
-            let host = RecordingHost {
-                marker,
-                output: Rc::clone(&output),
-                checkpoints: Rc::clone(&checkpoints),
-                stop_after,
-            };
-            let result = cambridge::Interpreter::new(host).run_owned(program);
-            let output = output.borrow().clone();
-            let checkpoints = *checkpoints.borrow();
-            (result.map(|_| ()), output, checkpoints)
-        };
-        let (result, expected, _) = run(original, None, None);
-        result.unwrap();
-        let (result, actual, count) = run(instrumented.clone(), Some(marker.clone()), None);
-        result.unwrap();
-        assert_eq!(actual, expected);
-        assert_eq!(actual, ["__potoo_cancel_checkpoint_0__", "4"]);
-        assert_eq!(count, 8);
-        let (result, output, count) = run(instrumented, Some(marker), Some(3));
-        assert_eq!(result.unwrap_err().message, STOP_SENTINEL);
-        assert!(output.is_empty());
-        assert_eq!(count, 3);
     }
 
     #[test]
@@ -650,9 +585,11 @@ OUTPUT group1.rows[1].score, group1.rows[2].score"#;
     }
 
     #[test]
-    fn stepping_rejects_unsupported_scopes_without_executing() {
-        let source = "CLASS Counter\nINVALID\nENDCLASS";
-        assert!(super::super::debug_trace::Trace::instrument(source).is_err());
+    fn stepping_rejects_invalid_source_without_executing() {
+        let (mut io, events, _) = worker();
+        io.debugging = true;
+        assert!(execute("CLASS Counter\nINVALID\nENDCLASS", &mut io).is_err());
+        assert!(events.try_recv().is_err());
     }
 
     #[test]
@@ -887,7 +824,7 @@ OUTPUT group1.rows[1].score, group1.rows[2].score"#;
                 ExecutionEvent::Output(text) => output.push_str(&text),
                 ExecutionEvent::Debugger(snapshot) => {
                     identified |= snapshot.variables.iter().any(|(name, value)| {
-                        name == "pointer" && value == "<pointer: currentSeason>"
+                        name == "pointer" && value.eq_ignore_ascii_case("<pointer: currentSeason>")
                     });
                     program.control.send(ControlAction::Step).unwrap();
                 }
@@ -910,12 +847,10 @@ OUTPUT group1.rows[1].score, group1.rows[2].score"#;
             .send(crate::features::execution::ControlAction::Stop)
             .unwrap();
         let mut host = CambridgeHost {
-            io: &mut io,
+            io: Rc::new(RefCell::new(&mut io)),
             random_state: 1,
             files: HashMap::new(),
             paths: HashMap::new(),
-            trace: None,
-            checkpoint: None,
             references: Default::default(),
         };
         assert_eq!(host.output("1").unwrap_err(), STOP_SENTINEL);
@@ -930,12 +865,10 @@ OUTPUT group1.rows[1].score, group1.rows[2].score"#;
         let (mut io, _, _) = worker();
         io.project_root = Some(root.clone());
         let mut host = CambridgeHost {
-            io: &mut io,
+            io: Rc::new(RefCell::new(&mut io)),
             random_state: 1,
             files: HashMap::new(),
             paths: HashMap::new(),
-            trace: None,
-            checkpoint: None,
             references: Default::default(),
         };
         host.open_file("data.txt", FileMode::Write).unwrap();
@@ -1152,12 +1085,10 @@ CLOSEFILE "students.dat"
             .send(crate::features::execution::ControlAction::Stop)
             .unwrap();
         let mut host = CambridgeHost {
-            io: &mut io,
+            io: Rc::new(RefCell::new(&mut io)),
             random_state: 1,
             files: HashMap::new(),
             paths: HashMap::new(),
-            trace: None,
-            checkpoint: None,
             references: Default::default(),
         };
         assert_eq!(host.seek_record("missing", 1).unwrap_err(), STOP_SENTINEL);

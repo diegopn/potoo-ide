@@ -1,9 +1,9 @@
 pub(crate) mod algobox;
 pub(crate) mod ap_csp;
-pub(crate) mod array_bounds;
 pub(crate) mod calango;
 pub(crate) mod cambridge;
 pub(crate) mod completion;
+pub(crate) mod editor;
 pub(crate) mod glossa;
 mod host_values;
 pub(crate) mod integration;
@@ -14,7 +14,6 @@ pub(crate) mod potigol;
 pub(crate) mod profile;
 pub(crate) mod project_templates;
 pub(crate) mod pseint;
-pub(crate) mod pseudolanguage_learning;
 pub(crate) mod sl;
 pub(crate) mod support;
 

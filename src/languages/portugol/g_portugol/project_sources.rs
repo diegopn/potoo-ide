@@ -5,9 +5,6 @@ use std::path::{Path, PathBuf};
 use crate::features::execution::{
     ExecutionDiagnostic, MAX_FILE_BYTES, STOP_SENTINEL, open_regular_read,
 };
-use crate::features::source::{SourceTokenKind, token_text, tokenize};
-
-use super::syntax_analysis::lexer::CONFIG;
 
 const MAX_PROJECT_FILES: usize = 256;
 const MAX_PROJECT_BYTES: usize = 8 * 1024 * 1024;
@@ -146,11 +143,7 @@ impl Scan<'_> {
         // Independent programs do not participate in the composition. Inspect
         // their prefix before applying library size and encoding constraints.
         let prefix = String::from_utf8_lossy(&bytes);
-        let tokens = tokenize(&prefix, &CONFIG);
-        let first = tokens
-            .iter()
-            .find(|token| token.kind != SourceTokenKind::Newline);
-        if first.and_then(|token| token_text(&prefix, token)) != Some("função") {
+        if !potoo_gportugol_interpreter::is_function_library(&prefix) {
             return Ok(());
         }
         self.files += 1;

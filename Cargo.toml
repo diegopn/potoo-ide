@@ -20,19 +20,19 @@ unic-langid = "=0.9.6"
 gtk = { package = "gtk4", version = "=0.11.3", features = ["v4_20"] }
 sourceview5 = "=0.11.2"
 relm4 = { version = "=0.11.0", default-features = false }
-potoo-portugol-interpreter = { git = "https://github.com/diegopn/potoo-portugol-studio-2-interpreter.git", branch = "main" }
-potoo-gportugol-interpreter = { git = "https://github.com/diegopn/potoo-gportugol-interpreter.git", branch = "main" }
-potoo-visualg-interpreter = { git = "https://github.com/diegopn/potoo-portugol-visualg-interpreter.git", branch = "main" }
-potoo-potigol-interpreter = { git = "https://github.com/diegopn/potoo-potigol-interpreter.git", branch = "main" }
-potoo-calango-interpreter = { git = "https://github.com/diegopn/potoo-calango-interpreter.git", branch = "main" }
-potoo-mapler-interpreter = { git = "https://github.com/diegopn/potoo-portugol-mapler-interpreter.git", branch = "main" }
-potoo-pseint-interpreter = { git = "https://github.com/diegopn/potoo-pseint-interpreter.git", branch = "main" }
-potoo-sl-interpreter = { git = "https://github.com/diegopn/potoo-sl-interpreter.git", branch = "main" }
-potoo-ap-csp-pseudocode-interpreter = { git = "https://github.com/diegopn/potoo-ap-csp-pseudocode-interpreter.git", branch = "main" }
-potoo-glossa-interpreter = { git = "https://github.com/diegopn/potoo-glossa-interpreter.git", branch = "main" }
-potoo-cambridge-pseudocode-interpreter = { git = "https://github.com/diegopn/potoo-cambridge-pseudocode-interpreter.git", branch = "main" }
-potoo-algobox-interpreter = { git = "https://github.com/diegopn/potoo-algobox-interpreter.git", branch = "main" }
-potoo-lse-interpreter = { git = "https://github.com/diegopn/potoo-lse-interpreter.git", branch = "main" }
+potoo-portugol-interpreter = { git = "https://github.com/diegopn/potoo-portugol-studio-2-interpreter.git", rev = "2e6083f40b1405c232066500101767cb626bed65" }
+potoo-gportugol-interpreter = { git = "https://github.com/diegopn/potoo-gportugol-interpreter.git", rev = "3ec04934821d33da5625f3b2147efea8d1b4bec9" }
+potoo-visualg-interpreter = { git = "https://github.com/diegopn/potoo-portugol-visualg-interpreter.git", rev = "d98a425b3f9556dfee22242f9fcbb31bf2f0e406" }
+potoo-potigol-interpreter = { git = "https://github.com/diegopn/potoo-potigol-interpreter.git", rev = "d7ec2fe719855ac6ddc3ce6ba94447eaf310d097" }
+potoo-calango-interpreter = { git = "https://github.com/diegopn/potoo-calango-interpreter.git", rev = "6ab916e91a397ca475b9bd5c01d9e17f040036f4" }
+potoo-mapler-interpreter = { git = "https://github.com/diegopn/potoo-portugol-mapler-interpreter.git", rev = "2f0d639e87c9258b5da97f57def99ae7df186c35" }
+potoo-pseint-interpreter = { git = "https://github.com/diegopn/potoo-pseint-interpreter.git", rev = "a12512c6e532bad3eda067e6bd12b435e373915c" }
+potoo-sl-interpreter = { git = "https://github.com/diegopn/potoo-sl-interpreter.git", rev = "7f894251fca2ac022d93619e70fb178d88a4d65b" }
+potoo-ap-csp-pseudocode-interpreter = { git = "https://github.com/diegopn/potoo-ap-csp-pseudocode-interpreter.git", rev = "60fb43c488eb3eab066726b3c12af5c2ef0f6649" }
+potoo-glossa-interpreter = { git = "https://github.com/diegopn/potoo-glossa-interpreter.git", rev = "6997f69125bbbd3bbc986421542986fc251f165e" }
+potoo-cambridge-pseudocode-interpreter = { git = "https://github.com/diegopn/potoo-cambridge-pseudocode-interpreter.git", rev = "94dbce99b64d743ad8f09a6640961ff769e7ca9a" }
+potoo-algobox-interpreter = { git = "https://github.com/diegopn/potoo-algobox-interpreter.git", rev = "514145036e30174da694f3ef6fe1262c76e7c69f" }
+potoo-lse-interpreter = { git = "https://github.com/diegopn/potoo-lse-interpreter.git", rev = "765e5d76e92f026884533c6a5922b80d7b776c70" }
 
 [target.'cfg(unix)'.dependencies]
 libc = "=0.2.191"

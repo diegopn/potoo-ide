@@ -248,6 +248,110 @@ mod tests {
     }
 
     #[test]
+    fn graphics_presentation_reuses_cleared_buffers_at_the_current_size() {
+        fn data_address(surface: &gtk::cairo::ImageSurface) -> usize {
+            let mut address = 0;
+            surface
+                .with_data(|data| address = data.as_ptr() as usize)
+                .unwrap();
+            address
+        }
+
+        let mut state = GraphicsState {
+            width: 3,
+            height: 2,
+            ..GraphicsState::default()
+        };
+        ensure_surface(&mut state).unwrap();
+        paint_pixel(
+            state.surface.as_ref().unwrap(),
+            2.0,
+            1.0,
+            (1.0, 0.0, 0.0, 1.0),
+        );
+        let first = data_address(state.surface.as_ref().unwrap());
+        present_frame(&mut state).unwrap();
+        let second = data_address(state.surface.as_ref().unwrap());
+        assert_ne!(first, second);
+        assert_eq!(
+            data_address(state.presented_surface.as_ref().unwrap()),
+            first
+        );
+
+        paint_pixel(
+            state.surface.as_ref().unwrap(),
+            0.0,
+            0.0,
+            (0.0, 0.0, 1.0, 1.0),
+        );
+        assert_eq!(
+            pixel(state.presented_surface.as_ref().unwrap(), 2, 1) as u32,
+            0xffff0000
+        );
+        present_frame(&mut state).unwrap();
+        assert_eq!(data_address(state.surface.as_ref().unwrap()), first);
+        assert_eq!(
+            data_address(state.presented_surface.as_ref().unwrap()),
+            second
+        );
+        assert_eq!(pixel(state.surface.as_ref().unwrap(), 2, 1) as u32 >> 24, 0);
+        assert_eq!(
+            pixel(state.presented_surface.as_ref().unwrap(), 0, 0) as u32,
+            0xff0000ff
+        );
+
+        resize_graphics_state(&mut state, 4, 3).unwrap();
+        assert_eq!(
+            pixel(state.presented_surface.as_ref().unwrap(), 0, 0) as u32,
+            0xff0000ff
+        );
+        paint_pixel(
+            state.surface.as_ref().unwrap(),
+            3.0,
+            2.0,
+            (0.0, 1.0, 0.0, 1.0),
+        );
+        present_frame(&mut state).unwrap();
+        let next = state.surface.as_ref().unwrap();
+        assert_eq!((next.width(), next.height()), (4, 3));
+        assert_eq!(pixel(next, 0, 0) as u32 >> 24, 0);
+        assert_eq!(
+            pixel(state.presented_surface.as_ref().unwrap(), 3, 2) as u32,
+            0xff00ff00
+        );
+    }
+
+    #[test]
+    fn large_graphics_frames_start_with_a_fresh_transparent_surface() {
+        let mut state = GraphicsState {
+            width: 1001,
+            height: 1000,
+            ..GraphicsState::default()
+        };
+        ensure_surface(&mut state).unwrap();
+        paint_pixel(
+            state.surface.as_ref().unwrap(),
+            0.0,
+            0.0,
+            (1.0, 0.0, 0.0, 1.0),
+        );
+        present_frame(&mut state).unwrap();
+        paint_pixel(
+            state.surface.as_ref().unwrap(),
+            1.0,
+            0.0,
+            (0.0, 1.0, 0.0, 1.0),
+        );
+        present_frame(&mut state).unwrap();
+        assert_eq!(pixel(state.surface.as_ref().unwrap(), 0, 0) as u32 >> 24, 0);
+        assert_eq!(pixel(state.surface.as_ref().unwrap(), 1, 0) as u32 >> 24, 0);
+        assert_eq!(
+            pixel(state.presented_surface.as_ref().unwrap(), 1, 0) as u32,
+            0xff00ff00
+        );
+    }
+
+    #[test]
     fn graphics_compat_image_capture_keeps_coordinates_and_transparent_background() {
         let pending = transparent_surface(5, 2).unwrap();
         paint_pixel(&pending, 2.0, 1.0, (0.0, 1.0, 0.0, 1.0));

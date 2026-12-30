@@ -1,4 +1,4 @@
-use crate::features::source::{SourceIndex, recover_parse};
+use crate::features::source::recover_parse;
 use crate::languages::model::{SourceDiagnostic, SourceDiagnosticKind};
 
 use potoo_portugol_interpreter::{Diagnostic, DiagnosticKind, parse};
@@ -16,7 +16,8 @@ pub(crate) fn analyze(source: &str) -> Vec<SourceDiagnostic> {
             if masks == MAX_DIAGNOSTIC_MASKS {
                 return None;
             }
-            let masked = mask_simple_statement(candidate, line, column)?;
+            let masked =
+                super::syntax_analysis::views::mask_diagnostic_statement(candidate, line, column)?;
             masks += 1;
             Some(masked)
         },
@@ -33,64 +34,6 @@ fn convert(diagnostic: Diagnostic) -> SourceDiagnostic {
         DiagnosticKind::Runtime => SourceDiagnosticKind::Runtime,
     };
     SourceDiagnostic::at_line(kind, diagnostic.message, diagnostic.line, diagnostic.column)
-}
-
-/// Only remove a single, unambiguous line. Structural lines and continuations
-/// can change the interpretation of later code, so recovery stops there.
-fn mask_simple_statement(source: &str, line: usize, column: usize) -> Option<String> {
-    let index = SourceIndex::new(source);
-    let target = index.line_column_to_byte(line, column)?;
-    let range = super::syntax_analysis::structure::statement_range(source, line, column)?;
-    let statement = source.get(range.clone())?;
-    if target < range.start
-        || target > range.end
-        || statement.contains(['\n', '\r', '{', '}', ';'])
-        || statement.trim().is_empty()
-    {
-        return None;
-    }
-    let first_word = statement
-        .split(|character: char| !character.is_alphanumeric() && character != '_')
-        .next()?;
-    let simple_assignment = statement.split_once('=').is_some_and(|(name, value)| {
-        !value.starts_with('=')
-            && !name.trim().is_empty()
-            && name.trim().chars().all(|c| c.is_alphanumeric() || c == '_')
-    });
-    if !matches!(
-        first_word,
-        "inteiro"
-            | "real"
-            | "cadeia"
-            | "caracter"
-            | "logico"
-            | "const"
-            | "escreva"
-            | "leia"
-            | "retorne"
-    ) && !simple_assignment
-    {
-        return None;
-    }
-
-    // A parser can report a missing expression at the next valid statement.
-    // Leave that statement intact when the preceding line ends in an operator.
-    if target == range.start
-        && source
-            .lines()
-            .take(line.saturating_sub(1))
-            .filter(|text| !text.trim().is_empty())
-            .last()
-            .is_some_and(|text| {
-                text.trim_end().ends_with([
-                    '=', '+', '-', '*', '/', '%', ',', '(', '[', '<', '>', '&', '|',
-                ])
-            })
-    {
-        return None;
-    }
-
-    super::syntax_analysis::views::mask_diagnostic_statement(source, line, column)
 }
 
 #[cfg(test)]

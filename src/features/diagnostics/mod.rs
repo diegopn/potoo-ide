@@ -83,6 +83,7 @@ pub(crate) fn line_column_to_char_offset(source: &str, line: usize, column: usiz
     offset
 }
 
+#[cfg(test)]
 pub(crate) fn analyze(
     document_id: u64,
     source_name: &str,

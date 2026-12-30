@@ -1,6 +1,4 @@
-use crate::languages::completion::{
-    CompletionAdapter, CompletionCatalog, CompletionSnippet, collect_identifiers,
-};
+use crate::languages::completion::{CompletionAdapter, CompletionCatalog, CompletionSnippet};
 
 const SNIPPETS: &[CompletionSnippet] = &[
     CompletionSnippet {
@@ -31,68 +29,14 @@ const SNIPPETS: &[CompletionSnippet] = &[
 
 fn catalog() -> CompletionCatalog {
     CompletionCatalog {
-        keywords: super::LANGUAGE_KEYWORDS,
-        functions: &[
-            "SQRT",
-            "FLOOR",
-            "COS",
-            "SIN",
-            "TAN",
-            "EXP",
-            "LOG",
-            "ABS",
-            "ROUND",
-            "ACOS",
-            "ASIN",
-            "ATAN",
-            "RANDOM",
-            "MAX",
-            "MIN",
-            "POW",
-            "PARSEINT",
-            "PARSEFLOAT",
-            "STRING.fromCharCode",
-            "ALGOBOX_ARRONDIR",
-            "ALGOBOX_ALEA_ENT",
-            "ALGOBOX_FACTORIELLE",
-            "ALGOBOX_NB_COMBINAISONS",
-            "ALGOBOX_COEFF_BINOMIAL",
-            "ALGOBOX_LOI_BINOMIALE",
-            "ALGOBOX_LOI_NORMALE",
-            "ALGOBOX_LOI_NORMALE_CR",
-            "ALGOBOX_INVERSE_LOI_NORMALE",
-            "ALGOBOX_INVERSE_LOI_NORMALE_CR",
-            "ALGOBOX_SOMME",
-            "ALGOBOX_MOYENNE",
-            "ALGOBOX_VARIANCE",
-            "ALGOBOX_ECART_TYPE",
-            "ALGOBOX_MEDIANE",
-            "ALGOBOX_QUARTILE1",
-            "ALGOBOX_QUARTILE3",
-            "ALGOBOX_QUARTILE1_BIS",
-            "ALGOBOX_QUARTILE3_BIS",
-            "ALGOBOX_MINIMUM",
-            "ALGOBOX_MAXIMUM",
-            "ALGOBOX_POS_MINIMUM",
-            "ALGOBOX_POS_MAXIMUM",
-        ],
+        keywords: potoo_algobox_interpreter::LANGUAGE_KEYWORDS,
+        functions: potoo_algobox_interpreter::BUILTIN_FUNCTIONS,
         snippets: SNIPPETS,
     }
 }
 
 fn identifiers(source: &str, _: usize) -> Vec<String> {
-    collect_identifiers(
-        &crate::languages::support::without_literals_and_comments(source),
-        |line, add| {
-            let upper = line.to_ascii_uppercase();
-            if upper.contains(" EST_DU_TYPE ") || upper.contains(" PREND_LA_VALEUR ") {
-                add(line);
-            }
-            if let Some((target, _)) = line.split_once('←').or_else(|| line.split_once("<-")) {
-                add(target);
-            }
-        },
-    )
+    potoo_algobox_interpreter::declared_names(source)
 }
 
 pub(crate) static ADAPTER: CompletionAdapter = CompletionAdapter {

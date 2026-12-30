@@ -1,4 +1,3 @@
-use crate::features::learning::AssignmentSyntax;
 use crate::features::learning::{DimensionStyle, LearningHint, LearningTopic, TeachingRules};
 use crate::localization::UiLanguage;
 
@@ -27,13 +26,10 @@ fn graphics_copy(hint: &LearningHint, language: UiLanguage) -> Option<(String, S
 }
 
 fn output_line_break(hint: &LearningHint) -> Option<bool> {
-    match hint.name.as_deref() {
-        Some("AFFICHER*") => Some(true),
-        Some("AFFICHERCALCUL*") => Some(true),
-        Some("AFFICHER") => Some(false),
-        Some("AFFICHERCALCUL") => Some(false),
-        _ => None,
+    if hint.topic != crate::features::learning::LearningTopic::Output {
+        return None;
     }
+    potoo_algobox_interpreter::editor_output_line_break(hint.name.as_deref()?)
 }
 
 fn loop_copy(hint: &LearningHint) -> Option<[&'static str; 3]> {
@@ -57,36 +53,7 @@ fn loop_copy(hint: &LearningHint) -> Option<[&'static str; 3]> {
 }
 
 pub(crate) static RULES: TeachingRules = TeachingRules {
-    syntax: crate::features::learning::TeachingSyntax {
-        true_literals: &[],
-        false_literals: &[],
-        declaration_prefixes: &[],
-        condition_starts: &[],
-        condition_ends: &[],
-        loop_starts: &[],
-        repeat_starts: &[],
-        repeat_ends: &[],
-        loop_ends: &[],
-        return_starts: &[],
-    },
-    assignment_syntax: AssignmentSyntax::CaseInsensitive(" PREND_LA_VALEUR "),
-    prefix_expression: true,
-    condition: Some(|line| crate::features::learning::context::profile_clause(line, &["ALORS"])),
-    loop_condition: Some(|line| {
-        if line
-            .split_whitespace()
-            .next()?
-            .eq_ignore_ascii_case("TANT_QUE")
-        {
-            crate::features::learning::context::nonempty(
-                &crate::features::learning::context::profile_clause(line, &["FAIRE"]),
-            )
-        } else {
-            None
-        }
-    }),
-
-    assignment_operator: " PREND_LA_VALEUR ",
+    assignment_operator: potoo_algobox_interpreter::ASSIGNMENT_OPERATOR,
     dimensions: DimensionStyle::Default,
     output_line_break,
     loop_copy,

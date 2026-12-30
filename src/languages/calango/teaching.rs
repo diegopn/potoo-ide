@@ -1,27 +1,14 @@
 use crate::features::learning::{DimensionStyle, LearningHint, TeachingRules};
 
 fn output_line_break(hint: &LearningHint) -> Option<bool> {
-    match hint.name.as_deref() {
-        Some("escreval") => Some(true),
-        Some("escreva") => Some(false),
-        _ => None,
+    if hint.topic != crate::features::learning::LearningTopic::Output {
+        return None;
     }
+    potoo_calango_interpreter::editor_output_line_break(hint.name.as_deref()?)
 }
 
 pub(crate) static RULES: TeachingRules = TeachingRules {
-    syntax: crate::features::learning::TeachingSyntax {
-        true_literals: &["verdadeiro"],
-        false_literals: &["falso"],
-        declaration_prefixes: &[],
-        condition_starts: &["se "],
-        condition_ends: &[" então", " entao"],
-        loop_starts: &["enquanto"],
-        repeat_starts: &["repita"],
-        repeat_ends: &["até", "ate"],
-        loop_ends: &[" faça", " faca", " {"],
-        return_starts: &["retorna"],
-    },
-    assignment_operator: "=",
+    assignment_operator: potoo_calango_interpreter::ASSIGNMENT_OPERATOR,
     dimensions: DimensionStyle::Default,
     output_line_break,
     ..TeachingRules::DEFAULT

@@ -93,9 +93,10 @@ impl MainWindow {
         if ui.displayed_pending_project != self.pending_project {
             ui.displayed_pending_project
                 .clone_from(&self.pending_project);
-            if self.pending_project.is_some() {
+            if let Some(path) = self.pending_project.clone() {
                 show_project_switch_confirmation(
                     &ui.window,
+                    path,
                     self.ui_language,
                     ui.dark_theme.get(),
                     sender.clone(),

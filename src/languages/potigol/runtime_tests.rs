@@ -82,7 +82,7 @@ fn potigol_debug_preserves_execution_and_typed_input() {
             vec![],
         ),
         (
-            "var xs := Lista.mutável(2, 1)\nxs.atualize(0, 9)\nvar vazio := []\nescreva xs\nescreva vazio",
+            "var xs := Lista.mutável(2, 1)\nxs.atualize(1, 9)\nvar vazio := []\nescreva xs\nescreva vazio",
             vec![],
         ),
         (
@@ -134,7 +134,7 @@ fn potigol_debug_snapshots_preserve_shadowing_and_collection_values() {
     assert_eq!(value(outside, "x"), Some("10"));
 
     let result = observe(
-        "var xs := Lista.mutável(2, 1)\nxs.atualize(0, 9)\nvar vazio := []\nescreva xs\nescreva vazio",
+        "var xs := Lista.mutável(2, 1)\nxs.atualize(1, 9)\nvar vazio := []\nescreva xs\nescreva vazio",
         true,
         &[],
         &[],

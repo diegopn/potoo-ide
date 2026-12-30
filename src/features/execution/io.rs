@@ -209,10 +209,14 @@ impl WorkerIo {
         while !text.is_char_boundary(end) {
             end -= 1;
         }
-        let mut output = text[..end].to_owned();
-        if end < text.len() || was_truncated {
-            output.push_str(OUTPUT_LIMIT_MESSAGE);
-        }
+        let suffix = if end < text.len() || was_truncated {
+            OUTPUT_LIMIT_MESSAGE
+        } else {
+            ""
+        };
+        let mut output = String::with_capacity(end + suffix.len());
+        output.push_str(&text[..end]);
+        output.push_str(suffix);
         self.output_bytes = self.output_bytes.max(end);
         self.output_truncated = was_truncated || end < text.len();
         let _ = self.events.send(ExecutionEvent::ReplaceOutput(output));
@@ -262,7 +266,7 @@ impl WorkerIo {
         if metadata.len() > MAX_FILE_BYTES {
             return Err("arquivo de dados excede o limite de 1 MiB".to_owned());
         }
-        let mut contents = String::new();
+        let mut contents = String::with_capacity(metadata.len() as usize);
         file.take(MAX_FILE_BYTES + 1)
             .read_to_string(&mut contents)
             .map_err(|error| format!("não foi possível ler o arquivo: {error}"))?;
@@ -368,5 +372,28 @@ mod tests {
             }
             event => panic!("expected screen replacement, got {event:?}"),
         }
+    }
+
+    #[test]
+    fn replacements_keep_the_truncation_notice_after_a_partial_utf8_character() {
+        let (mut io, events) = worker_io();
+        let text = format!("{}é", "x".repeat(MAX_OUTPUT_BYTES - 1));
+
+        io.replace_output(&text);
+        assert_eq!(io.output_bytes, MAX_OUTPUT_BYTES - 1);
+        assert!(io.output_truncated);
+        assert!(matches!(
+            events.try_recv(),
+            Ok(ExecutionEvent::ReplaceOutput(output))
+                if output.len() == MAX_OUTPUT_BYTES - 1 + OUTPUT_LIMIT_MESSAGE.len()
+                    && output.ends_with(OUTPUT_LIMIT_MESSAGE)
+        ));
+
+        io.replace_output("ação");
+        assert!(matches!(
+            events.try_recv(),
+            Ok(ExecutionEvent::ReplaceOutput(output))
+                if output == format!("ação{OUTPUT_LIMIT_MESSAGE}")
+        ));
     }
 }

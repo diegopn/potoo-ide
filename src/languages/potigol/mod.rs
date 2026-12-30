@@ -24,8 +24,12 @@ pub(crate) static PROFILE: LanguageProfile = LanguageProfile {
     file_name: "principal.poti",
     extension: "poti",
     sample: classic::examples::SAMPLE,
-    lexer: syntax_analysis::lexer::CONFIG,
-    case_sensitive_keywords: true,
+    line_endings: crate::features::source::LineEndingPolicy::Universal,
+    editor_expression: crate::languages::editor::native_expression!(potoo_potigol_interpreter),
+    editor_regions: crate::languages::editor::native_regions!(potoo_potigol_interpreter),
+    editor_lexical_facts: crate::languages::editor::native_lexical_facts!(
+        potoo_potigol_interpreter
+    ),
     identifier_char: crate::languages::completion::is_identifier_char,
     keywords: completion::LANGUAGE_KEYWORDS,
     diagnostics: diagnostics::analyze,
@@ -35,10 +39,10 @@ pub(crate) static PROFILE: LanguageProfile = LanguageProfile {
     source_line_code: syntax_analysis::views::source_line_code,
     source_statement_range: syntax_analysis::structure::statement_range,
     is_blank_or_line_comment: syntax_analysis::views::is_blank_or_line_comment,
-    without_literals_and_comments: syntax_analysis::views::without_literals_and_comments,
-    case_sensitive_identifiers: true,
-    declared_array_bounds: None,
-    debugger_prefix: Some(syntax_analysis::views::debugger_prefix),
+    constant_conditions: Some(crate::languages::editor::native_constant_conditions!(
+        potoo_potigol_interpreter
+    )),
+    constant_indices: None,
     step_debugging: Some(runtime::execute),
     completion: Some(&completion::ADAPTER),
     execution: runtime::execute,

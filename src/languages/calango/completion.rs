@@ -1,6 +1,4 @@
-use crate::languages::completion::{
-    CompletionAdapter, CompletionCatalog, CompletionSnippet, identifier_at_start,
-};
+use crate::languages::completion::{CompletionAdapter, CompletionCatalog, CompletionSnippet};
 
 const SNIPPETS: &[CompletionSnippet] = &[
     CompletionSnippet {
@@ -25,123 +23,30 @@ const SNIPPETS: &[CompletionSnippet] = &[
     },
 ];
 
-pub(crate) const LANGUAGE_KEYWORDS: &[&str] = &[
-    "algoritmo",
-    "principal",
-    "fimPrincipal",
-    "inteiro",
-    "real",
-    "logico",
-    "caracter",
-    "texto",
-    "funcao",
-    "fimFuncao",
-    "procedimento",
-    "fimProcedimento",
-    "ref",
-    "retorna",
-    "se",
-    "entao",
-    "senao",
-    "senaoSe",
-    "fimSe",
-    "escolha",
-    "caso",
-    "outroCaso",
-    "fimEscolha",
-    "para",
-    "de",
-    "ate",
-    "passo",
-    "faca",
-    "fimPara",
-    "enquanto",
-    "fimEnquanto",
-    "interrompa",
-    "escreva",
-    "escreval",
-    "leia",
-    "leiaCaracter",
-    "verdadeiro",
-    "falso",
-    "e",
-    "ou",
-    "nao",
-    "mod",
-];
+pub(crate) const LANGUAGE_KEYWORDS: &[&str] = potoo_calango_interpreter::LANGUAGE_KEYWORDS;
 
-pub(crate) fn catalog() -> CompletionCatalog {
+fn catalog() -> CompletionCatalog {
     CompletionCatalog {
-        keywords: LANGUAGE_KEYWORDS,
-        functions: &[
-            "limpaTela",
-            "abs",
-            "absoluto",
-            "aleatorio",
-            "asciiCaracter",
-            "caracterAscii",
-            "caracterTexto",
-            "comparaTexto",
-            "convCaractTexto",
-            "convTextoCaract",
-            "copia",
-            "exp",
-            "maiusculo",
-            "maiusculoCaracter",
-            "minusculo",
-            "minusculoCaracter",
-            "pi",
-            "raizQuadrada",
-            "tamanhoTexto",
-        ],
+        keywords: potoo_calango_interpreter::LANGUAGE_KEYWORDS,
+        functions: potoo_calango_interpreter::BUILTINS,
         snippets: SNIPPETS,
     }
 }
 
 pub(crate) fn declared_identifiers(source: &str, _: usize) -> Vec<String> {
-    let types = &["inteiro", "real", "logico", "caracter", "texto"][..];
-    let mut names = Vec::new();
-    let code = super::syntax_analysis::views::without_literals_and_comments(source);
-    let mut add = |text: &str| {
-        let name = identifier_at_start(text.trim_start());
-        if !name.is_empty() && !names.iter().any(|existing| existing == name) {
-            names.push(name.to_owned());
-        }
-    };
-    for line in code.lines() {
-        let mut parts = line.split_whitespace();
-        let first = parts.next().unwrap_or_default();
-        if types.contains(&first) {
-            let declaration = line.trim_start().strip_prefix(first).unwrap_or_default();
-            for item in declaration.split(';').next().unwrap_or_default().split(',') {
-                add(item);
-            }
-        } else if first == "funcao" || first == "procedimento" {
-            let Some((header, parameters)) = line.split_once('(') else {
-                continue;
-            };
-            if let Some(name) = header.split_whitespace().last() {
-                add(name);
-            }
-            if let Some((parameters, _)) = parameters.split_once(')') {
-                for parameter in parameters.split(',') {
-                    let mut words = parameter.split_whitespace().peekable();
-                    if words.peek() == Some(&"ref") {
-                        words.next();
-                    }
-                    if words.next().is_some_and(|word| types.contains(&word)) {
-                        if words.peek() == Some(&"ref") {
-                            words.next();
-                        }
-                        if let Some(name) = words.next() {
-                            add(name);
-                        }
-                    }
-                }
-            }
-        }
-    }
-    names
+    use crate::features::source::recover_parse;
+    let recovered = recover_parse(
+        source,
+        potoo_calango_interpreter::parse,
+        |diagnostic| (diagnostic.line, diagnostic.column),
+        super::syntax_analysis::views::mask_diagnostic_statement,
+        || false,
+    );
+    recovered
+        .program
+        .as_ref()
+        .map(potoo_calango_interpreter::editor_identifiers)
+        .unwrap_or_default()
 }
 
 #[cfg(test)]

@@ -1,6 +1,9 @@
 use super::project::*;
 use super::*;
 
+mod scan_worker;
+pub(super) use scan_worker::ProjectScanWorker;
+
 impl MainWindow {
     pub(super) fn schedule_project_scan(
         &mut self,
@@ -16,16 +19,15 @@ impl MainWindow {
         let project_generation = self.project_generation;
         if load_project {
             self.project_load_pending = true;
+        } else {
+            self.project_refresh_needed = true;
         }
-        std::thread::spawn(move || {
-            let result = scan_project_files(&root).map_err(|error| error.to_string());
-            sender.input(MainWindowMsg::ProjectScanCompleted {
-                project_generation,
-                scan_generation,
-                root,
-                load_project,
-                result,
-            });
+        self.project_scan_worker.submit(scan_worker::Request {
+            project_generation,
+            scan_generation,
+            root,
+            load_project,
+            sender,
         });
     }
 
@@ -46,7 +48,6 @@ impl MainWindow {
         self.project_generation = self.project_generation.wrapping_add(1).max(1);
         self.pending_project_scan = None;
         self.approved_project_switch = discard_changes_confirmed.then(|| root.clone());
-        self.project_refresh_needed = false;
         self.output_status = self.text("Abrindo pasta…").to_string();
         self.schedule_project_scan(root, true, sender);
     }
@@ -75,6 +76,7 @@ impl MainWindow {
             self.project_load_pending = false;
             std::mem::take(&mut self.project_refresh_needed)
         } else {
+            self.project_refresh_needed = false;
             false
         };
         let files = match result {
