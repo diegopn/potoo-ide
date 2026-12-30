@@ -1,0 +1,6 @@
+Types: deb
+URIs: https://diegopn.github.io/potoo-ide/apt
+Suites: ubuntu-26.04
+Components: main
+Architectures: amd64 arm64
+Signed-By: /etc/apt/keyrings/potoo-ide.asc

@@ -7,6 +7,11 @@ on:
   push:
     tags: ["v*"]
   workflow_dispatch:
+    inputs:
+      verify_linux_signing:
+        description: Verify the configured Linux signing key without publishing
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -15,6 +20,28 @@ env:
   POTOO_VALIDATION_ONLY: ${{ github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/develop' }}
 
 jobs:
+  verify-linux-signing:
+    name: Verify Linux signing configuration
+    if: github.event_name == 'workflow_dispatch' && inputs.verify_linux_signing
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+      - name: Prepare signing key
+        env:
+          LINUX_FLATPAK_GPG_PRIVATE_KEY_BASE64: ${{ secrets.LINUX_FLATPAK_GPG_PRIVATE_KEY_BASE64 }}
+          EXPECTED_LINUX_GPG_FINGERPRINT: ${{ vars.LINUX_FLATPAK_GPG_FINGERPRINT }}
+        run: packaging/linux/prepare-signing.sh
+      - name: Verify a temporary signature
+        run: |
+          set -euo pipefail
+          package=$(mktemp --suffix=.deb)
+          trap 'rm -f "$package" "$package.asc"' EXIT
+          printf 'Potoo IDE signing check\n' > "$package"
+          packaging/linux/sign-package.sh "$package"
+      - name: Remove signing key
+        if: always()
+        run: packaging/linux/cleanup-signing.sh
+
   linux-native:
     if: github.event_name != 'pull_request' || github.event.pull_request.merged == true
     name: Linux ${{ matrix.arch }} ${{ matrix.format }}
@@ -42,19 +69,28 @@ jobs:
         if: matrix.format == 'rpm'
         run: |
           dnf install -y ca-certificates curl git gcc gcc-c++ pkgconf-pkg-config python3 \
-            gtk4-devel gtksourceview5-devel fontconfig-devel rpm-build gnupg2
+            gtk4-devel gtksourceview5-devel fontconfig-devel rpm-build rpm-sign redhat-rpm-config gnupg2
       - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable
         with:
           toolchain: 1.93.0
-      - name: Build native package
-        run: packaging/linux/build-native.sh "${{ matrix.format }}"
+      - name: Build application
+        run: cargo build --locked --release
       - name: Prepare signing key
         if: github.event_name != 'workflow_dispatch' || github.ref != 'refs/heads/develop'
         env:
           LINUX_FLATPAK_GPG_PRIVATE_KEY_BASE64: ${{ secrets.LINUX_FLATPAK_GPG_PRIVATE_KEY_BASE64 }}
           EXPECTED_LINUX_GPG_FINGERPRINT: ${{ vars.LINUX_FLATPAK_GPG_FINGERPRINT }}
         run: packaging/linux/prepare-signing.sh
+      - name: Build native package
+        env:
+          POTOO_NATIVE_BINARY: target/release/potoo-ide
+        run: |
+          set -euo pipefail
+          if [[ "$POTOO_VALIDATION_ONLY" != true ]]; then
+            export POTOO_REPOSITORY_KEY="${POTOO_FLATPAK_GPG_PUBLIC_KEY:?}"
+          fi
+          packaging/linux/build-native.sh "${{ matrix.format }}"
       - name: Sign and verify package
         if: github.event_name != 'workflow_dispatch' || github.ref != 'refs/heads/develop'
         run: |
@@ -420,6 +456,10 @@ jobs:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v7
+      - name: Install Linux repository tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install --yes apt-utils dpkg-dev rpm createrepo-c
       - uses: actions/download-artifact@v8
         with:
           pattern: package-*
@@ -444,6 +484,7 @@ jobs:
             printf '%s\n' "$status" | awk -v expected="$POTOO_FLATPAK_GPG_FINGERPRINT" '$2 == "VALIDSIG" && ($3 == expected || $NF == expected) { valid = 1 } END { exit !valid }'
           done
           done
+          packaging/linux/build-repositories.sh package-files linux-repository "$version"
           mkdir release-assets
           cp package-files/Potoo-IDE-* release-assets/
           cp README.md LICENSE release-assets/
@@ -463,6 +504,13 @@ jobs:
           path: release-assets/*
           if-no-files-found: error
           retention-days: 30
+      - uses: actions/upload-pages-artifact@v3
+        if: >-
+          (github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')) ||
+          (github.event_name == 'pull_request' && github.event.pull_request.merged == true &&
+           startsWith(github.event.pull_request.title, 'Release v'))
+        with:
+          path: linux-repository
 
   publish:
     name: Publish GitHub release
@@ -477,6 +525,11 @@ jobs:
       )
     needs: assemble
     runs-on: ubuntu-24.04
+    concurrency:
+      group: potoo-ide-release-publication
+      cancel-in-progress: false
+    outputs:
+      tag: ${{ steps.release.outputs.tag }}
     permissions:
       contents: write
     steps:
@@ -486,6 +539,7 @@ jobs:
           name: release-assets
           path: release-assets
       - name: Create GitHub release
+        id: release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           PR_MERGE_SHA: ${{ github.event.pull_request.merge_commit_sha }}
@@ -501,6 +555,22 @@ jobs:
           fi
           if [[ "$tag" != "v$version" ]]; then
             echo "Release tag $tag does not match Cargo.toml version $version." >&2
+            exit 1
+          fi
+          error=$(mktemp)
+          trap 'rm -f "$error"' EXIT
+          if latest=$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name 2>"$error"); then
+            python3 - "$tag" "$latest" <<'PYTHON'
+          import re, sys
+          def version(tag):
+              if not re.fullmatch(r"v[0-9]+\.[0-9]+\.[0-9]+", tag):
+                  raise SystemExit(f"Unexpected release tag: {tag}")
+              return tuple(map(int, tag[1:].split(".")))
+          if version(sys.argv[1]) < version(sys.argv[2]):
+              raise SystemExit("Refusing to publish an older release")
+          PYTHON
+          elif ! grep -q 'HTTP 404' "$error"; then
+            cat "$error" >&2
             exit 1
           fi
           if gh release view "$tag" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
@@ -523,6 +593,31 @@ jobs:
                 --verify-tag
             fi
           fi
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+
+  publish-linux-repository:
+    name: Publish Linux package repositories
+    needs: publish
+    runs-on: ubuntu-24.04
+    concurrency:
+      group: potoo-ide-linux-repository-pages
+      cancel-in-progress: false
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - name: Check release is still current
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.publish.outputs.tag }}
+        run: test "$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name)" = "$TAG"
+      - name: Deploy signed repositories
+        id: deploy
+        uses: actions/deploy-pages@v4
 
   publish-snap:
     name: Publish Snap Store release

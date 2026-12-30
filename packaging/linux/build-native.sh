@@ -10,8 +10,17 @@ work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT
 out="$PWD/target/packages/linux"
 mkdir -p "$out"
-cargo build --locked --release
-packaging/linux/stage-app.sh "$work/root/usr" target/release/potoo-ide
+if [[ -z "${POTOO_NATIVE_BINARY:-}" ]]; then
+    cargo build --locked --release
+fi
+binary=${POTOO_NATIVE_BINARY:-target/release/potoo-ide}
+test -x "$binary"
+packaging/linux/stage-app.sh "$work/root/usr" "$binary"
+repository=0
+if [[ -n "${POTOO_REPOSITORY_KEY:-}" ]]; then
+    packaging/linux/stage-repository.sh "$format" "$work/root" "$POTOO_REPOSITORY_KEY"
+    repository=1
+fi
 case "$arch" in
     x86_64) deb_arch=amd64 ;;
     aarch64) deb_arch=arm64 ;;
@@ -36,6 +45,9 @@ Depends: $dependencies, libgtk-4-1 (>= 4.20), libgtksourceview-5-0, gstreamer1.0
 Description: $summary
 $description
 CONTROL
+    if ((repository)); then
+        printf '/etc/apt/sources.list.d/potoo-ide.sources\n/etc/apt/keyrings/potoo-ide.asc\n' > "$work/root/DEBIAN/conffiles"
+    fi
     dpkg-deb --root-owner-group --build "$work/root" "$package"
     dpkg-deb --info "$package" >/dev/null
     dpkg-deb --contents "$package" | grep 'usr/bin/potoo-ide' >/dev/null
@@ -43,7 +55,7 @@ else
     mkdir -p "$work/rpm"/{BUILD,BUILDROOT,RPMS,SOURCES,SPECS,SRPMS}
     rpmbuild -bb packaging/linux/potoo-ide.spec \
         --define "_topdir $work/rpm" --define "potoo_version $version" \
-        --define "potoo_stage $work/root"
+        --define "potoo_stage $work/root" --define "potoo_repository $repository" --define "_rpmformat 4"
     mapfile -t packages < <(find "$work/rpm/RPMS" -name '*.rpm' -type f)
     [[ ${#packages[@]} == 1 ]] || { echo "Expected one RPM" >&2; exit 1; }
     cp "${packages[0]}" "$package"

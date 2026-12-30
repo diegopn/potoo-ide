@@ -30,7 +30,10 @@ jobs:
       - name: Install test environment tools
         run: |
           sudo apt-get update
-          sudo apt-get install --yes flatpak xauth xvfb
+          sudo apt-get install --yes flatpak xauth xvfb apt-utils dpkg-dev rpm createrepo-c gnupg
+
+      - name: Check Linux package repositories
+        run: bash packaging/linux/tests/test-repositories.sh
 
       - name: Install GNOME SDK and Rust toolchain
         run: |

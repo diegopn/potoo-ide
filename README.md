@@ -123,6 +123,16 @@ Download the [latest release](https://github.com/diegopn/potoo-ide/releases/late
 
 Linux packages require GTK 4.20 or newer when installed natively. Verify the signed checksums using the instructions in [release signing](.github/RELEASE_SIGNING.md).
 
+On Ubuntu 26.04 and Fedora 44, the new DEB and RPM installers configure the Potoo IDE package repository. After installation, updates appear in the system package manager. Verify the release signature before installing the first package:
+
+```sh
+sudo apt install ./Potoo-IDE-0.5.0-linux-x86_64.deb
+# or, on Fedora
+sudo dnf install ./Potoo-IDE-0.5.0-linux-x86_64.rpm
+```
+
+Use the file for your architecture. Older installations without the repository need one installation of a new package. Other distributions may have different runtime requirements.
+
 Snap Store and FlatPark listings are pending. FlatPark uses the official DEB release as its download. The local Flatpak manifest remains available for development.
 
 ## Building from source on Linux

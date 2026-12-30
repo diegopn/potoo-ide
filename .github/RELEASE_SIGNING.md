@@ -31,6 +31,16 @@ Configure these secrets and variables in the IDE repository's Actions settings. 
 
 The Linux setting names remain compatible with the existing signing setup. Temporary signing material is removed after each job.
 
+## Linux package repositories
+
+Enable GitHub Pages in **Settings > Pages > Build and deployment > GitHub Actions**. The release workflow publishes signed APT and RPM repositories to `https://diegopn.github.io/potoo-ide/` after the GitHub release succeeds. Configure the `github-pages` environment to allow deployments from the release tag or main branch.
+
+To check the configured key without publishing, run **Build installers** on `develop` with `verify_linux_signing` enabled.
+
+The DEB and RPM packages include the repository configuration and public key. APT verifies the signed Release metadata. DNF verifies both repository metadata and RPM signatures. The workflow uses the existing Linux signing secret and expected fingerprint. Keep that key stable so installed clients can verify later updates.
+
+The repositories currently target Ubuntu 26.04 and Fedora 44 on x86_64 and ARM64. A package installed before repository support was added must be replaced once with a verified newer package. System update scheduling remains controlled by the user's distribution.
+
 ## Store preparation
 
 Store publishing is disabled by default. No store receives a package from a manual validation run.

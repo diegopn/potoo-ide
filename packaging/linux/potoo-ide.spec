@@ -1,4 +1,5 @@
 %global debug_package %{nil}
+%{!?potoo_repository:%global potoo_repository 0}
 
 Name:           potoo-ide
 Version:        %{potoo_version}
@@ -44,3 +45,7 @@ cp -a %{potoo_stage}/. %{buildroot}/
 %{_datadir}/icons/hicolor/scalable/actions/potoo-*.svg
 %{_datadir}/potoo-ide/
 %{_datadir}/licenses/potoo-ide/
+%if %{potoo_repository}
+%config(noreplace) /etc/yum.repos.d/potoo-ide.repo
+/etc/pki/rpm-gpg/RPM-GPG-KEY-potoo-ide
+%endif
