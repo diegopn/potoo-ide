@@ -1,4 +1,6 @@
 const MAX_CONSOLE_WRITE_BYTES: usize = 1024 * 1024;
+const CONSOLE_ROWS: usize = 25;
+const CONSOLE_COLUMNS: usize = 80;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct SlConsole {
@@ -14,7 +16,7 @@ pub(crate) struct SlConsole {
 impl Default for SlConsole {
     fn default() -> Self {
         Self {
-            cells: vec![vec![' '; 80]; 25],
+            cells: vec![vec![' '; CONSOLE_COLUMNS]; CONSOLE_ROWS],
             row: 0,
             column: 0,
             foreground: 7,
@@ -64,16 +66,27 @@ impl SlConsole {
 
     fn next_line(&mut self) {
         self.column = 0;
-        if self.row + 1 < 25 {
+        if self.row + 1 < CONSOLE_ROWS {
             self.row += 1;
         } else {
-            self.cells.remove(0);
-            self.cells.push(vec![' '; 80]);
+            self.cells.rotate_left(1);
+            Self::clear_row(&mut self.cells[CONSOLE_ROWS - 1]);
+        }
+    }
+
+    fn clear_row(row: &mut Vec<char>) {
+        if row.capacity() > CONSOLE_COLUMNS * 4 {
+            *row = vec![' '; CONSOLE_COLUMNS];
+        } else {
+            row.truncate(CONSOLE_COLUMNS);
+            row.fill(' ');
         }
     }
 
     pub(crate) fn clear(&mut self) {
-        self.cells = vec![vec![' '; 80]; 25];
+        for row in &mut self.cells {
+            Self::clear_row(row);
+        }
         self.row = 0;
         self.column = 0;
         self.append_only = true;
@@ -84,17 +97,17 @@ impl SlConsole {
             self.append_only = false;
         }
         if row != 0 {
-            self.row = row.clamp(1, 25) as usize - 1;
+            self.row = row.clamp(1, CONSOLE_ROWS as i64) as usize - 1;
         }
         if column != 0 {
-            self.column = column.clamp(1, 80) as usize - 1;
+            self.column = column.clamp(1, CONSOLE_COLUMNS as i64) as usize - 1;
         }
     }
     pub(crate) fn position(&self) -> (usize, usize) {
         (self.row + 1, self.column + 1)
     }
     pub(crate) fn screen_size(&self) -> (usize, usize) {
-        (25, 80)
+        (CONSOLE_ROWS, CONSOLE_COLUMNS)
     }
     pub(crate) fn set_color(&mut self, foreground: i64, background: i64) {
         if foreground != 0 {
@@ -111,24 +124,24 @@ impl SlConsole {
         self.append_only
     }
     pub(crate) fn render(&self) -> String {
-        let last_row = self
-            .cells
-            .iter()
-            .rposition(|line| line.iter().any(|character| *character != ' '));
-        let Some(last_row) = last_row else {
+        let mut ends = [0; CONSOLE_ROWS];
+        for (end, line) in ends.iter_mut().zip(&self.cells) {
+            *end = line
+                .iter()
+                .rposition(|character| *character != ' ')
+                .map_or(0, |index| index + 1);
+        }
+        let Some(last_row) = ends.iter().rposition(|end| *end != 0) else {
             return String::new();
         };
-        self.cells[..=last_row]
-            .iter()
-            .map(|line| {
-                let end = line
-                    .iter()
-                    .rposition(|character| *character != ' ')
-                    .map_or(0, |index| index + 1);
-                line[..end].iter().collect::<String>()
-            })
-            .collect::<Vec<_>>()
-            .join("\n")
+        let mut output = String::with_capacity(ends[..=last_row].iter().sum::<usize>() + last_row);
+        for (index, line) in self.cells[..=last_row].iter().enumerate() {
+            if index != 0 {
+                output.push('\n');
+            }
+            output.extend(&line[..ends[index]]);
+        }
+        output
     }
 }
 
@@ -196,5 +209,37 @@ mod tests {
         assert_eq!(console.render().len(), MAX_CONSOLE_WRITE_BYTES);
         assert!(!console.write("x"));
         assert_eq!(console.position(), (1, MAX_CONSOLE_WRITE_BYTES + 1));
+    }
+
+    #[test]
+    fn scrolling_reuses_rows_and_preserves_unicode_and_empty_lines() {
+        let mut console = SlConsole::default();
+        console.write("descartada");
+        console.set_position(3, 1);
+        console.write("ação");
+        console.set_position(25, 1);
+        console.write("\núltima");
+
+        assert_eq!(console.position(), (25, 7));
+        assert_eq!(
+            console.render(),
+            "\nação\n".to_owned() + &"\n".repeat(22) + "última"
+        );
+    }
+
+    #[test]
+    fn clearing_releases_oversized_rows() {
+        let mut console = SlConsole::default();
+        console.write(&"x".repeat(10_000));
+        console.clear();
+
+        assert!(
+            console
+                .cells
+                .iter()
+                .all(|row| row.len() == super::CONSOLE_COLUMNS)
+        );
+        assert!(console.cells[0].capacity() <= super::CONSOLE_COLUMNS * 4);
+        assert_eq!(console.render(), "");
     }
 }

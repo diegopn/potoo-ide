@@ -146,6 +146,14 @@ mod tests {
         pixbuf_pixel_color(&surface_to_pixbuf(surface).unwrap(), x, y).unwrap()
     }
 
+    fn data_address(surface: &gtk::cairo::ImageSurface) -> usize {
+        let mut address = 0;
+        surface
+            .with_data(|data| address = data.as_ptr() as usize)
+            .unwrap();
+        address
+    }
+
     fn paint_pixel(surface: &gtk::cairo::ImageSurface, x: f64, y: f64, rgba: (f64, f64, f64, f64)) {
         let context = gtk::cairo::Context::new(surface).unwrap();
         context.set_source_rgba(rgba.0, rgba.1, rgba.2, rgba.3);
@@ -249,14 +257,6 @@ mod tests {
 
     #[test]
     fn graphics_presentation_reuses_cleared_buffers_at_the_current_size() {
-        fn data_address(surface: &gtk::cairo::ImageSurface) -> usize {
-            let mut address = 0;
-            surface
-                .with_data(|data| address = data.as_ptr() as usize)
-                .unwrap();
-            address
-        }
-
         let mut state = GraphicsState {
             width: 3,
             height: 2,
@@ -318,6 +318,47 @@ mod tests {
         assert_eq!(
             pixel(state.presented_surface.as_ref().unwrap(), 3, 2) as u32,
             0xff00ff00
+        );
+    }
+
+    #[test]
+    fn resizing_to_the_current_size_preserves_both_buffers() {
+        let mut state = GraphicsState {
+            width: 3,
+            height: 2,
+            ..GraphicsState::default()
+        };
+        ensure_surface(&mut state).unwrap();
+        paint_pixel(
+            state.surface.as_ref().unwrap(),
+            0.0,
+            0.0,
+            (1.0, 0.0, 0.0, 1.0),
+        );
+        present_frame(&mut state).unwrap();
+        paint_pixel(
+            state.surface.as_ref().unwrap(),
+            2.0,
+            1.0,
+            (0.0, 0.0, 1.0, 1.0),
+        );
+        let pending = data_address(state.surface.as_ref().unwrap());
+        let presented = data_address(state.presented_surface.as_ref().unwrap());
+
+        resize_graphics_state(&mut state, 3, 2).unwrap();
+
+        assert_eq!(data_address(state.surface.as_ref().unwrap()), pending);
+        assert_eq!(
+            data_address(state.presented_surface.as_ref().unwrap()),
+            presented
+        );
+        assert_eq!(
+            pixel(state.surface.as_ref().unwrap(), 2, 1) as u32,
+            0xff0000ff
+        );
+        assert_eq!(
+            pixel(state.presented_surface.as_ref().unwrap(), 0, 0) as u32,
+            0xffff0000
         );
     }
 

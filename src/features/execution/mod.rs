@@ -21,8 +21,9 @@ use potoo_visualg_interpreter as visualg;
 pub(crate) use files::{open_regular_read, open_regular_write};
 pub(crate) use io::WorkerIo;
 pub(crate) use protocol::{
-    ControlAction, DebugPauseReason, DebuggerSnapshot, DiagnosticKind, ExecutionDiagnostic,
-    ExecutionEvent, HostRequest, InputPrompt, MAX_FILE_BYTES, RunningProgram, STOP_SENTINEL,
+    ControlAction, DebugPauseReason, DebugSourceExcerpt, DebuggerSnapshot, DiagnosticKind,
+    ExecutionDiagnostic, ExecutionEvent, HostRequest, InputPrompt, MAX_FILE_BYTES, RunningProgram,
+    STOP_SENTINEL,
 };
 #[cfg(test)]
 pub(crate) use worker::start;

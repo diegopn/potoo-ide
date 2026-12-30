@@ -34,6 +34,13 @@ pub(super) fn resize_graphics_state(
     height: i32,
 ) -> Result<(), String> {
     check_pixel_count(width, height)?;
+    if state.width == width
+        && state.height == height
+        && state.surface.is_some()
+        && state.presented_surface.is_some()
+    {
+        return Ok(());
+    }
     let resize = |source: &Option<gtk::cairo::ImageSurface>| {
         let target = transparent_surface(width, height)?;
         if let Some(source) = source {

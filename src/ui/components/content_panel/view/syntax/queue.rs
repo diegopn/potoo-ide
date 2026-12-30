@@ -15,6 +15,20 @@ use std::time::{Duration, Instant};
 
 const ASYNC_CHAR_THRESHOLD: i32 = 100_000;
 const APPLY_BUDGET: Duration = Duration::from_millis(4);
+const SNAPSHOT_CHUNK_CHARS: i32 = 16_384;
+
+fn append_snapshot_chunk(
+    buffer: &gtk::TextBuffer,
+    source: &mut String,
+    offset: i32,
+    length: i32,
+) -> i32 {
+    let next = offset.saturating_add(SNAPSHOT_CHUNK_CHARS).min(length);
+    let first = buffer.iter_at_offset(offset);
+    let last = buffer.iter_at_offset(next);
+    source.push_str(&buffer.text(&first, &last, false));
+    next
+}
 
 #[derive(Clone, Default)]
 pub(crate) struct HighlightQueue {
@@ -53,10 +67,12 @@ impl HighlightQueue {
         for tag in [&tags.current_line, &tags.matching_delimiter] {
             buffer.remove_tag(tag, &start, &end);
         }
-        let source = buffer.text(&start, &end, false).to_string();
         let (send, receive) = mpsc::sync_channel(1);
         let worker_generation = Arc::clone(&self.generation);
-        let mut work = Some((source, send));
+        let mut send = Some(send);
+        let length = buffer.char_count();
+        let mut snapshot = String::new();
+        let mut snapshot_offset = 0;
         let ready_at = Instant::now()
             + if debounce {
                 Duration::from_millis(75)
@@ -75,7 +91,21 @@ impl HighlightQueue {
             if Instant::now() < ready_at {
                 return ControlFlow::Continue;
             }
-            if let Some((source, send)) = work.take() {
+            if send.is_some() {
+                // Copy only the surviving generation, in short UI-thread slices.
+                let started = Instant::now();
+                if snapshot_offset == 0 {
+                    snapshot.reserve(length as usize);
+                }
+                while snapshot_offset < length {
+                    snapshot_offset =
+                        append_snapshot_chunk(&buffer, &mut snapshot, snapshot_offset, length);
+                    if started.elapsed() >= APPLY_BUDGET && snapshot_offset < length {
+                        return ControlFlow::Continue;
+                    }
+                }
+                let send = send.take().expect("snapshot has a receiver");
+                let source = std::mem::take(&mut snapshot);
                 let worker_generation = Arc::clone(&worker_generation);
                 std::thread::spawn(move || {
                     let plan = highlight_plan(&source, language, true, || {
@@ -155,6 +185,28 @@ impl HighlightQueue {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    #[ignore = "requires a GTK display"]
+    fn snapshot_chunks_preserve_unicode_and_hidden_text() {
+        gtk::init().unwrap();
+        let buffer = gtk::TextBuffer::new(None);
+        buffer.set_text(&"ação 🦉\r\n".repeat(8_000));
+        let hidden = gtk::TextTag::builder().invisible(true).build();
+        buffer.tag_table().add(&hidden);
+        buffer.apply_tag(
+            &hidden,
+            &buffer.iter_at_offset(SNAPSHOT_CHUNK_CHARS - 2),
+            &buffer.iter_at_offset(SNAPSHOT_CHUNK_CHARS + 3),
+        );
+        let expected = buffer.text(&buffer.start_iter(), &buffer.end_iter(), false);
+        let mut source = String::new();
+        let mut offset = 0;
+        while offset < buffer.char_count() {
+            offset = append_snapshot_chunk(&buffer, &mut source, offset, buffer.char_count());
+        }
+        assert_eq!(source, expected.as_str());
+    }
 
     #[test]
     #[ignore = "requires a GTK display"]

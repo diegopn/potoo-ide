@@ -80,7 +80,12 @@ impl MainWindow {
                         .join("\n")
                 };
                 if let Some(source) = &snapshot.source {
-                    variables = format!("{}\n\n{variables}", source.excerpt(snapshot.line));
+                    variables = format!(
+                        "{}\n\n{variables}",
+                        ui.debugger_source_excerpt.excerpt(source, snapshot.line)
+                    );
+                } else {
+                    ui.debugger_source_excerpt.clear();
                 }
                 ui.workspace_ui().debugger_variables.set_text(&variables);
                 if snapshot.source.is_none()
@@ -93,6 +98,7 @@ impl MainWindow {
                     ui.workspace_ui().code_buffer.place_cursor(&iter);
                 }
             } else if debugger_error {
+                ui.debugger_source_excerpt.clear();
                 ui.workspace_ui()
                     .debugger_position
                     .set_text(self.text("Depuração encerrada com erro"));
@@ -100,6 +106,7 @@ impl MainWindow {
                     .debugger_variables
                     .set_text(&self.problem_text);
             } else {
+                ui.debugger_source_excerpt.clear();
                 ui.workspace_ui()
                     .debugger_position
                     .set_text(self.text("Aguardando depuração"));

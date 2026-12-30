@@ -66,7 +66,15 @@ where
     }
     let profile = language.profile();
     let code_line = (profile.source_line_code)(source, one_based_line);
-    if code_line.trim().is_empty() && (profile.is_blank_or_line_comment)(source, one_based_line) {
+    if is_cancelled() {
+        return None;
+    }
+    let blank =
+        code_line.trim().is_empty() && (profile.is_blank_or_line_comment)(source, one_based_line);
+    if is_cancelled() {
+        return None;
+    }
+    if blank {
         return Some(LearningHint {
             line: one_based_line.max(1),
             column: 1,
@@ -91,6 +99,9 @@ where
                 Some(prepared) => prepared(source, one_based_line, &is_cancelled),
                 None => adapter(source, one_based_line, &is_cancelled),
             };
+            if is_cancelled() {
+                return None;
+            }
             let mapped = recovering_learning_result(outcome, language, source, one_based_line)?;
             (mapped.facts, mapped.column, mapped.problems)
         }
@@ -100,6 +111,9 @@ where
         return None;
     }
     let statement_range = (profile.source_statement_range)(source, one_based_line, column);
+    if is_cancelled() {
+        return None;
+    }
     let statement = statement_range
         .as_ref()
         .and_then(|range| source.get(range.clone()))
@@ -135,6 +149,9 @@ where
     )
     .then(|| (profile.editor_expression)(source, one_based_line, statement_column))
     .flatten();
+    if is_cancelled() {
+        return None;
+    }
     let expression = match facts.topic {
         LearningTopic::Decision
         | LearningTopic::Loop
@@ -186,6 +203,9 @@ where
         one_based_line,
         runtime_diagnostics,
     );
+    if is_cancelled() {
+        return None;
+    }
     if rules.check_constants
         && facts.topic == LearningTopic::Decision
         && let Some(problem) = constant_condition_problem(
@@ -319,6 +339,30 @@ fn recovering_learning_result(
 mod recovering_adapter_tests {
     use super::*;
     use crate::languages::model::{SourceDiagnostic, SourceDiagnosticKind};
+
+    #[test]
+    fn cancellation_after_the_adapter_discards_its_result() {
+        let cancelled = std::cell::Cell::new(false);
+        let mut adapter = |_: &str, _: usize, _: &dyn Fn() -> bool| {
+            cancelled.set(true);
+            SourceLineAnalysisOutcome::Complete {
+                analysis: None,
+                diagnostics: Vec::new(),
+            }
+        };
+        assert!(
+            learning_hint_with_adapter(
+                "escreva 1",
+                1,
+                Language::Potigol,
+                &[],
+                || cancelled.get(),
+                Some(&mut adapter),
+            )
+            .is_none()
+        );
+        assert!(cancelled.get());
+    }
 
     #[test]
     fn large_source_analysis_measurements() {

@@ -8,10 +8,20 @@ pub(super) struct Positions<'a> {
 
 impl<'a> Positions<'a> {
     pub(super) fn new(source: &'a str) -> Self {
+        Self::new_cancellable(source, &|| false).expect("uncancelled position index")
+    }
+
+    pub(super) fn new_cancellable(source: &'a str, cancelled: &dyn Fn() -> bool) -> Option<Self> {
+        if cancelled() {
+            return None;
+        }
         let mut lines = vec![0];
         let mut checkpoints = vec![(0, 0)];
         let mut length = 0;
         for (byte, character) in source.char_indices() {
+            if length != 0 && length % 4096 == 0 && cancelled() {
+                return None;
+            }
             if length != 0 && length % 256 == 0 {
                 checkpoints.push((byte, length));
             }
@@ -20,12 +30,12 @@ impl<'a> Positions<'a> {
                 lines.push(length);
             }
         }
-        Self {
+        Some(Self {
             source,
             lines,
             checkpoints,
             length,
-        }
+        })
     }
 
     pub(super) fn byte_to_char(&self, byte: usize) -> Option<usize> {
@@ -77,6 +87,19 @@ mod tests {
                 }
             }
         }
+    }
+
+    #[test]
+    fn indexing_stops_when_a_revision_is_cancelled() {
+        let checks = std::cell::Cell::new(0);
+        let source = "é\n".repeat(10_000);
+        let index = Positions::new_cancellable(&source, &|| {
+            checks.set(checks.get() + 1);
+            checks.get() == 2
+        });
+        assert!(index.is_none());
+        assert_eq!(checks.get(), 2);
+        assert!(Positions::new_cancellable(&source, &|| false).is_some());
     }
 }
 

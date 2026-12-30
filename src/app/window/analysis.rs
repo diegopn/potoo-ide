@@ -11,6 +11,23 @@ pub(super) struct LearningAnalysisRequest {
     pub(super) editor_diagnostics: Option<Arc<[EditorDiagnostic]>>,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct LearningSourceIdentity {
+    document_id: u64,
+    revision: u64,
+    language: Language,
+}
+
+impl LearningAnalysisRequest {
+    fn source_identity(&self) -> LearningSourceIdentity {
+        LearningSourceIdentity {
+            document_id: self.document_id,
+            revision: self.revision,
+            language: self.language,
+        }
+    }
+}
+
 pub(super) struct DiagnosticsAnalysisRequest {
     pub(super) identity: AnalysisIdentity,
     pub(super) source_name: String,
@@ -118,6 +135,51 @@ mod identity_tests {
     use super::*;
 
     #[test]
+    fn invalidating_learning_releases_queued_sources_and_rejects_old_requests() {
+        let worker = LearningAnalysisWorker {
+            state: Arc::new((
+                Mutex::new(LearningAnalysisWorkerState::default()),
+                Condvar::new(),
+            )),
+            generation: Arc::new(AtomicU64::new(0)),
+        };
+        let source = LearningSourceIdentity {
+            document_id: 2,
+            revision: 9,
+            language: Language::Potigol,
+        };
+        let contents = Arc::new("escreva 1".to_owned());
+        let weak = Arc::downgrade(&contents);
+        worker.invalidate(1, Some(source));
+        worker.submit(LearningAnalysisRequest {
+            generation: 1,
+            document_id: source.document_id,
+            revision: source.revision,
+            line: 1,
+            contents,
+            language: source.language,
+            runtime_diagnostics: None,
+            editor_diagnostics: None,
+        });
+        assert!(weak.upgrade().is_some());
+        worker.invalidate(2, None);
+        assert!(weak.upgrade().is_none());
+        worker.submit(LearningAnalysisRequest {
+            generation: 1,
+            document_id: source.document_id,
+            revision: source.revision,
+            line: 1,
+            contents: Arc::new("escreva 2".to_owned()),
+            language: source.language,
+            runtime_diagnostics: None,
+            editor_diagnostics: None,
+        });
+        let state = worker.state.0.lock().unwrap();
+        assert!(state.latest_request.is_none());
+        assert!(state.retained_source.is_none());
+    }
+
+    #[test]
     fn rejects_obsolete_learning_results_after_edits_switches_and_close() {
         let result = LearningAnalysisIdentity {
             generation: 5,
@@ -202,6 +264,7 @@ pub(super) fn project_scan_is_current(
 #[derive(Default)]
 pub(super) struct LearningAnalysisWorkerState {
     latest_request: Option<LearningAnalysisRequest>,
+    retained_source: Option<LearningSourceIdentity>,
     shutdown: bool,
 }
 
@@ -221,7 +284,11 @@ impl LearningAnalysisWorker {
         let generation_for_worker = Arc::clone(&generation);
         std::thread::spawn(move || {
             use crate::language_api::PreparedLearning;
-            let mut prepared: Option<(Arc<String>, Language, Box<dyn PreparedLearning>)> = None;
+            let mut prepared: Option<(
+                Arc<String>,
+                LearningSourceIdentity,
+                Box<dyn PreparedLearning>,
+            )> = None;
             loop {
                 let request = {
                     let (state_lock, wake) = &*state_for_worker;
@@ -229,13 +296,29 @@ impl LearningAnalysisWorker {
                         .lock()
                         .unwrap_or_else(std::sync::PoisonError::into_inner);
                     while state.latest_request.is_none() && !state.shutdown {
+                        if prepared
+                            .as_ref()
+                            .is_some_and(|(_, source, _)| state.retained_source != Some(*source))
+                        {
+                            // Dropping a large program must not hold the submission lock.
+                            drop(state);
+                            prepared = None;
+                            state = state_lock
+                                .lock()
+                                .unwrap_or_else(std::sync::PoisonError::into_inner);
+                            continue;
+                        }
                         if prepared.is_some() {
                             let (next, timeout) = wake
                                 .wait_timeout(state, std::time::Duration::from_secs(2))
                                 .unwrap_or_else(std::sync::PoisonError::into_inner);
                             state = next;
                             if timeout.timed_out() {
+                                drop(state);
                                 prepared = None;
+                                state = state_lock
+                                    .lock()
+                                    .unwrap_or_else(std::sync::PoisonError::into_inner);
                             }
                         } else {
                             state = wake
@@ -253,8 +336,9 @@ impl LearningAnalysisWorker {
                 }
 
                 let request_generation = request.generation;
-                if prepared.as_ref().is_some_and(|(source, language, _)| {
-                    *language != request.language || !Arc::ptr_eq(source, &request.contents)
+                let source_identity = request.source_identity();
+                if prepared.as_ref().is_some_and(|(source, identity, _)| {
+                    *identity != source_identity || !Arc::ptr_eq(source, &request.contents)
                 }) {
                     prepared = None;
                 }
@@ -269,7 +353,7 @@ impl LearningAnalysisWorker {
                         if is_cancelled() {
                             return crate::language_api::SourceLineAnalysisOutcome::Cancelled;
                         }
-                        prepared = Some((Arc::clone(&request.contents), request.language, program));
+                        prepared = Some((Arc::clone(&request.contents), source_identity, program));
                     }
                     prepared
                         .as_ref()
@@ -318,13 +402,15 @@ impl LearningAnalysisWorker {
         Self { state, generation }
     }
 
-    pub(super) fn invalidate(&self, generation: u64) {
+    fn invalidate(&self, generation: u64, source: Option<LearningSourceIdentity>) {
         self.generation.store(generation, Ordering::Release);
-        let (state_lock, _) = &*self.state;
+        let (state_lock, wake) = &*self.state;
         let mut state = state_lock
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
         state.latest_request = None;
+        state.retained_source = source;
+        wake.notify_one();
     }
 
     pub(super) fn submit(&self, request: LearningAnalysisRequest) {
@@ -501,7 +587,14 @@ impl MainWindow {
     ) {
         let generation =
             invalidate_learning_hint(&mut self.learning_generation, &mut self.learning_hint);
-        self.learning_worker.invalidate(generation);
+        let source = self
+            .active_document()
+            .map(|document| LearningSourceIdentity {
+                document_id: document.id,
+                revision: self.learning_revision,
+                language: document.language,
+            });
+        self.learning_worker.invalidate(generation, source);
         self.learning_document_id = self.active_document_id;
         self.learning_language = self.active_document().map(|document| document.language);
         self.learning_loading = self.learning_document_id.is_some();

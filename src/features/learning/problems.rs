@@ -10,6 +10,9 @@ pub(super) fn constant_condition_problem(
 ) -> Option<LearningProblem> {
     let inspect = language.profile().constant_conditions?;
     let positions = StatementPositions::new(statement, line, column, language, cancelled)?;
+    if cancelled() {
+        return None;
+    }
     let mut conditions = inspect(source).into_iter();
     let condition = loop {
         if cancelled() {

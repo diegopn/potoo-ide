@@ -53,18 +53,60 @@ pub(crate) struct DebugSource {
     pub(crate) text: Arc<str>,
 }
 
-impl DebugSource {
-    pub(crate) fn excerpt(&self, line: usize) -> String {
+#[derive(Default)]
+pub(crate) struct DebugSourceExcerpt {
+    text: Option<Arc<str>>,
+    line: usize,
+    offset: usize,
+    last_line: bool,
+}
+
+impl DebugSourceExcerpt {
+    pub(crate) fn clear(&mut self) {
+        *self = Self::default();
+    }
+
+    pub(crate) fn excerpt(&mut self, source: &DebugSource, line: usize) -> String {
+        if !self
+            .text
+            .as_ref()
+            .is_some_and(|text| Arc::ptr_eq(text, &source.text))
+        {
+            self.clear();
+            self.text = Some(Arc::clone(&source.text));
+        }
         let start = line.saturating_sub(3);
-        self.text
+        while self.line < start {
+            if self.last_line {
+                return String::new();
+            }
+            match source.text[self.offset..].find('\n') {
+                Some(index) => {
+                    self.offset += index + 1;
+                    self.line += 1;
+                }
+                None => {
+                    self.last_line = true;
+                    return String::new();
+                }
+            }
+        }
+        while self.line > start {
+            self.last_line = false;
+            self.offset = source.text[..self.offset - 1]
+                .rfind('\n')
+                .map_or(0, |index| index + 1);
+            self.line -= 1;
+        }
+        source.text[self.offset..]
             .lines()
             .enumerate()
-            .skip(start)
             .take(5)
             .map(|(index, text)| {
-                let marker = if index + 1 == line { '▶' } else { ' ' };
+                let number = start + index + 1;
+                let marker = if number == line { '▶' } else { ' ' };
                 let text: String = text.chars().take(240).collect();
-                format!("{marker} {}  {text}", index + 1)
+                format!("{marker} {number}  {text}")
             })
             .collect::<Vec<_>>()
             .join("\n")
@@ -137,4 +179,45 @@ pub(crate) struct RunningProgram {
     pub(crate) input: Sender<String>,
     pub(crate) control: Sender<ControlAction>,
     pub(crate) cancellable: gtk::gio::Cancellable,
+}
+
+#[cfg(test)]
+mod excerpt_tests {
+    use super::{DebugSource, DebugSourceExcerpt};
+    use std::{path::PathBuf, sync::Arc};
+
+    fn reference(text: &str, line: usize) -> String {
+        text.lines()
+            .enumerate()
+            .skip(line.saturating_sub(3))
+            .take(5)
+            .map(|(index, text)| {
+                let marker = if index + 1 == line { '▶' } else { ' ' };
+                let text: String = text.chars().take(240).collect();
+                format!("{marker} {}  {text}", index + 1)
+            })
+            .collect::<Vec<_>>()
+            .join("\n")
+    }
+
+    #[test]
+    fn excerpts_follow_forward_and_backward_steps_and_source_changes() {
+        let mut cache = DebugSourceExcerpt::default();
+        for text in [
+            "",
+            "única linha",
+            "ação\r\n\r\n🐦\nquarta\nquinta\nsexta\n",
+            "x".repeat(300).as_str(),
+        ] {
+            let source = DebugSource {
+                path: PathBuf::from("example"),
+                text: Arc::from(text),
+            };
+            for line in [1, 4, 5, 100, 2, 6, 3, 0, usize::MAX, 4] {
+                assert_eq!(cache.excerpt(&source, line), reference(text, line));
+            }
+        }
+        cache.clear();
+        assert!(cache.text.is_none());
+    }
 }

@@ -66,6 +66,7 @@ pub struct MainUi {
     pub(super) displayed_input_requested: bool,
     pub(super) displayed_output_status: String,
     pub(super) displayed_debugger_snapshot: Option<DebuggerSnapshot>,
+    pub(super) debugger_source_excerpt: crate::features::execution::DebugSourceExcerpt,
     pub(super) displayed_debugger_error: bool,
     pub(super) displayed_execution_line: Option<usize>,
     pub(super) displayed_debugger_learning_hint: Option<LearningHint>,

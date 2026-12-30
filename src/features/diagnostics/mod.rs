@@ -124,7 +124,7 @@ pub(crate) fn analyze_cancellable(
         .cloned();
     let mut diagnostics = Vec::with_capacity(raw.len());
     if !raw.is_empty() {
-        let positions = Positions::new(source);
+        let positions = Positions::new_cancellable(source, &cancelled)?;
         for diagnostic in raw {
             if cancelled() {
                 return None;
@@ -235,30 +235,33 @@ fn normalize_parser_syntax_location(
     }) else {
         return;
     };
-    let Some(line_count) = original.line.checked_sub(1) else {
+    let Some(line_count) = original.line.checked_sub(1).filter(|&count| count != 0) else {
         return;
     };
-    let lines = source.lines().collect::<Vec<_>>();
-    if line_count == 0 || line_count > lines.len() {
-        return;
+    let mut prefix = String::new();
+    let mut included = 0;
+    for line in source.lines().take(line_count) {
+        if included % 1024 == 0 && cancelled() {
+            return;
+        }
+        prefix.push_str(line);
+        prefix.push('\n');
+        included += 1;
     }
-
-    let mut prefix = lines[..line_count].join("\n");
-    prefix.push('\n');
-    if cancelled() {
+    if included != line_count || cancelled() {
         return;
     }
     let Some(prefix_error) = first_parser_syntax_diagnostic(language, &prefix) else {
         return;
     };
-    if prefix_error.message != original.message {
+    if cancelled() || prefix_error.message != original.message {
         return;
     }
 
     let location = if prefix_error.line <= line_count {
         Some((prefix_error.line, prefix_error.column))
     } else if prefix_error.line == line_count + 1 && prefix_error.column == 1 {
-        last_code_location(source, language, line_count)
+        last_code_location(source, language, line_count, cancelled)
     } else {
         None
     };
@@ -283,15 +286,24 @@ fn last_code_location(
     source: &str,
     language: Language,
     line_count: usize,
+    cancelled: &dyn Fn() -> bool,
 ) -> Option<(usize, usize)> {
+    if cancelled() {
+        return None;
+    }
     if let Some(location) = crate::languages::integration::for_language(language).last_code_location
     {
         return location(source, line_count);
     }
-    (1..=line_count).rev().find_map(|line| {
-        code_column(&(language.profile().source_line_code)(source, line))
-            .map(|column| (line, column))
-    })
+    for line in (1..=line_count).rev() {
+        if cancelled() {
+            return None;
+        }
+        if let Some(column) = code_column(&(language.profile().source_line_code)(source, line)) {
+            return Some((line, column));
+        }
+    }
+    None
 }
 
 fn code_column(code: &str) -> Option<usize> {
@@ -589,6 +601,18 @@ mod location_tests {
     use super::*;
 
     #[test]
+    fn last_code_lookup_stops_after_cancellation() {
+        let checks = std::cell::Cell::new(0);
+        let source = "escreva 1\n# comentário\n# fim\n";
+        let location = last_code_location(source, Language::Potigol, 3, &|| {
+            checks.set(checks.get() + 1);
+            checks.get() == 3
+        });
+        assert_eq!(location, None);
+        assert_eq!(checks.get(), 3);
+    }
+
+    #[test]
     fn visualg_last_code_location_matches_line_adapter() {
         for source in [
             "  ação // comentário\n\n// fim\n",
@@ -603,7 +627,7 @@ mod location_tests {
                     code_column(&code).map(|column| (line, column))
                 });
                 assert_eq!(
-                    last_code_location(source, Language::Visualg, line_count),
+                    last_code_location(source, Language::Visualg, line_count, &|| false),
                     expected
                 );
             }
@@ -628,7 +652,7 @@ mod location_tests {
         let old = start.elapsed();
         let start = std::time::Instant::now();
         assert_eq!(
-            last_code_location(&source, Language::Visualg, count),
+            last_code_location(&source, Language::Visualg, count, &|| false),
             expected
         );
         eprintln!(

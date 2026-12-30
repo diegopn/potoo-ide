@@ -303,12 +303,24 @@ pub(crate) fn highlight_buffer_incrementally(
     }
     apply_syntax_highlights(buffer, &source, first, language, tags, false);
 
+    rebase_delimiters(delimiters, edit);
+    true
+}
+
+fn rebase_delimiters(delimiters: &mut [(usize, usize)], edit: SyntaxEdit) {
     let offset_delta = edit.new_end as isize - edit.old_end as isize;
+    // Each pair occurs in both directions, so the final offset bounds all partners.
+    if offset_delta == 0
+        || delimiters
+            .last()
+            .is_none_or(|(offset, _)| *offset < edit.old_end)
+    {
+        return;
+    }
     for (offset, partner) in delimiters {
         *offset = shift_edit_offset(*offset, edit.old_end, offset_delta);
         *partner = shift_edit_offset(*partner, edit.old_end, offset_delta);
     }
-    true
 }
 
 pub(crate) fn rebase_cursor_highlights(
@@ -595,10 +607,30 @@ mod syntax_cache_tests {
     use super::{
         CursorHighlights, SyntaxEdit, SyntaxRevisionKey, highlight_buffer,
         highlight_buffer_incrementally, make_syntax_tags, matching_delimiter_at_cursor,
-        matching_delimiters, rebase_cursor_highlights, should_rehighlight, syntax_regions,
+        matching_delimiters, rebase_cursor_highlights, rebase_delimiters, should_rehighlight,
+        syntax_regions,
     };
     use crate::languages::model::Language;
     use gtk::prelude::*;
+
+    #[test]
+    fn delimiter_rebase_preserves_pairs_before_and_after_edits() {
+        let mut pairs = vec![(2, 8), (4, 6), (6, 4), (8, 2)];
+        let edit = |start, old_end, new_end| SyntaxEdit {
+            start,
+            old_end,
+            new_end,
+            requires_full_rehighlight: false,
+        };
+        rebase_delimiters(&mut pairs, edit(10, 10, 11));
+        assert_eq!(pairs, [(2, 8), (4, 6), (6, 4), (8, 2)]);
+        rebase_delimiters(&mut pairs, edit(4, 4, 6));
+        assert_eq!(pairs, [(2, 10), (6, 8), (8, 6), (10, 2)]);
+        rebase_delimiters(&mut pairs, edit(3, 4, 3));
+        assert_eq!(pairs, [(2, 9), (5, 7), (7, 5), (9, 2)]);
+        rebase_delimiters(&mut pairs, edit(3, 4, 4));
+        assert_eq!(pairs, [(2, 9), (5, 7), (7, 5), (9, 2)]);
+    }
 
     fn assert_incremental_matches_full_highlighting(
         buffer: &gtk::TextBuffer,

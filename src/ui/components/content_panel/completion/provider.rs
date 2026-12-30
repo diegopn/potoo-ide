@@ -118,10 +118,20 @@ pub(crate) mod provider_imp {
                     Ok(gio::ListStore::new::<Proposal>().upcast::<gio::ListModel>())
                 });
             }
-            let source = buffer
-                .text(&buffer.start_iter(), &buffer.end_iter(), true)
-                .to_string();
-            let cursor = buffer.cursor_position().max(0) as usize;
+            let cursor = buffer.cursor_position().max(0);
+            if !manual && !automatic_completion_possible(buffer.upcast_ref(), language, cursor) {
+                return Box::pin(async {
+                    Ok(gio::ListStore::new::<Proposal>().upcast::<gio::ListModel>())
+                });
+            }
+            let source = if selected {
+                String::new()
+            } else {
+                buffer
+                    .text(&buffer.start_iter(), &buffer.end_iter(), true)
+                    .to_string()
+            };
+            let cursor = cursor as usize;
             Box::pin(async move {
                 let result = gio::spawn_blocking(move || {
                     if selected {
@@ -273,6 +283,43 @@ pub(crate) mod provider_imp {
     }
 }
 
+fn automatic_completion_possible(
+    buffer: &gtk::TextBuffer,
+    language: Language,
+    cursor: i32,
+) -> bool {
+    const MAX_PREFLIGHT_LINE_CHARS: i32 = 512;
+
+    let cursor = buffer.iter_at_offset(cursor);
+    let mut previous = cursor.clone();
+    let identifier_char = language.profile().identifier_char;
+    if previous.backward_char()
+        && identifier_char(previous.char())
+        && previous.backward_char()
+        && identifier_char(previous.char())
+    {
+        return true;
+    }
+    let mut first = cursor.clone();
+    first.set_line_offset(0);
+    let mut last = cursor.clone();
+    if !last.is_end() && !last.ends_line() {
+        last.forward_to_line_end();
+    }
+    // Bound work on the UI thread and preserve context for other line separators.
+    let mut previous = first.clone();
+    if last.offset() - first.offset() > MAX_PREFLIGHT_LINE_CHARS
+        || (!first.is_start() && (!previous.backward_char() || previous.char() != '\n'))
+        || (!last.is_end() && last.char() != '\n')
+    {
+        return true;
+    }
+    let line = buffer.text(&first, &last, true);
+    let chars: Vec<_> = line.chars().collect();
+    let offset = (cursor.offset() - first.offset()).max(0) as usize;
+    suggestions::completion_word(language, &chars, offset, false).is_some()
+}
+
 glib::wrapper! {
     pub(crate) struct Provider(ObjectSubclass<provider_imp::Provider>) @implements CompletionProvider;
 }
@@ -314,7 +361,8 @@ fn replace_buffer_range(
 
 #[cfg(test)]
 mod tests {
-    use super::{replace_buffer_range, wrap_selected_text};
+    use super::{automatic_completion_possible, replace_buffer_range, wrap_selected_text};
+    use crate::languages::model::Language;
     use gtk::prelude::*;
 
     #[test]
@@ -328,6 +376,38 @@ mod tests {
             "ação"
         );
         assert!(text.contains("ação"));
+    }
+
+    #[test]
+    #[ignore = "requires a GTK display; run with xvfb-run"]
+    fn automatic_completion_preflight_matches_source_context() {
+        gtk::init().expect("GTK should initialize under Xvfb");
+        let buffer = gtk::TextBuffer::new(None);
+        for source in [
+            "",
+            "a",
+            "ab",
+            "inclua biblioteca ",
+            "m.",
+            "use \"",
+            "🐦 é\nΓΡΑ\n",
+            "inclua biblioteca Mat\noutro",
+        ] {
+            buffer.set_text(source);
+            for cursor in 0..=source.chars().count() {
+                let (chars, local, _, _) = super::suggestions::completion_line(source, cursor);
+                for language in Language::ALL {
+                    let expected =
+                        super::suggestions::completion_word(language, &chars, local, false)
+                            .is_some();
+                    assert_eq!(
+                        automatic_completion_possible(&buffer, language, cursor as i32),
+                        expected,
+                        "{language:?}, {source:?}, {cursor}"
+                    );
+                }
+            }
+        }
     }
 
     #[test]

@@ -282,10 +282,8 @@ fn register_app_fonts() {
             return;
         }
 
-        let config = std::ptr::null_mut();
-        if FcConfigAppFontAddDir(config, directory.as_ptr().cast()) != 0 {
-            FcConfigBuildFonts(config);
-        }
+        // FcInit builds the system set. Adding app fonts updates the application set.
+        FcConfigAppFontAddDir(std::ptr::null_mut(), directory.as_ptr().cast());
     }
 }
 

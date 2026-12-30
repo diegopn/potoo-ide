@@ -28,6 +28,24 @@ pub(super) fn completion_line(source: &str, cursor: usize) -> (Vec<char>, usize,
     )
 }
 
+pub(super) fn completion_word(
+    language: Language,
+    chars: &[char],
+    cursor: usize,
+    manual: bool,
+) -> Option<(usize, String)> {
+    let (start, prefix) =
+        language_completion::current_word_for(chars, cursor, language.profile().identifier_char);
+    if !manual
+        && prefix.chars().nth(1).is_none()
+        && language_completion::library_import_context(language, chars, cursor).is_none()
+        && language_completion::dot_context(chars, cursor).is_none()
+    {
+        return None;
+    }
+    Some((start, prefix))
+}
+
 pub(crate) fn suggestions(
     language: Language,
     source: &str,
@@ -36,15 +54,7 @@ pub(crate) fn suggestions(
 ) -> Option<CompletionResult> {
     let adapter = language.profile().completion?;
     let (chars, cursor, line_start, cursor_byte) = completion_line(source, cursor_offset);
-    let (word_start, prefix) =
-        language_completion::current_word_for(&chars, cursor, language.profile().identifier_char);
-    if !manual
-        && prefix.chars().count() < 2
-        && language_completion::library_import_context(language, &chars, cursor).is_none()
-        && language_completion::dot_context(&chars, cursor).is_none()
-    {
-        return None;
-    }
+    let (word_start, prefix) = completion_word(language, &chars, cursor, manual)?;
     let lexical_context =
         language_completion::cursor_lexical_context_for_prefix(language, &source[..cursor_byte]);
     if lexical_context.in_comment {
