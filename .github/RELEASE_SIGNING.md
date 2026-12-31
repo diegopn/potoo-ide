@@ -6,7 +6,7 @@ The release workflow builds Linux x86_64 and ARM64 DEB, RPM and Snap packages an
 
 Run **Build installers** manually on `develop` to compile and check temporary installers without signing, uploading or publishing them. This validation does not verify signatures. Manual runs on other refs require signing and upload verified artifacts only. A push to `main`, including a merge from `develop`, publishes when the version in `Cargo.toml` is newer than the latest release. A matching `v*` tag also triggers a release. No particular pull request title is required. A push with the already published version skips the build. Changes on `develop` do not publish anything.
 
-Before merging, update the version in `Cargo.toml`, `Cargo.lock`, the AppStream release entry and the Windows installer default. Run `python3 packaging/linux/sync-metadata.py --check` and the test suite. The release tag is created at the merged commit. Linux and Windows signing are checked independently. The GitHub release requires all signed installers. Snap publication requires its Store credentials.
+Before merging, update the version in `Cargo.toml`, `Cargo.lock`, the AppStream release entry and the Windows installer default. Run `python3 packaging/linux/sync-metadata.py --check` and the test suite. The release tag is created at the merged commit. Every new version publishes a GitHub release after all Linux packages pass signature verification. Windows installers are included when both signed builds succeed. If Windows signing is unavailable or a Windows build fails, the release identifies the missing installers and Microsoft Store submission is skipped. Snap publication requires its Store credentials.
 
 Linux packages receive detached GPG signatures. The release includes the public key, signed checksums and the signatures. Compare the fingerprint in the release notes with a trusted copy before verifying:
 
@@ -16,7 +16,7 @@ gpg --verify SHA256SUMS.asc SHA256SUMS
 sha256sum -c SHA256SUMS
 ```
 
-Windows installers and staged runtime files use Authenticode. Missing credentials or a mismatched identity block artifact uploads, including manual runs.
+Windows installers and staged runtime files use Authenticode. Missing credentials or a mismatched identity block Windows artifact uploads, including manual runs. Development validation does not upload installers.
 
 ## Signing credentials
 
