@@ -1,7 +1,7 @@
 use crate::languages::model::{SourceDiagnostic, SourceDiagnosticKind};
 
 pub(crate) fn analyze(source: &str) -> Vec<SourceDiagnostic> {
-    let errors = match potoo_potigol_interpreter::parse(source) {
+    let errors = match super::analysis_cache::parse(source) {
         Ok(program) => potoo_potigol_interpreter::check(&program)
             .err()
             .unwrap_or_default(),
@@ -44,6 +44,9 @@ pub(crate) fn analyze(source: &str) -> Vec<SourceDiagnostic> {
 }
 
 pub(crate) fn adapt_message(source: &str, message: &str, line: usize, column: usize) -> String {
+    if message != "esperava '=' na declaração de valor" {
+        return message.to_owned();
+    }
     let is_field_assignment = matches!(
         potoo_potigol_interpreter::editor_diagnostic_context(source, message, line, column),
         Some(potoo_potigol_interpreter::EditorDiagnosticContext::FieldAssignment)
@@ -63,7 +66,7 @@ pub(crate) fn missing_output_argument_location(
     diagnostic_line: usize,
     diagnostic_column: usize,
 ) -> Option<(usize, usize)> {
-    if kind != SourceDiagnosticKind::Syntax {
+    if kind != SourceDiagnosticKind::Syntax || message != "esperava uma expressão" {
         return None;
     }
     match potoo_potigol_interpreter::editor_diagnostic_context(

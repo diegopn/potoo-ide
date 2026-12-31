@@ -46,18 +46,35 @@ pub(super) fn completion_word(
     Some((start, prefix))
 }
 
+#[cfg(test)]
 pub(crate) fn suggestions(
     language: Language,
     source: &str,
     cursor_offset: usize,
     manual: bool,
 ) -> Option<CompletionResult> {
+    suggestions_cancellable(language, source, cursor_offset, manual, &|| false)
+}
+
+pub(super) fn suggestions_cancellable(
+    language: Language,
+    source: &str,
+    cursor_offset: usize,
+    manual: bool,
+    cancelled: &dyn Fn() -> bool,
+) -> Option<CompletionResult> {
+    if cancelled() {
+        return None;
+    }
     let adapter = language.profile().completion?;
     let (chars, cursor, line_start, cursor_byte) = completion_line(source, cursor_offset);
     let (word_start, prefix) = completion_word(language, &chars, cursor, manual)?;
-    let lexical_context =
-        language_completion::cursor_lexical_context_for_prefix(language, &source[..cursor_byte]);
-    if lexical_context.in_comment {
+    let lexical_context = language_completion::cancellable_cursor_lexical_context(
+        language,
+        &source[..cursor_byte],
+        cancelled,
+    )?;
+    if cancelled() || lexical_context.in_comment {
         return None;
     }
 
@@ -184,7 +201,16 @@ pub(crate) fn suggestions(
             Some(snippet.text[..marker].chars().count()),
         );
     }
-    let identifiers = (adapter.declared_identifiers)(source, line_start + cursor);
+    if cancelled() {
+        return None;
+    }
+    let identifiers = match adapter.cancellable_identifiers {
+        Some(identifiers) => identifiers(source, line_start + cursor, cancelled)?,
+        None => (adapter.declared_identifiers)(source, line_start + cursor),
+    };
+    if cancelled() {
+        return None;
+    }
     for identifier in identifiers {
         push_matching(
             &identifier,

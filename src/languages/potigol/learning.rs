@@ -1,6 +1,9 @@
 use crate::features::source::{RecoveryStatus, SourceIndex, recover_parse};
 use crate::languages::model::{SourceDiagnostic, SourceDiagnosticKind, SourceLineAnalysisOutcome};
 use potoo_potigol_interpreter::{Diagnostic, DiagnosticKind, parse};
+use std::cell::RefCell;
+use std::collections::VecDeque;
+use std::sync::Arc;
 
 #[cfg(test)]
 use crate::languages::model::{SourceConstruct, SourceLineAnalysis};
@@ -13,42 +16,117 @@ pub(crate) fn profile_adapter(
     if is_cancelled() {
         return SourceLineAnalysisOutcome::Cancelled;
     }
-    if one_based_line == 0 || one_based_line > SourceIndex::new(source).line_count() {
+    if one_based_line == 0 {
+        return SourceLineAnalysisOutcome::Complete {
+            analysis: None,
+            diagnostics: Vec::new(),
+        };
+    }
+    let line_count = SourceIndex::new(source).line_count();
+    if one_based_line > line_count {
         return SourceLineAnalysisOutcome::Complete {
             analysis: None,
             diagnostics: Vec::new(),
         };
     }
 
-    PreparedProgram::new(source, is_cancelled).analyze(source, one_based_line)
+    PreparedProgram::with_line_count(source, line_count, is_cancelled)
+        .analyze(source, one_based_line)
 }
 
 /// Reuses the interpreter's recovered program while the cursor moves in one revision.
 pub(crate) struct PreparedProgram {
     recovered: crate::features::source::RecoveryOutcome<
-        potoo_potigol_interpreter::ast::Program,
-        Diagnostic,
+        Arc<potoo_potigol_interpreter::ast::Program>,
+        SourceDiagnostic,
     >,
     line_count: usize,
+    lines: RefCell<VecDeque<(usize, SourceLineAnalysisOutcome)>>,
+}
+
+const CACHED_LINES: usize = 8;
+
+pub(super) fn editor_expression(
+    source: &str,
+    line: usize,
+    column: usize,
+) -> Option<crate::languages::editor::EditorExpression> {
+    super::analysis_cache::expression(source, line, column, || {
+        (crate::languages::editor::native_expression!(potoo_potigol_interpreter))(
+            source, line, column,
+        )
+    })
+}
+
+pub(super) fn constant_conditions(
+    source: &str,
+) -> Vec<crate::languages::editor::EditorConstantCondition> {
+    super::analysis_cache::conditions(source, || {
+        (crate::languages::editor::native_constant_conditions!(potoo_potigol_interpreter))(source)
+    })
 }
 
 impl PreparedProgram {
     pub(crate) fn new(source: &str, is_cancelled: &dyn Fn() -> bool) -> Self {
+        Self::with_line_count(source, SourceIndex::new(source).line_count(), is_cancelled)
+    }
+
+    fn with_line_count(source: &str, line_count: usize, is_cancelled: &dyn Fn() -> bool) -> Self {
+        let mut original = true;
+        let recovered = recover_parse(
+            source,
+            |candidate| {
+                if std::mem::take(&mut original) {
+                    super::analysis_cache::parse(candidate)
+                } else {
+                    parse(candidate).map(Arc::new)
+                }
+            },
+            |diagnostic: &Diagnostic| (diagnostic.span.start.line, diagnostic.span.start.column),
+            crate::languages::potigol::syntax_analysis::views::mask_diagnostic_statement,
+            is_cancelled,
+        );
         Self {
-            line_count: SourceIndex::new(source).line_count(),
-            recovered: recover_parse(
-                source,
-                parse,
-                |diagnostic: &Diagnostic| {
-                    (diagnostic.span.start.line, diagnostic.span.start.column)
+            line_count,
+            recovered: crate::features::source::RecoveryOutcome {
+                program: recovered.program,
+                diagnostics: if recovered.status == RecoveryStatus::Cancelled {
+                    Vec::new()
+                } else {
+                    recovered
+                        .diagnostics
+                        .into_iter()
+                        .map(|diagnostic| to_source_diagnostic(source, diagnostic))
+                        .collect()
                 },
-                crate::languages::potigol::syntax_analysis::views::mask_diagnostic_statement,
-                is_cancelled,
-            ),
+                status: recovered.status,
+            },
+            lines: RefCell::default(),
         }
     }
 
     pub(crate) fn analyze(&self, source: &str, one_based_line: usize) -> SourceLineAnalysisOutcome {
+        // A prepared program and its cached lines belong to the same source revision.
+        let mut lines = self.lines.borrow_mut();
+        if let Some(index) = lines.iter().position(|(line, _)| *line == one_based_line) {
+            let entry = lines.remove(index).expect("cached line exists");
+            let outcome = entry.1.clone();
+            lines.push_front(entry);
+            return outcome;
+        }
+        drop(lines);
+        let outcome = self.analyze_uncached(source, one_based_line);
+        if !matches!(outcome, SourceLineAnalysisOutcome::Cancelled) {
+            let mut lines = self.lines.borrow_mut();
+            if lines.len() == CACHED_LINES {
+                lines.pop_back();
+            }
+            lines.push_front((one_based_line, outcome.clone()));
+        }
+        outcome
+    }
+
+    fn analyze_uncached(&self, source: &str, one_based_line: usize) -> SourceLineAnalysisOutcome {
         if self.recovered.status == RecoveryStatus::Cancelled {
             return SourceLineAnalysisOutcome::Cancelled;
         }
@@ -58,13 +136,7 @@ impl PreparedProgram {
                 diagnostics: Vec::new(),
             };
         }
-        let mut diagnostics = self
-            .recovered
-            .diagnostics
-            .iter()
-            .cloned()
-            .map(|diagnostic| to_source_diagnostic(source, diagnostic))
-            .collect::<Vec<_>>();
+        let mut diagnostics = self.recovered.diagnostics.clone();
 
         match self.recovered.status {
             RecoveryStatus::Cancelled => SourceLineAnalysisOutcome::Cancelled,
@@ -222,6 +294,25 @@ mod prepared_tests {
                 SourceLineAnalysisOutcome::Cancelled
             );
         }
+    }
+
+    #[test]
+    fn revisited_lines_reuse_bounded_prepared_results() {
+        let source = "escreva 1\nescreva 2\nescreva 3\nescreva 4\nescreva 5\nescreva 6\nescreva 7\nescreva 8\nescreva 9";
+        let prepared = PreparedProgram::new(source, &|| false);
+        for line in 1..=9 {
+            assert_eq!(
+                prepared.analyze(source, line),
+                prepared.analyze_uncached(source, line)
+            );
+        }
+        assert_eq!(prepared.lines.borrow().len(), CACHED_LINES);
+        assert!(!prepared.lines.borrow().iter().any(|(line, _)| *line == 1));
+        let _ = prepared.analyze(source, 3);
+        assert_eq!(
+            prepared.lines.borrow().front().map(|entry| entry.0),
+            Some(3)
+        );
     }
 }
 

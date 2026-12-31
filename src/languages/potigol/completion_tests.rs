@@ -58,3 +58,18 @@ fn declarations_come_from_the_parser_and_recover_incomplete_statements() {
     assert!(names.contains(&"x".to_owned()));
     assert!(!names.contains(&"incompleta".to_owned()));
 }
+
+#[test]
+fn declaration_cache_tracks_source_contents_and_recovery() {
+    let first = "val alpha = 1\nvar incompleta :=";
+    let same = first.to_owned();
+    let changed = "val gamma = 1\nvar incompleta :=";
+    let names = declared_identifiers(first, 0);
+    assert!(names.contains(&"alpha".to_owned()));
+    assert_eq!(declared_identifiers(&same, 12), names);
+
+    let names = declared_identifiers(changed, 0);
+    assert!(names.contains(&"gamma".to_owned()));
+    assert!(!names.contains(&"alpha".to_owned()));
+    assert!(!names.contains(&"incompleta".to_owned()));
+}

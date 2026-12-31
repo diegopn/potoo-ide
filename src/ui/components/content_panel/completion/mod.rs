@@ -16,6 +16,7 @@ pub(crate) struct CompletionResult {
 }
 
 pub(crate) use provider::Provider;
+#[cfg(test)]
 pub(crate) use suggestions::suggestions;
 
 #[cfg(test)]

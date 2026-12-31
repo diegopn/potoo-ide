@@ -2,6 +2,7 @@ pub(crate) mod ide;
 use crate::languages::model::{Language, ProjectTemplate};
 use crate::languages::profile::LanguageProfile;
 
+mod analysis_cache;
 pub(crate) mod classic;
 pub(crate) mod completion;
 pub(crate) mod diagnostics;
@@ -25,7 +26,7 @@ pub(crate) static PROFILE: LanguageProfile = LanguageProfile {
     extension: "poti",
     sample: classic::examples::SAMPLE,
     line_endings: crate::features::source::LineEndingPolicy::Universal,
-    editor_expression: crate::languages::editor::native_expression!(potoo_potigol_interpreter),
+    editor_expression: learning::editor_expression,
     editor_regions: crate::languages::editor::native_regions!(potoo_potigol_interpreter),
     editor_lexical_facts: crate::languages::editor::native_lexical_facts!(
         potoo_potigol_interpreter
@@ -39,9 +40,7 @@ pub(crate) static PROFILE: LanguageProfile = LanguageProfile {
     source_line_code: syntax_analysis::views::source_line_code,
     source_statement_range: syntax_analysis::structure::statement_range,
     is_blank_or_line_comment: syntax_analysis::views::is_blank_or_line_comment,
-    constant_conditions: Some(crate::languages::editor::native_constant_conditions!(
-        potoo_potigol_interpreter
-    )),
+    constant_conditions: Some(learning::constant_conditions),
     constant_indices: None,
     step_debugging: Some(runtime::execute),
     completion: Some(&completion::ADAPTER),

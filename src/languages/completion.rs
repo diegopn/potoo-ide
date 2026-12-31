@@ -43,6 +43,8 @@ pub(crate) struct CompletionAdapter {
     pub(crate) libraries: Option<fn() -> &'static [&'static str]>,
     pub(crate) library_members: Option<fn(&str, usize, &str) -> &'static [&'static str]>,
     pub(crate) declared_identifiers: fn(&str, usize) -> Vec<String>,
+    pub(crate) cancellable_identifiers:
+        Option<fn(&str, usize, &dyn Fn() -> bool) -> Option<Vec<String>>>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -67,6 +69,7 @@ impl CompletionAdapter {
         Self {
             catalog,
             declared_identifiers,
+            cancellable_identifiers: None,
             fold: str::to_lowercase,
             insertion: None,
             wrap_selection: false,
@@ -107,19 +110,28 @@ pub(crate) fn cursor_lexical_context(
     cursor_lexical_context_for_prefix(language, &source[..end])
 }
 
+#[cfg(test)]
 pub(crate) fn cursor_lexical_context_for_prefix(
     language: Language,
     prefix: &str,
 ) -> CursorLexicalContext {
+    cancellable_cursor_lexical_context(language, prefix, &|| false).unwrap_or_default()
+}
+
+pub(crate) fn cancellable_cursor_lexical_context(
+    language: Language,
+    prefix: &str,
+    cancelled: &dyn Fn() -> bool,
+) -> Option<CursorLexicalContext> {
     let mut context = CursorLexicalContext::default();
     let end = prefix.chars().count();
-    for region in (language.profile().editor_regions)(prefix, &|| false).unwrap_or_default() {
+    for region in (language.profile().editor_regions)(prefix, cancelled)? {
         if region.range.end == end && !region.closed {
             context.in_comment = region.kind == RegionKind::Comment;
             context.in_string = region.kind == RegionKind::Literal;
         }
     }
-    context
+    Some(context)
 }
 
 pub(crate) fn library_import_context(

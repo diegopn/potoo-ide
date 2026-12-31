@@ -135,6 +135,37 @@ mod identity_tests {
     use super::*;
 
     #[test]
+    fn cursor_changes_keep_preparation_current_until_the_source_changes() {
+        let worker = LearningAnalysisWorker {
+            state: Arc::new((
+                Mutex::new(LearningAnalysisWorkerState::default()),
+                Condvar::new(),
+            )),
+            generation: Arc::new(AtomicU64::new(0)),
+        };
+        let source = LearningSourceIdentity {
+            document_id: 2,
+            revision: 9,
+            language: Language::Potigol,
+        };
+        worker.invalidate(1, Some(source));
+        worker.invalidate(2, Some(source));
+        assert_ne!(worker.generation.load(Ordering::Acquire), 1);
+        assert!(worker.state.0.lock().unwrap().is_current_source(source));
+
+        worker.invalidate(
+            3,
+            Some(LearningSourceIdentity {
+                revision: 10,
+                ..source
+            }),
+        );
+        assert!(!worker.state.0.lock().unwrap().is_current_source(source));
+        worker.invalidate(4, None);
+        assert!(!worker.state.0.lock().unwrap().is_current_source(source));
+    }
+
+    #[test]
     fn invalidating_learning_releases_queued_sources_and_rejects_old_requests() {
         let worker = LearningAnalysisWorker {
             state: Arc::new((
@@ -268,6 +299,12 @@ pub(super) struct LearningAnalysisWorkerState {
     shutdown: bool,
 }
 
+impl LearningAnalysisWorkerState {
+    fn is_current_source(&self, source: LearningSourceIdentity) -> bool {
+        !self.shutdown && self.retained_source == Some(source)
+    }
+}
+
 pub(super) struct LearningAnalysisWorker {
     state: Arc<(Mutex<LearningAnalysisWorkerState>, Condvar)>,
     generation: Arc<AtomicU64>,
@@ -344,16 +381,29 @@ impl LearningAnalysisWorker {
                 }
                 let cancelled =
                     || generation_for_worker.load(Ordering::Acquire) != request_generation;
+                // Cursor moves invalidate the hint, but the same parsed source remains useful.
+                let source_cancelled = || {
+                    let state = state_for_worker
+                        .0
+                        .lock()
+                        .unwrap_or_else(std::sync::PoisonError::into_inner);
+                    !state.is_current_source(source_identity)
+                };
                 let factory =
                     crate::languages::integration::for_language(request.language).prepare_learning;
                 let mut adapter = |source: &str, line: usize, is_cancelled: &dyn Fn() -> bool| {
                     if prepared.is_none() {
-                        let program =
-                            factory.expect("prepared adapter is registered")(source, is_cancelled);
-                        if is_cancelled() {
+                        let program = factory.expect("prepared adapter is registered")(
+                            source,
+                            &source_cancelled,
+                        );
+                        if source_cancelled() {
                             return crate::language_api::SourceLineAnalysisOutcome::Cancelled;
                         }
                         prepared = Some((Arc::clone(&request.contents), source_identity, program));
+                    }
+                    if is_cancelled() {
+                        return crate::language_api::SourceLineAnalysisOutcome::Cancelled;
                     }
                     prepared
                         .as_ref()

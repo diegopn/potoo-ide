@@ -1,6 +1,7 @@
 use crate::languages::completion::{
     CompletionAdapter, CompletionCatalog, CompletionSnippet, LibraryImportContext,
 };
+use std::sync::Arc;
 
 pub(crate) const LANGUAGE_KEYWORDS: &[&str] = potoo_potigol_interpreter::LANGUAGE_KEYWORDS;
 
@@ -32,20 +33,46 @@ const POTIGOL_SNIPPETS: &[CompletionSnippet] = &[
 ];
 
 pub(crate) fn declared_identifiers(source: &str, _: usize) -> Vec<String> {
-    use crate::features::source::recover_parse;
+    cancellable_identifiers(source, 0, &|| false).unwrap_or_default()
+}
 
+fn cancellable_identifiers(
+    source: &str,
+    _: usize,
+    cancelled: &dyn Fn() -> bool,
+) -> Option<Vec<String>> {
+    if cancelled() {
+        return None;
+    }
+    super::analysis_cache::identifiers(source, |source| parse_identifiers(source, cancelled))
+}
+
+fn parse_identifiers(source: &str, cancelled: &dyn Fn() -> bool) -> Option<Vec<String>> {
+    use crate::features::source::{RecoveryStatus, recover_parse};
+
+    let mut original = true;
     let recovered = recover_parse(
         source,
-        potoo_potigol_interpreter::parse,
+        |candidate| {
+            if std::mem::take(&mut original) {
+                super::analysis_cache::parse(candidate)
+            } else {
+                potoo_potigol_interpreter::parse(candidate).map(Arc::new)
+            }
+        },
         |diagnostic| (diagnostic.span.start.line, diagnostic.span.start.column),
         super::syntax_analysis::views::mask_diagnostic_statement,
-        || false,
+        cancelled,
     );
-    recovered
+    if recovered.status == RecoveryStatus::Cancelled || cancelled() {
+        return None;
+    }
+    let names = recovered
         .program
         .as_ref()
-        .map(potoo_potigol_interpreter::editor_identifiers)
-        .unwrap_or_default()
+        .map(|program| potoo_potigol_interpreter::editor_identifiers(program))
+        .unwrap_or_default();
+    (!cancelled()).then_some(names)
 }
 
 pub(crate) fn library_import_context(
@@ -78,5 +105,6 @@ pub(crate) static ADAPTER: CompletionAdapter = CompletionAdapter {
     library_import_context: Some(library_import_context),
     libraries: Some(libraries),
     library_members: Some(library_members),
+    cancellable_identifiers: Some(cancellable_identifiers),
     ..CompletionAdapter::new(catalog, declared_identifiers)
 };
