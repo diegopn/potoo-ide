@@ -1,137 +1,74 @@
-pub(crate) const SAMPLE: &str = r#"DISPLAY("Informe notas de 0 a 10. Use -1 para terminar.")
-notas ← []
-encerrar ← false
-REPEAT UNTIL (encerrar = true) {
-  nota ← INPUT()
-  IF (nota = -1) {
-    encerrar ← true
+pub(crate) const SAMPLE: &str = r#"// Leve o robô até o ponto verde.
+DISPLAY("Missão: chegue ao ponto verde!")
+DISPLAY("Digite 1 para avançar, 2 para virar à esquerda,")
+DISPLAY("3 para virar à direita ou 0 para sair.")
+
+// A grade começa na linha 5, coluna 1.
+// Direções: 0 = norte, 1 = leste, 2 = sul, 3 = oeste.
+linha ← 5
+coluna ← 1
+direcao ← 0
+passos ← 0
+terminou ← false
+
+REPEAT UNTIL (terminou) {
+  DISPLAY("Linha:")
+  DISPLAY(linha)
+  DISPLAY("Coluna:")
+  DISPLAY(coluna)
+  DISPLAY("Passos:")
+  DISPLAY(passos)
+  DISPLAY("Sua escolha:")
+  escolha ← INPUT()
+
+  IF (escolha = 0) {
+    terminou ← true
+    DISPLAY("Jogo encerrado.")
   } ELSE {
-    IF (nota >= 0 AND nota <= 10) {
-      APPEND(notas, nota)
-      DISPLAY("Nota registrada.")
+    IF (escolha = 1) {
+      IF (CAN_MOVE("forward")) {
+        MOVE_FORWARD()
+        passos ← passos + 1
+
+        // Atualize a posição conforme a direção.
+        IF (direcao = 0) { linha ← linha - 1 }
+        IF (direcao = 1) { coluna ← coluna + 1 }
+        IF (direcao = 2) { linha ← linha + 1 }
+        IF (direcao = 3) { coluna ← coluna - 1 }
+      } ELSE {
+        DISPLAY("Caminho bloqueado! Tente virar.")
+      }
     } ELSE {
-      DISPLAY("Nota inválida; ignorada.")
+      IF (escolha = 2) {
+        ROTATE_LEFT()
+        direcao ← (direcao + 3) MOD 4
+      } ELSE {
+        IF (escolha = 3) {
+          ROTATE_RIGHT()
+          direcao ← (direcao + 1) MOD 4
+        } ELSE {
+          DISPLAY("Opção inválida. Digite 0, 1, 2 ou 3.")
+        }
+      }
     }
   }
-}
 
-soma ← 0
-aprovados ← 0
-FOR EACH notaAtual IN notas {
-  soma ← soma + notaAtual
-  IF (notaAtual >= 7) {
-    aprovados ← aprovados + 1
+  IF (linha = 1 AND coluna = 5) {
+    DISPLAY("Você venceu! Passos dados:")
+    DISPLAY(passos)
+    terminou ← true
   }
-}
-
-IF (LENGTH(notas) > 0) {
-  media ← soma / LENGTH(notas)
-  DISPLAY("Notas válidas:")
-  DISPLAY(LENGTH(notas))
-  DISPLAY("Média da turma:")
-  DISPLAY(media)
-  DISPLAY("Aprovados:")
-  DISPLAY(aprovados)
-  IF (media >= 7) {
-    DISPLAY("Turma aprovada")
-  } ELSE {
-    DISPLAY("Turma precisa de reforço")
-  }
-} ELSE {
-  DISPLAY("Nenhuma nota válida foi informada")
 }
 "#;
 
 #[cfg(test)]
 mod tests {
     use super::SAMPLE;
-    use std::collections::VecDeque;
+    use potoo_ap_csp_pseudocode_interpreter::{check, parse};
 
-    use potoo_ap_csp_pseudocode_interpreter::{Host, Interpreter, Value, check, parse};
-
-    #[derive(Default)]
-    struct SampleHost {
-        input: VecDeque<Value>,
-        output: Vec<String>,
-    }
-
-    impl Host for SampleHost {
-        fn input(&mut self) -> Result<Value, String> {
-            self.input
-                .pop_front()
-                .ok_or_else(|| "sample requested unexpected input".to_owned())
-        }
-
-        fn display(&mut self, value: &Value) -> Result<(), String> {
-            self.output.push(value.to_string());
-            Ok(())
-        }
-
-        fn random_integer(&mut self, lower: i64, _upper: i64) -> Result<i64, String> {
-            Ok(lower)
-        }
-    }
-
-    fn run_sample(grades: &[f64]) -> Vec<String> {
+    #[test]
+    fn sample_parses_and_typechecks() {
         let program = parse(SAMPLE).expect("AP CSP sample should parse");
-        let checked = check(program).expect("AP CSP sample should typecheck");
-        let host = SampleHost {
-            input: grades.iter().copied().map(Value::Number).collect(),
-            output: Vec::new(),
-        };
-        let mut interpreter = Interpreter::new(host);
-        interpreter.run(&checked).expect("AP CSP sample should run");
-        interpreter.host().output.clone()
-    }
-
-    #[test]
-    fn sample_uses_a_list_to_summarize_and_classify_entered_grades() {
-        let output = run_sample(&[8.0, 11.0, 6.0, -1.0]);
-
-        assert!(
-            output.iter().any(|item| item.contains("Notas válidas:")),
-            "{output:?}"
-        );
-        assert!(output.iter().any(|item| item == "2"), "{output:?}");
-        assert!(
-            output.iter().any(|item| item.contains("Média da turma:")),
-            "{output:?}"
-        );
-        assert!(output.iter().any(|item| item == "7"), "{output:?}");
-        assert!(
-            output.iter().any(|item| item.contains("Aprovados:")),
-            "{output:?}"
-        );
-        assert!(output.iter().any(|item| item == "1"), "{output:?}");
-        assert!(
-            output.iter().any(|item| item.contains("Turma aprovada")),
-            "{output:?}"
-        );
-        assert!(
-            output
-                .iter()
-                .any(|item| item.contains("Nota inválida; ignorada.")),
-            "{output:?}"
-        );
-
-        let output = run_sample(&[4.0, 6.0, -1.0]);
-        assert!(
-            output
-                .iter()
-                .any(|item| item.contains("Turma precisa de reforço")),
-            "{output:?}"
-        );
-    }
-
-    #[test]
-    fn sample_handles_no_valid_grades() {
-        let output = run_sample(&[-1.0]);
-
-        assert!(
-            output
-                .iter()
-                .any(|item| item.contains("Nenhuma nota válida foi informada")),
-            "{output:?}"
-        );
+        check(program).expect("AP CSP sample should typecheck");
     }
 }

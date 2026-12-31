@@ -1,172 +1,132 @@
-use crate::languages::completion::{
-    CompletionAdapter, CompletionCatalog, CompletionSyntax, CursorLexicalContext,
-    cursor_lexical_context_for, identifier_at_start,
-};
+use crate::languages::completion::{CompletionAdapter, CompletionCatalog, CompletionSnippet};
 
-pub(crate) const LANGUAGE_KEYWORDS: &[&str] = &[
-    "algoritmo",
-    "principal",
-    "fimPrincipal",
-    "inteiro",
-    "real",
-    "logico",
-    "caracter",
-    "texto",
-    "funcao",
-    "procedimento",
-    "retorna",
-    "se",
-    "entao",
-    "senao",
-    "senaoSe",
-    "fimSe",
-    "escolha",
-    "caso",
-    "outroCaso",
-    "fimEscolha",
-    "para",
-    "de",
-    "ate",
-    "passo",
-    "faca",
-    "fimPara",
-    "enquanto",
-    "fimEnquanto",
-    "interrompa",
-    "escreva",
-    "escreval",
-    "leia",
-    "leiaCaracter",
-    "verdadeiro",
-    "falso",
-    "e",
-    "ou",
-    "nao",
+const SNIPPETS: &[CompletionSnippet] = &[
+    CompletionSnippet {
+        label: "se · bloco",
+        text: "se (⟪cursor⟫) entao\n    \nsenao\n    \nfimSe",
+    },
+    CompletionSnippet {
+        label: "para · bloco",
+        text: "para ⟪cursor⟫i de 0 ate 9 passo 1 faca\n    \nfimPara",
+    },
+    CompletionSnippet {
+        label: "enquanto · bloco",
+        text: "enquanto (⟪cursor⟫) faca\n    \nfimEnquanto",
+    },
+    CompletionSnippet {
+        label: "escreval",
+        text: "escreval(⟪cursor⟫);",
+    },
+    CompletionSnippet {
+        label: "leia",
+        text: "leia(⟪cursor⟫);",
+    },
 ];
 
-pub(crate) fn catalog() -> CompletionCatalog {
-    let (keywords, functions, snippets) = (
-        &[
-            "algoritmo",
-            "principal",
-            "fimPrincipal",
-            "inteiro",
-            "real",
-            "logico",
-            "caracter",
-            "texto",
-            "funcao",
-            "procedimento",
-            "retorna",
-            "se",
-            "entao",
-            "senaoSe",
-            "senao",
-            "fimSe",
-            "escolha",
-            "caso",
-            "outroCaso",
-            "fimEscolha",
-            "enquanto",
-            "faca",
-            "fimEnquanto",
-            "para",
-            "de",
-            "ate",
-            "passo",
-            "fimPara",
-            "interrompa",
-            "verdadeiro",
-            "falso",
-            "e",
-            "ou",
-            "nao",
-        ],
-        &[
-            "escreva",
-            "escreval",
-            "leia",
-            "leiaCaracter",
-            "limpaTela",
-            "abs",
-            "aleatorio",
-            "asciiCaracter",
-            "caracterAscii",
-            "caracterTexto",
-            "comparaTexto",
-            "convCaractTexto",
-            "convTextoCaract",
-            "copia",
-            "exp",
-            "maiusculo",
-            "maiusculoCaracter",
-            "minusculo",
-            "minusculoCaracter",
-            "pi",
-            "raizQuadrada",
-            "tamanhoTexto",
-        ],
-        &[],
-    );
+pub(crate) const LANGUAGE_KEYWORDS: &[&str] = potoo_calango_interpreter::LANGUAGE_KEYWORDS;
+
+fn catalog() -> CompletionCatalog {
     CompletionCatalog {
-        keywords,
-        functions,
-        snippets,
+        keywords: potoo_calango_interpreter::LANGUAGE_KEYWORDS,
+        functions: potoo_calango_interpreter::BUILTINS,
+        snippets: SNIPPETS,
     }
 }
 
-pub(crate) fn cursor_lexical_context(source: &str, cursor: usize) -> CursorLexicalContext {
-    cursor_lexical_context_for(
-        source,
-        cursor,
-        CompletionSyntax {
-            block_comments: true,
-            hash_comments: false,
-            brace_comments: false,
-        },
-    )
+pub(crate) fn declared_identifiers(source: &str, cursor: usize) -> Vec<String> {
+    cancellable_identifiers(source, cursor, &|| false).unwrap_or_default()
 }
 
-pub(crate) fn declared_identifiers(source: &str) -> Vec<String> {
-    let types = &["inteiro", "real", "logico", "caracter", "texto"][..];
-    let mut names = Vec::new();
-    for line in source.lines() {
-        let line = line
-            .split("//")
-            .next()
-            .unwrap_or_default()
-            .split('#')
-            .next()
-            .unwrap_or_default()
-            .trim();
-        if line.is_empty() {
-            continue;
-        }
-        let mut parts = line.split_whitespace();
-        let first = parts.next().unwrap_or_default();
-        let declaration = if types.contains(&first) {
-            parts.next()
-        } else if first == "funcao" || first == "procedimento" {
-            parts.find(|part| !types.contains(part))
-        } else {
-            None
-        };
-        let Some(declaration) = declaration else {
-            continue;
-        };
-        let name = identifier_at_start(declaration);
-        if !name.is_empty() && !names.iter().any(|existing| existing == name) {
-            names.push(name.to_owned());
-        }
+fn cancellable_identifiers(
+    source: &str,
+    _: usize,
+    cancelled: &dyn Fn() -> bool,
+) -> Option<Vec<String>> {
+    let recovered = super::analysis_cache::recover(source, cancelled)?;
+    let names = recovered
+        .program
+        .as_ref()
+        .map(potoo_calango_interpreter::editor_identifiers)
+        .unwrap_or_default();
+    (!cancelled()).then_some(names)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn cancelled_completion_stops_recovery() {
+        use std::cell::Cell;
+        let source = format!("{}\n", super::super::examples::SAMPLE).repeat(20);
+        let checks = Cell::new(0);
+        let result = cancellable_identifiers(&source, 0, &|| {
+            checks.set(checks.get() + 1);
+            checks.get() >= 3
+        });
+        assert!(result.is_none());
+        assert_eq!(checks.get(), 3);
     }
-    names
+
+    #[test]
+    fn completion_includes_reference_keywords_and_builtin_alias() {
+        for word in ["ref", "fimFuncao", "fimProcedimento", "mod", "leiaCaracter"] {
+            assert!(catalog().keywords.contains(&word));
+        }
+        assert!(catalog().functions.contains(&"absoluto"));
+    }
+
+    #[test]
+    fn completion_finds_grouped_declarations_and_routine_parameters() {
+        let source = r#"algoritmo teste;
+funcao inteiro dobro(ref inteiro valor, real ref taxa)
+    inteiro a, b[3], c;
+    // inteiro falsoNome;
+    escreval("inteiro outroNome;");
+    retorna valor;
+fimFuncao
+procedimento limpar(texto nome)
+fimProcedimento
+principal
+    logico ativo;
+fimPrincipal"#;
+        let names = declared_identifiers(source, 0);
+        for name in [
+            "dobro", "valor", "taxa", "a", "b", "c", "limpar", "nome", "ativo",
+        ] {
+            assert!(names.iter().any(|item| item == name), "{name}");
+        }
+        assert!(
+            !names
+                .iter()
+                .any(|name| name == "falsoNome" || name == "outroNome")
+        );
+    }
 }
 
 pub(crate) static ADAPTER: CompletionAdapter = CompletionAdapter {
-    catalog,
-    cursor_lexical_context,
-    library_import_context: None,
-    libraries: None,
-    library_members: None,
-    declared_identifiers,
+    cancellable_identifiers: Some(cancellable_identifiers),
+    ..CompletionAdapter::new(catalog, declared_identifiers)
 };
+
+#[cfg(test)]
+mod snippet_tests {
+    use super::SNIPPETS;
+
+    #[test]
+    fn snippets_parse_in_a_program() {
+        for snippet in SNIPPETS {
+            let body = snippet.text.replace("⟪cursor⟫", "");
+            let body = match snippet.label {
+                "se · bloco" | "enquanto · bloco" => body.replace("()", "(verdadeiro)"),
+                "escreval" | "leia" => body.replace("()", "(valor)"),
+                _ => body,
+            };
+            let source = format!(
+                "algoritmo teste;\nprincipal\n inteiro i;\n inteiro valor;\n{body}\nfimPrincipal"
+            );
+            potoo_calango_interpreter::parse(&source)
+                .unwrap_or_else(|errors| panic!("{}: {errors:?}", snippet.label));
+        }
+    }
+}

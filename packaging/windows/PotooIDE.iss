@@ -1,5 +1,7 @@
+#include "potoo-metadata.iss"
+
 #ifndef AppVersion
-#define AppVersion "0.4.0"
+#define AppVersion "0.5.0"
 #endif
 #ifndef AppArchitecture
 #define AppArchitecture "x64"
@@ -17,12 +19,13 @@ SignTool={#AppSignTool}
 SignedUninstaller=yes
 #endif
 AppId={{F4F132D2-9B37-4C03-95D5-362E83531990}}
-AppName=Potoo IDE
+AppName={#PotooName}
+AppComments={#PotooSummary}
 AppVersion={#AppVersion}
 AppPublisher=Diego Pereira
-AppPublisherURL=https://github.com/diegopn/potoo-ide
-AppSupportURL=https://github.com/diegopn/potoo-ide/issues
-AppUpdatesURL=https://github.com/diegopn/potoo-ide/releases
+AppPublisherURL={#PotooHomepage}
+AppSupportURL={#PotooIssues}
+AppUpdatesURL={#PotooRepository}/releases
 DefaultDirName={autopf}\Potoo IDE
 DefaultGroupName=Potoo IDE
 DisableProgramGroupPage=yes

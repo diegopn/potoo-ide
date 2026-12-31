@@ -5,15 +5,16 @@ mod robot;
 mod syntax;
 
 pub(crate) use diagnostics::{apply_diagnostics, install_diagnostic_markers, show_diagnostics};
-#[cfg(test)]
-pub(crate) use learning::localize_learning_problem;
 pub(crate) use learning::{build_learning_panel, show_learning_problems};
 pub(crate) use output::build_output_panel;
 pub(crate) use syntax::{
-    CursorHighlights, SyntaxEdit, SyntaxRevisionKey, highlight_buffer,
-    highlight_buffer_incrementally, make_syntax_tags, rebase_cursor_highlights, set_syntax_palette,
-    should_rehighlight, update_cursor_highlights,
+    HighlightQueue, SyntaxEdit, SyntaxRevisionKey, highlight_buffer_incrementally,
+    make_syntax_tags, rebase_cursor_highlights, set_syntax_palette, should_rehighlight,
+    update_cursor_highlights,
 };
+
+#[cfg(test)]
+use syntax::{CursorHighlights, highlight_buffer};
 
 use self::learning::{build_debugger_learning, connect_debugger_start};
 use self::robot::build_robot_simulator;
@@ -59,6 +60,7 @@ pub(crate) struct OutputPanelUi {
     pub(crate) debugger_controls: gtk::Stack,
     pub(crate) debugger_start: gtk::Button,
     pub(crate) debugger_step: gtk::Button,
+    pub(crate) debugger_continue: gtk::Button,
     pub(crate) debugger_stop: gtk::Button,
     pub(crate) debugger_position: gtk::Label,
     pub(crate) debugger_variables: gtk::TextBuffer,
@@ -111,6 +113,7 @@ pub(crate) struct ToolPanelUi {
     pub(crate) robot_world: Rc<Cell<RobotWorld>>,
     pub(crate) robot_position_label: gtk::Label,
     pub(crate) robot_reset_button: gtk::Button,
+    pub(crate) robot_configure_button: gtk::Button,
 }
 
 pub(crate) fn rebuild_editor_tabs(
@@ -342,6 +345,7 @@ pub(crate) fn build_tool_panel(
         robot_world: simulator.world,
         robot_position_label: simulator.position_label,
         robot_reset_button: simulator.reset_button,
+        robot_configure_button: simulator.configure_button,
     }
 }
 

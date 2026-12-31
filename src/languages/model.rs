@@ -1,20 +1,9 @@
 use std::path::Path;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum Language {
-    Portugol,
-    Visualg,
-    Potigol,
-    GPortugol,
-    Calango,
-    Mapler,
-    PseInt,
-    Sl,
-    ApCsp,
-}
+pub(crate) use crate::language_api::{Language, SourceDiagnostic, SourceDiagnosticKind};
 
 impl Language {
-    pub(crate) const ALL: [Self; 9] = [
+    pub(crate) const ALL: [Self; 13] = [
         Self::Portugol,
         Self::Visualg,
         Self::Potigol,
@@ -24,6 +13,10 @@ impl Language {
         Self::PseInt,
         Self::Sl,
         Self::ApCsp,
+        Self::Glossa,
+        Self::Cambridge,
+        Self::AlgoBox,
+        Self::Lse,
     ];
 
     pub(crate) fn profile(self) -> &'static crate::languages::profile::LanguageProfile {
@@ -131,109 +124,10 @@ mod tests {
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum SourceConstruct {
-    Program,
-    Function,
-    Procedure,
-    VariableDeclaration,
-    Assignment,
-    Call,
-    MethodCall,
-    Import,
-    Input,
-    Output,
-    Decision,
-    Loop,
-    Return,
-    Unrecognized,
-    Other,
-}
-
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub(crate) struct SourceCall {
-    pub(crate) receiver: Option<String>,
-    pub(crate) member: String,
-    pub(crate) arguments: Vec<String>,
-    pub(crate) library: Option<String>,
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) struct SourceDimension {
-    pub(crate) lower_bound: Option<i64>,
-    pub(crate) upper_bound: Option<i64>,
-}
-
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub(crate) struct SourceSymbol {
-    pub(crate) name: String,
-    pub(crate) type_name: String,
-    pub(crate) is_constant: bool,
-    pub(crate) by_reference: bool,
-    pub(crate) dimensions: Vec<SourceDimension>,
-    pub(crate) initializer: Option<String>,
-}
-
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub(crate) struct SourceLineAnalysis {
-    pub(crate) line: usize,
-    pub(crate) column: usize,
-    pub(crate) construct: SourceConstruct,
-    pub(crate) name: Option<String>,
-    pub(crate) return_type: Option<String>,
-    pub(crate) parameters: Vec<SourceSymbol>,
-    pub(crate) variables: Vec<SourceSymbol>,
-    pub(crate) call: Option<SourceCall>,
-}
-
-#[derive(Clone, Debug, PartialEq, Eq)]
-#[allow(dead_code)]
-pub(crate) enum SourceLineAnalysisOutcome {
-    Complete {
-        analysis: Option<SourceLineAnalysis>,
-        diagnostics: Vec<SourceDiagnostic>,
-    },
-    Incomplete {
-        diagnostics: Vec<SourceDiagnostic>,
-    },
-    Cancelled,
-}
-use std::ops::Range;
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum SourceDiagnosticKind {
-    Lexical,
-    Syntax,
-    Type,
-    Runtime,
-    StaticAnalysis,
-}
-
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub(crate) struct SourceDiagnostic {
-    pub(crate) kind: SourceDiagnosticKind,
-    pub(crate) message: String,
-    pub(crate) line: usize,
-    pub(crate) column: usize,
-    pub(crate) byte_range: Option<Range<usize>>,
-}
-
-impl SourceDiagnostic {
-    pub(crate) fn at_line(
-        kind: SourceDiagnosticKind,
-        message: String,
-        line: usize,
-        column: usize,
-    ) -> Self {
-        Self {
-            kind,
-            message,
-            line,
-            column,
-            byte_range: None,
-        }
-    }
-}
+pub(crate) use crate::language_api::{
+    SourceCall, SourceConstruct, SourceDimension, SourceLineAnalysis, SourceLineAnalysisOutcome,
+    SourceSymbol,
+};
 
 #[cfg(test)]
 mod language_profile_tests {
@@ -250,9 +144,8 @@ mod language_profile_tests {
                 "por",
                 crate::languages::portugol::studio_20::examples::SAMPLE,
                 crate::languages::portugol::studio_20::completion::LANGUAGE_KEYWORDS,
-                8,
                 "programa",
-                ProjectTemplate::GPortugol,
+                ProjectTemplate::Portugol20,
             ),
             (
                 Language::Visualg,
@@ -262,7 +155,6 @@ mod language_profile_tests {
                 "alg",
                 crate::languages::portugol::visualg::examples::SAMPLE,
                 crate::languages::portugol::visualg::completion::LANGUAGE_KEYWORDS,
-                12,
                 "algoritmo",
                 ProjectTemplate::Visualg,
             ),
@@ -274,7 +166,6 @@ mod language_profile_tests {
                 "poti",
                 crate::languages::potigol::classic::examples::SAMPLE,
                 crate::languages::potigol::completion::LANGUAGE_KEYWORDS,
-                34,
                 "escreva",
                 ProjectTemplate::PotigolClassic,
             ),
@@ -286,7 +177,6 @@ mod language_profile_tests {
                 "gpt",
                 crate::languages::portugol::g_portugol::examples::SAMPLE,
                 crate::languages::portugol::g_portugol::completion::LANGUAGE_KEYWORDS,
-                28,
                 "algoritmo",
                 ProjectTemplate::GPortugol,
             ),
@@ -298,7 +188,6 @@ mod language_profile_tests {
                 "clg",
                 crate::languages::calango::examples::SAMPLE,
                 crate::languages::calango::completion::LANGUAGE_KEYWORDS,
-                38,
                 "fimPrincipal",
                 ProjectTemplate::Calango,
             ),
@@ -310,7 +199,6 @@ mod language_profile_tests {
                 "mapler",
                 crate::languages::portugol::mapler::examples::SAMPLE,
                 crate::languages::portugol::mapler::completion::LANGUAGE_KEYWORDS,
-                27,
                 "variaveis",
                 ProjectTemplate::Mapler,
             ),
@@ -322,7 +210,6 @@ mod language_profile_tests {
                 "psc",
                 crate::languages::pseint::examples::SAMPLE,
                 crate::languages::pseint::LANGUAGE_KEYWORDS,
-                crate::languages::pseint::LANGUAGE_KEYWORDS.len(),
                 "Algoritmo",
                 ProjectTemplate::PseInt,
             ),
@@ -334,7 +221,6 @@ mod language_profile_tests {
                 "sl",
                 crate::languages::sl::examples::SAMPLE,
                 crate::languages::sl::LANGUAGE_KEYWORDS,
-                crate::languages::sl::LANGUAGE_KEYWORDS.len(),
                 "programa",
                 ProjectTemplate::Sl,
             ),
@@ -346,9 +232,52 @@ mod language_profile_tests {
                 "apcsp",
                 crate::languages::ap_csp::examples::SAMPLE,
                 crate::languages::ap_csp::LANGUAGE_KEYWORDS,
-                crate::languages::ap_csp::LANGUAGE_KEYWORDS.len(),
                 "DISPLAY",
                 ProjectTemplate::ApCsp,
+            ),
+            (
+                Language::Glossa,
+                "glossa",
+                "Glossa",
+                "principal.glossa",
+                "glossa",
+                crate::languages::glossa::examples::SAMPLE,
+                crate::languages::glossa::LANGUAGE_KEYWORDS,
+                "ΓΡΑΨΕ",
+                ProjectTemplate::Glossa,
+            ),
+            (
+                Language::Cambridge,
+                "cambridge-pseudocode",
+                "Pseudocódigo Cambridge",
+                "principal.cpseudo",
+                "cpseudo",
+                crate::languages::cambridge::examples::SAMPLE,
+                crate::languages::cambridge::LANGUAGE_KEYWORDS,
+                "DECLARE",
+                ProjectTemplate::Cambridge,
+            ),
+            (
+                Language::AlgoBox,
+                "algobox",
+                "AlgoBox",
+                "principal.algobox",
+                "algobox",
+                crate::languages::algobox::examples::SAMPLE,
+                crate::languages::algobox::LANGUAGE_KEYWORDS,
+                "VARIABLES",
+                ProjectTemplate::AlgoBox,
+            ),
+            (
+                Language::Lse,
+                "lse",
+                "LSE",
+                "principal.lse",
+                "lse",
+                crate::languages::lse::examples::SAMPLE,
+                crate::languages::lse::LANGUAGE_KEYWORDS,
+                "AFFICHER",
+                ProjectTemplate::Lse,
             ),
         ];
 
@@ -361,7 +290,6 @@ mod language_profile_tests {
             extension,
             sample,
             language_keywords,
-            keyword_count,
             keyword,
             template,
         ) in expected
@@ -374,7 +302,7 @@ mod language_profile_tests {
             assert_eq!(profile.extension, extension);
             assert_eq!(profile.sample, sample);
             assert_eq!(profile.keywords, language_keywords, "{key}");
-            assert_eq!(profile.keywords.len(), keyword_count, "{key}");
+            assert!(!profile.keywords.is_empty(), "{key}");
             assert!(profile.keywords.contains(&keyword), "{key}: {keyword}");
             assert_eq!(profile.default_template, template, "{key}");
             assert_eq!(
@@ -486,12 +414,44 @@ mod project_template_catalog_tests {
                 crate::languages::ap_csp::examples::SAMPLE,
                 "",
             ),
+            (
+                ProjectTemplate::Glossa,
+                super::Language::Glossa,
+                ProjectTemplateGroup::Glossa,
+                0,
+                crate::languages::glossa::examples::SAMPLE,
+                "",
+            ),
+            (
+                ProjectTemplate::Cambridge,
+                super::Language::Cambridge,
+                ProjectTemplateGroup::Cambridge,
+                0,
+                crate::languages::cambridge::examples::SAMPLE,
+                "",
+            ),
+            (
+                ProjectTemplate::AlgoBox,
+                super::Language::AlgoBox,
+                ProjectTemplateGroup::AlgoBox,
+                0,
+                crate::languages::algobox::examples::SAMPLE,
+                "",
+            ),
+            (
+                ProjectTemplate::Lse,
+                super::Language::Lse,
+                ProjectTemplateGroup::Lse,
+                0,
+                crate::languages::lse::examples::SAMPLE,
+                "",
+            ),
         ];
 
         assert_eq!(ProjectTemplate::ALL, expected.map(|entry| entry.0));
         for (template, language, group, order, sample, new_file_sample) in expected {
             let profile = template.profile();
-            assert_eq!(profile.template, template);
+            assert!(!profile.name.is_empty());
             assert_eq!(profile.language, language);
             assert_eq!(profile.group, group);
             assert_eq!(

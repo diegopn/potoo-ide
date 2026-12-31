@@ -10,7 +10,6 @@ impl GraphicsHost {
         let (red, green, blue, alpha) = rgba(state.color, state.opacity as f64 / 255.0);
         context.set_source_rgba(red, green, blue, alpha);
         context.paint().map_err(|error| error.to_string())?;
-        surface.flush();
         Ok(())
     }
 
@@ -33,7 +32,6 @@ impl GraphicsHost {
         let context = gtk::cairo::Context::new(surface).map_err(|error| error.to_string())?;
         context.set_line_width(1.0);
         draw(&context, &state)?;
-        surface.flush();
         Ok(())
     }
 

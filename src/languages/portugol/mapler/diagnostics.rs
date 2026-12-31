@@ -23,3 +23,27 @@ pub(crate) fn analyze(source: &str) -> Vec<SourceDiagnostic> {
         })
         .collect()
 }
+
+#[cfg(test)]
+mod tests {
+    use super::analyze;
+    use crate::languages::model::SourceDiagnosticKind;
+
+    #[test]
+    fn mapler_checks_documented_expressions_and_types() {
+        let source = r#"variaveis
+  a: inteiro;
+  ok: logico;
+inicio
+  a <- 2 + 3 * 4;
+  ok <- nao (a < 2) e a >= 3 ou falso;
+fim.
+"#;
+        assert!(analyze(source).is_empty());
+        let invalid = source.replace("a <- 2 + 3 * 4;", "a <- 2.5;");
+        let diagnostics = analyze(&invalid);
+        assert!(diagnostics.iter().any(
+            |diagnostic| diagnostic.kind == SourceDiagnosticKind::Type && diagnostic.line == 5
+        ));
+    }
+}

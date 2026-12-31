@@ -24,6 +24,10 @@ impl MainWindow {
                     self.start_execution(sender.clone(), true);
                 }
             }
+            MainWindowMsg::ContinueDebug => {
+                self.send_execution_control(ControlAction::Continue);
+                self.debugger_snapshot = None;
+            }
             MainWindowMsg::StepDebug => {
                 self.send_execution_control(ControlAction::Step);
                 self.debugger_snapshot = None;
@@ -32,8 +36,11 @@ impl MainWindow {
                 self.send_execution_control(ControlAction::Stop);
                 self.debugger_snapshot = None;
             }
-            MainWindowMsg::ExecutionEvent(execution_id, event) => {
-                self.handle_execution_event(execution_id, event, sender.clone());
+            MainWindowMsg::ExecutionEvents(execution_id, events, handled) => {
+                for event in events {
+                    self.handle_execution_event(execution_id, event, sender.clone());
+                }
+                let _ = handled.send(());
             }
             MainWindowMsg::ExecutionLost(execution_id) => {
                 self.handle_execution_lost(execution_id);
@@ -95,6 +102,13 @@ impl MainWindow {
             MainWindowMsg::ResetRobotWorld => {
                 if self.active_execution_id.is_none() {
                     self.robot_world.reset();
+                }
+            }
+            MainWindowMsg::ConfigureRobotWorld(world) => {
+                if self.active_execution_id.is_none() {
+                    self.robot_world = world;
+                    self.robot_world.reset();
+                    self.save_preferences();
                 }
             }
             _ => unreachable!("update message routed to the wrong domain"),

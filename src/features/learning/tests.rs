@@ -29,8 +29,8 @@ fn new_languages_explain_the_selected_output_line() {
         (
             Language::ApCsp,
             crate::languages::ap_csp::examples::SAMPLE,
-            1,
-            "Informe notas",
+            2,
+            "Missão: chegue ao ponto verde!",
         ),
     ];
 
@@ -227,7 +227,7 @@ fn calango_learning_marks_an_ambiguous_expression_incomplete() {
 
 #[test]
 fn loop_condition_experiment_always_changes_a_zero_threshold() {
-    for (condition, expected) in [("idade > 0", "idade > 2"), ("idade > -1", "idade > -3")] {
+    for (condition, expected) in [("idade > 0", "idade > 2"), ("idade > (-1)", "idade > (-3)")] {
         let source = format!(
             "algoritmo \"aula\"\nvar\nidade: inteiro\ninicio\nenquanto {condition} faca\n idade <- idade - 1\nfimenquanto\nfimalgoritmo"
         );
@@ -875,8 +875,7 @@ fn shared_runtime_diagnostics_are_shown_only_on_their_selected_source_line() {
     let diagnostics = [ExecutionDiagnostic {
         kind: ExecutionDiagnosticKind::Runtime,
         message: "índice fora dos limites".to_owned(),
-        line: 2,
-        column: 4,
+        location: Some((2, 4)),
     }];
     let source = "linha anterior\nlinha atual";
 
@@ -1095,10 +1094,16 @@ fn real_type_diagnostics_reach_learning_for_profiles_that_report_types() {
             .unwrap_or_else(|| {
                 panic!("{fixture} fixture did not produce a real type diagnostic: {diagnostics:?}")
             });
-        let hint = learning_hint_with_runtime(source, diagnostic.line, language, &diagnostics);
+        let hint = learning_hint_with_runtime(
+            source,
+            diagnostic.location.expect("expected diagnostic location").0,
+            language,
+            &diagnostics,
+        );
         assert!(
             hint.problems.iter().any(|problem| {
-                problem.kind == LearningProblemKind::Type && problem.line == diagnostic.line
+                problem.kind == LearningProblemKind::Type
+                    && problem.line == diagnostic.location.expect("expected diagnostic location").0
             }),
             "{fixture} lost its parser/checker type diagnostic: {:?}",
             hint.problems
@@ -1109,8 +1114,9 @@ fn real_type_diagnostics_reach_learning_for_profiles_that_report_types() {
             .find(|problem| {
                 problem.kind == LearningProblemKind::Type
                     && problem.text == LearningProblemText::InterpreterDiagnostic
-                    && problem.line == diagnostic.line
-                    && problem.column == diagnostic.column
+                    && problem.line == diagnostic.location.expect("expected diagnostic location").0
+                    && problem.column
+                        == diagnostic.location.expect("expected diagnostic location").1
             })
             .unwrap_or_else(|| panic!("{fixture} changed the original type diagnostic location"));
         assert_eq!(problem.message, diagnostic.message, "{fixture}");
@@ -1125,4 +1131,156 @@ fn real_type_diagnostics_reach_learning_for_profiles_that_report_types() {
             .iter()
             .all(|diagnostic| diagnostic.kind != SourceDiagnosticKind::Type)
     );
+}
+
+#[test]
+fn pseudolanguage_learning_explains_conditions_and_outputs() {
+    let cases = [
+        (
+            Language::Glossa,
+            "ΠΡΟΓΡΑΜΜΑ Test\nΜΕΤΑΒΛΗΤΕΣ\nΑΚΕΡΑΙΕΣ: x\nΑΡΧΗ\nΑΝ x > 0 ΤΟΤΕ\nΓΡΑΨΕ x\nΤΕΛΟΣ_ΑΝ\nΤΕΛΟΣ_ΠΡΟΓΡΑΜΜΑΤΟΣ",
+            5,
+            6,
+        ),
+        (
+            Language::Cambridge,
+            "DECLARE x : INTEGER\nIF x > 0 THEN\nOUTPUT x\nENDIF",
+            2,
+            3,
+        ),
+        (
+            Language::AlgoBox,
+            "VARIABLES\nx EST_DU_TYPE NOMBRE\nDEBUT_ALGORITHME\nSI (x > 0) ALORS\nDEBUT_SI\nAFFICHER x\nFIN_SI\nFIN_ALGORITHME",
+            4,
+            6,
+        ),
+        (
+            Language::Lse,
+            "10 X <- 1\n20 SI X > 0 ALORS ALLER EN 40\n30 AFFICHER X\n40 TERMINER",
+            2,
+            3,
+        ),
+    ];
+    for (language, source, decision_line, output_line) in cases {
+        let decision = learning_hint(source, decision_line, language);
+        assert_eq!(decision.topic, LearningTopic::Decision, "{language:?}");
+        assert_eq!(
+            decision.expression.as_deref(),
+            Some("x > 0").map(|value| if language == Language::Lse {
+                "X > 0"
+            } else {
+                value
+            }),
+            "{language:?}"
+        );
+        let output = learning_hint(source, output_line, language);
+        assert_eq!(output.topic, LearningTopic::Output, "{language:?}");
+        assert!(output.expression.is_some(), "{language:?}");
+    }
+}
+
+#[test]
+fn pseudolanguage_declarations_preserve_names_and_types() {
+    let cases = [
+        (
+            Language::Glossa,
+            "ΠΡΟΓΡΑΜΜΑ Test\nΜΕΤΑΒΛΗΤΕΣ\nΑΚΕΡΑΙΕΣ: x, y\nΑΡΧΗ\nΓΡΑΨΕ x\nΤΕΛΟΣ_ΠΡΟΓΡΑΜΜΑΤΟΣ",
+            3,
+            "ΑΚΕΡΑΙΕΣ",
+            2,
+        ),
+        (
+            Language::Cambridge,
+            "DECLARE x : INTEGER\nOUTPUT x",
+            1,
+            "INTEGER",
+            1,
+        ),
+        (
+            Language::AlgoBox,
+            "VARIABLES\nx EST_DU_TYPE NOMBRE\nDEBUT_ALGORITHME\nAFFICHER x\nFIN_ALGORITHME",
+            2,
+            "NOMBRE",
+            1,
+        ),
+        (Language::Lse, "10 CHAINE x\n20 AFFICHER x", 1, "CHAINE", 1),
+    ];
+    for (language, source, line, kind, count) in cases {
+        let hint = learning_hint(source, line, language);
+        assert_eq!(hint.topic, LearningTopic::Variable, "{language:?}");
+        assert_eq!(hint.variables.len(), count, "{language:?}");
+        assert_eq!(hint.variables[0].type_name, kind, "{language:?}");
+        assert_eq!(hint.variables[0].name, "x", "{language:?}");
+    }
+}
+
+#[test]
+fn pseudolanguage_loop_headers_distinguish_conditions_from_bounds() {
+    let cases = [
+        (
+            Language::Glossa,
+            "ΠΡΟΓΡΑΜΜΑ Test\nΜΕΤΑΒΛΗΤΕΣ\nΑΚΕΡΑΙΕΣ: x\nΑΡΧΗ\nΟΣΟ x < 3 ΕΠΑΝΑΛΑΒΕ\nx <- x + 1\nΤΕΛΟΣ_ΕΠΑΝΑΛΗΨΗΣ\nΤΕΛΟΣ_ΠΡΟΓΡΑΜΜΑΤΟΣ",
+            5,
+            Some("x < 3"),
+        ),
+        (
+            Language::Cambridge,
+            "DECLARE x : INTEGER\nWHILE x < 3\nx <- x + 1\nENDWHILE",
+            2,
+            Some("x < 3"),
+        ),
+        (
+            Language::AlgoBox,
+            "VARIABLES\nx EST_DU_TYPE NOMBRE\nDEBUT_ALGORITHME\nTANT_QUE (x < 3) FAIRE\nDEBUT_TANT_QUE\nx PREND_LA_VALEUR x + 1\nFIN_TANT_QUE\nFIN_ALGORITHME",
+            4,
+            Some("x < 3"),
+        ),
+        (
+            Language::Lse,
+            "10 X <- 1\n20 FAIRE 40 POUR X <- 1 JUSQUA 3\n30 AFFICHER X\n40 X <- X",
+            2,
+            None,
+        ),
+    ];
+    for (language, source, line, condition) in cases {
+        let hint = learning_hint(source, line, language);
+        assert_eq!(hint.topic, LearningTopic::Loop, "{language:?}");
+        assert_eq!(hint.expression.as_deref(), condition, "{language:?}");
+    }
+}
+
+#[test]
+fn pseudolanguage_routines_preserve_parameter_modes() {
+    let source = "DECLARE total : INTEGER\nPROCEDURE Increment(BYREF amount : INTEGER)\namount <- amount + 1\nENDPROCEDURE\nFUNCTION Double(BYVAL n : INTEGER) RETURNS INTEGER\nRETURN n * 2\nENDFUNCTION";
+    let procedure = learning_hint(source, 2, Language::Cambridge);
+    assert_eq!(procedure.topic, LearningTopic::Procedure);
+    assert_eq!(procedure.name.as_deref(), Some("Increment"));
+    assert!(procedure.parameters[0].by_reference);
+    let function = learning_hint(source, 5, Language::Cambridge);
+    assert_eq!(function.topic, LearningTopic::Function);
+    assert_eq!(function.return_type.as_deref(), Some("INTEGER"));
+    assert!(!function.parameters[0].by_reference);
+}
+
+#[test]
+fn glossa_learning_extracts_conditions_and_output_from_continuations() {
+    let source = "ΠΡΟΓΡΑΜΜΑ P\nΜΕΤΑΒΛΗΤΕΣ\nΑΚΕΡΑΙΕΣ:α\nΑΡΧΗ\nΑΝ(α > 0)\n& ΤΟΤΕ\nΓΡΑΨΕ α,\n& 2\nΤΕΛΟΣ_ΑΝ\nΤΕΛΟΣ_ΠΡΟΓΡΑΜΜΑΤΟΣ";
+    for line in [5, 6] {
+        let hint = learning_hint(source, line, Language::Glossa);
+        assert_eq!(hint.topic, LearningTopic::Decision);
+        assert_eq!(hint.expression.as_deref(), Some("α > 0"));
+    }
+    for line in [7, 8] {
+        let hint = learning_hint(source, line, Language::Glossa);
+        assert_eq!(hint.topic, LearningTopic::Output);
+        assert!(hint.expression.as_deref().unwrap().contains("2"));
+    }
+}
+
+#[test]
+fn glossa_learning_preserves_separate_parenthesized_conditions() {
+    let source =
+        "ΠΡΟΓΡΑΜΜΑ P\nΑΡΧΗ\nΑΝ (ΑΛΗΘΗΣ) ΚΑΙ (ΨΕΥΔΗΣ) ΤΟΤΕ\nΓΡΑΨΕ 1\nΤΕΛΟΣ_ΑΝ\nΤΕΛΟΣ_ΠΡΟΓΡΑΜΜΑΤΟΣ";
+    let hint = learning_hint(source, 3, Language::Glossa);
+    assert_eq!(hint.expression.as_deref(), Some("(ΑΛΗΘΗΣ) ΚΑΙ (ΨΕΥΔΗΣ)"));
 }

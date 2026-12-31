@@ -43,7 +43,7 @@ impl MainWindow {
             }
             message @ (MainWindowMsg::DocumentReadCompleted { .. }
             | MainWindowMsg::OpenFile(..)
-            | MainWindowMsg::OpenMaplerText(..)
+            | MainWindowMsg::OpenFileWithLanguage(..)
             | MainWindowMsg::ActivateDocument(..)
             | MainWindowMsg::CloseDocument(..)
             | MainWindowMsg::CloseDocumentDecision(..)
@@ -54,18 +54,25 @@ impl MainWindow {
             | MainWindowMsg::RequestClose
             | MainWindowMsg::CloseAppDecision(..)
             | MainWindowMsg::SourceChanged(..)
-            | MainWindowMsg::PersistRecovery(..)) => self.handle_documents(message, sender.clone()),
+            | MainWindowMsg::PersistRecovery(..)
+            | MainWindowMsg::SessionRecoveryFailed(..)) => {
+                self.handle_documents(message, sender.clone())
+            }
             message @ (MainWindowMsg::Run
             | MainWindowMsg::StartDebug
+            | MainWindowMsg::ContinueDebug
             | MainWindowMsg::StepDebug
             | MainWindowMsg::StopDebug
-            | MainWindowMsg::ExecutionEvent(..)
+            | MainWindowMsg::ExecutionEvents(..)
             | MainWindowMsg::ExecutionLost(..)
             | MainWindowMsg::FileSelectionResolved(..)
             | MainWindowMsg::SubmitProgramInput(..)
             | MainWindowMsg::ProgramInputChanged(..)
             | MainWindowMsg::OpenGamePreviewWindow
-            | MainWindowMsg::ResetRobotWorld) => self.handle_execution(message, sender.clone()),
+            | MainWindowMsg::ResetRobotWorld
+            | MainWindowMsg::ConfigureRobotWorld(..)) => {
+                self.handle_execution(message, sender.clone())
+            }
             message @ (MainWindowMsg::CursorMoved(..)
             | MainWindowMsg::LearningDebounceElapsed(..)
             | MainWindowMsg::LearningAnalysisReady { .. }

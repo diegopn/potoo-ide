@@ -14,7 +14,7 @@ pub(crate) enum MainWindowMsg {
     ProjectSelected(PathBuf),
     RecentSelected(PathBuf),
     RecentRemoved(PathBuf),
-    ProjectSwitchDecision(bool),
+    ProjectSwitchDecision(PathBuf, bool),
     ProjectScanCompleted {
         project_generation: u64,
         scan_generation: u64,
@@ -37,7 +37,7 @@ pub(crate) enum MainWindowMsg {
     DeleteProjectItem(PathBuf),
     DeleteProjectItemConfirmed(PathBuf),
     OpenFile(PathBuf),
-    OpenMaplerText(PathBuf),
+    OpenFileWithLanguage(PathBuf, Language),
     ActivateDocument(u64),
     CloseDocument(u64),
     CloseDocumentDecision(u64, bool),
@@ -59,10 +59,12 @@ pub(crate) enum MainWindowMsg {
     Run,
     StartDebug,
     StepDebug,
+    ContinueDebug,
     StopDebug,
     OpenGamePreviewWindow,
     ResetRobotWorld,
-    ExecutionEvent(u64, ExecutionEvent),
+    ConfigureRobotWorld(crate::features::robot::RobotWorld),
+    ExecutionEvents(u64, Vec<ExecutionEvent>, Sender<()>),
     ExecutionLost(u64),
     FileSelectionResolved(u64, Result<String, String>),
     SubmitProgramInput(String),
@@ -90,6 +92,7 @@ pub(crate) enum MainWindowMsg {
         hint: LearningHint,
     },
     PersistRecovery(u64),
+    SessionRecoveryFailed(u64, String),
 }
 
 pub(crate) fn should_persist_after(message: &MainWindowMsg) -> bool {
@@ -97,7 +100,7 @@ pub(crate) fn should_persist_after(message: &MainWindowMsg) -> bool {
         message,
         MainWindowMsg::ProjectSelected(_)
             | MainWindowMsg::RecentSelected(_)
-            | MainWindowMsg::ProjectSwitchDecision(_)
+            | MainWindowMsg::ProjectSwitchDecision(..)
             | MainWindowMsg::ProjectScanCompleted { .. }
             | MainWindowMsg::DocumentReadCompleted { .. }
             | MainWindowMsg::CreateProject(_, _, _)
@@ -106,7 +109,7 @@ pub(crate) fn should_persist_after(message: &MainWindowMsg) -> bool {
             | MainWindowMsg::RenameProjectItemConfirmed(_, _)
             | MainWindowMsg::DeleteProjectItemConfirmed(_)
             | MainWindowMsg::OpenFile(_)
-            | MainWindowMsg::OpenMaplerText(_)
+            | MainWindowMsg::OpenFileWithLanguage(..)
             | MainWindowMsg::ActivateDocument(_)
             | MainWindowMsg::CloseDocument(_)
             | MainWindowMsg::CloseDocumentDecision(_, _)

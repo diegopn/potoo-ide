@@ -29,7 +29,7 @@ impl GraphicsHost {
                 HostValue::Logical(!state.pressed_keys.is_empty())
             }
             HostRequest::KeyboardReadKey => {
-                state.pending_key_reads.push(response);
+                GraphicsState::replace_pending_read(&mut state.pending_key_read, response);
                 return Ok(None);
             }
             HostRequest::MouseButtonPressed(button) => {
@@ -39,7 +39,7 @@ impl GraphicsHost {
                 HostValue::Logical(!state.pressed_buttons.is_empty())
             }
             HostRequest::MouseReadButton => {
-                state.pending_button_reads.push(response);
+                GraphicsState::replace_pending_read(&mut state.pending_button_read, response);
                 return Ok(None);
             }
             HostRequest::MousePosition => HostValue::Array(vec![

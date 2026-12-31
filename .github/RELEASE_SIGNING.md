@@ -1,53 +1,55 @@
-# Release signing setup
+# Installer releases
 
-All installers can be built and published without signing credentials. When credentials are configured, the workflow signs each platform's artifacts automatically; otherwise, packages are published unsigned and the release notes describe their signature status. Partial or invalid credentials fail that platform's job. Do not commit certificates, private keys, passwords, or decoded signing files.
+The release workflow builds Linux x86_64 and ARM64 DEB, RPM and Snap packages and Windows x64 and ARM64 installers. Version numbers come from `Cargo.toml`. The current release is prepared as 0.5.0.
 
-To enable signing, add credentials under **Settings → Secrets and variables → Actions**.
+## Validation
 
-## Linux x86_64 and ARM64
+Run **Build installers** manually on `develop` to compile and check temporary installers without signing, uploading or publishing them. This validation does not verify signatures. Manual runs on other refs require signing and upload verified artifacts only. A push to `main`, including a merge from `develop`, publishes when the version in `Cargo.toml` is newer than the latest release. A matching `v*` tag also triggers a release. No particular pull request title is required. A push with the already published version skips the build. Changes on `develop` do not publish anything.
 
-Create a dedicated CI GPG signing key with signing capability, without a passphrase so the non-interactive Flatpak tools can use it. Export its secret key in ASCII-armored format, base64-encode the export, and add this repository secret. The key is stored as an encrypted GitHub secret and imported only into an ephemeral runner:
+Before merging, update the version in `Cargo.toml`, `Cargo.lock`, the AppStream release entry and the Windows installer default. Run `python3 packaging/linux/sync-metadata.py --check` and the test suite. The release tag is created at the merged commit. The workflow checks signing and Snap credentials before building a release.
 
-| Secret | Value |
+Linux packages receive detached GPG signatures. The release includes the public key, signed checksums and the signatures. Compare the fingerprint in the release notes with a trusted copy before verifying:
+
+```sh
+gpg --import Potoo-IDE-release-signing-key.asc
+gpg --verify SHA256SUMS.asc SHA256SUMS
+sha256sum -c SHA256SUMS
+```
+
+Windows installers and staged runtime files use Authenticode. Missing credentials or a mismatched identity block artifact uploads, including manual runs.
+
+## Signing credentials
+
+Configure these secrets and variables in the IDE repository's Actions settings. Keep private keys and passwords in protected storage.
+
+| Setting | Value |
 | --- | --- |
-| `LINUX_FLATPAK_GPG_PRIVATE_KEY_BASE64` | Base64-encoded ASCII-armored GPG secret key with signing capability |
+| Secret `LINUX_FLATPAK_GPG_PRIVATE_KEY_BASE64` | Base64-encoded armored GPG secret key |
+| Variable `LINUX_FLATPAK_GPG_FINGERPRINT` | Full 40-character fingerprint of the expected key |
+| Secret `WINDOWS_CODESIGN_PFX_BASE64` | Base64-encoded password-protected PFX |
+| Secret `WINDOWS_CODESIGN_PFX_PASSWORD` | PFX password |
+| Variable `WINDOWS_CODESIGN_THUMBPRINT` | Expected certificate thumbprint |
+| Variable `WINDOWS_CODESIGN_TIMESTAMP_URL` | Optional RFC 3161 timestamp URL |
 
-When configured, the workflow signs each Flatpak commit and includes the public key in both bundles. It also signs `SHA256SUMS` with the same key and includes the detached signature and public key in the release assets and installer archive. The release notes display the key fingerprint. Without this key, Flatpaks and checksums are still published without GPG signatures.
+The Linux setting names remain compatible with the existing signing setup. Temporary signing material is removed after each job.
 
-For signed Linux releases, import `Potoo-IDE-release-signing-key.asc`, compare its fingerprint with the one in the release notes, verify `SHA256SUMS.asc`, then run `sha256sum -c SHA256SUMS`. For unsigned releases, run `sha256sum -c SHA256SUMS` to check download hashes; the release notes identify the signature status.
+## Linux package repositories
 
-## Windows x64 and ARM64
+Enable GitHub Pages in **Settings > Pages > Build and deployment > GitHub Actions**. The release workflow publishes signed APT and RPM repositories to `https://diegopn.github.io/potoo-ide/` after the GitHub release succeeds. Configure the `github-pages` environment to allow deployments from the release tag or main branch.
 
-To sign Windows installers, configure a publicly trusted Authenticode certificate with an exportable private key as a password-protected `.pfx` file, then add these secrets. Without them, the workflow creates unsigned installers:
+To check the configured key without publishing, run **Build installers** on `develop` with `verify_linux_signing` enabled.
 
-| Secret | Value |
-| --- | --- |
-| `WINDOWS_CODESIGN_PFX_BASE64` | Base64-encoded `.pfx` file |
-| `WINDOWS_CODESIGN_PFX_PASSWORD` | Password used to export the `.pfx` file |
+The DEB and RPM packages include the repository configuration and public key. APT verifies the signed Release metadata. DNF verifies both repository metadata and RPM signatures. The workflow uses the existing Linux signing secret and expected fingerprint. Keep that key stable so installed clients can verify later updates.
 
-The workflow imports the certificate into the temporary runner store, signs and verifies the staged PE executables and libraries, and passes the same identity to Inno Setup to sign Setup and the generated uninstaller with an RFC 3161 timestamp. It removes the temporary certificate after building the installer.
+The repositories currently target Ubuntu 26.04 and Fedora 44 on x86_64 and ARM64. A package installed before repository support was added must be replaced once with a verified newer package. System update scheduling remains controlled by the user's distribution.
 
-Optionally set the repository variable `WINDOWS_CODESIGN_TIMESTAMP_URL` to use a different RFC 3161 timestamp service. The default is `http://timestamp.digicert.com`.
+## Store preparation
 
-## macOS Apple Silicon
+No store receives a package from a manual validation run. Published releases notify FlatPark and upload the Snaps. Microsoft Store submission starts once `MICROSOFT_STORE_PRODUCT_ID` is configured after the initial listing. Until then, the release reports a warning and skips Microsoft submission.
 
-To sign and notarize the macOS installer, create an Apple Developer ID Application certificate and an App Store Connect API key for notarization. Export the Developer ID certificate and its private key as a password-protected `.p12` file. Without these credentials, the workflow creates an unsigned DMG:
+- **FlatPark:** request a listing for `io.github.diegopn.potooide` with this repository as its upstream once an official Linux release is available. The release workflow sends the published tag to FlatPark. Once the app is listed, FlatPark packages the official DEB and maintains its own Flatpak. No Flatpak is built or uploaded by this project, and the notification requires no secret. A failed notification produces a warning. Retry the job after the listing is accepted. See [FlatPark publishing](https://flatpark.org/docs/developers/publish-action/).
+- **Snap Store:** register the `potoo-ide` name. Configure the `SNAPCRAFT_STORE_CREDENTIALS` secret with credentials from `snapcraft export-login`, scoped to this snap with `package_access,package_push,package_update,package_release` permissions. After both verified architectures are released to stable, the workflow synchronizes the English listing and shared screenshots.
 
-Configure these repository secrets:
+- **Microsoft Store:** create and publish the first free MSI/EXE listing in Partner Center with both signed, offline Windows installers and their versioned GitHub release URLs. Reserve the name Potoo IDE and create the eight listing languages in `packaging/stores/listings.json`, with a Store logo for each. Associate an Entra ID application with the Partner Center account and grant it the Manager role. Set the repository variable `MICROSOFT_STORE_PRODUCT_ID` to the product GUID and the secrets `MICROSOFT_STORE_TENANT_ID`, `MICROSOFT_STORE_CLIENT_ID`, `MICROSOFT_STORE_CLIENT_SECRET` and `MICROSOFT_STORE_SELLER_ID`. The workflow then updates the listing text, screenshots and both package URLs, submits the draft and reports the submission ID. Certification and publication can take over a day. An active submission blocks a new one. Check Partner Center if a submission fails or a draft remains. Do not edit the same draft during a release. See [Microsoft submission API](https://learn.microsoft.com/en-us/windows/apps/publish/store-submission-api).
 
-| Secret | Value |
-| --- | --- |
-| `APPLE_DEVELOPER_ID_P12_BASE64` | Base64-encoded `.p12` file |
-| `APPLE_DEVELOPER_ID_P12_PASSWORD` | Password used to export the `.p12` file |
-| `APPLE_TEAM_ID` | Apple Developer team identifier |
-| `APPLE_NOTARY_API_KEY_ID` | App Store Connect API key identifier |
-| `APPLE_NOTARY_API_ISSUER_ID` | App Store Connect API issuer identifier |
-| `APPLE_NOTARY_API_PRIVATE_KEY_BASE64` | Base64-encoded `.p8` API private key |
-
-The workflow imports the certificate into a temporary keychain, signs the app's Mach-O files and code bundles with Developer ID and the hardened runtime, signs the DMG, submits it with `notarytool`, staples Apple's ticket, verifies it, then removes the temporary credentials.
-
-## Validation and release behavior
-
-Run **Build installers** manually on the `develop` branch to build and upload installers without publishing a GitHub release. Signing is attempted with any configured credentials; without Windows or Apple credentials, their installers are built unsigned. The Linux bundle is signed when the GPG key is configured.
-
-Public release builds run after a merged pull request whose title starts with `Release v`, or a push of a `v*` tag. No platform signing credentials are required to publish. Linux GPG signing, Windows Authenticode signing, and Apple Developer ID signing and notarization are applied automatically when their credentials are configured; otherwise, the corresponding packages and checksums are published unsigned. The release notes identify the signature status for each platform.
+AppStream in `data/io.github.diegopn.potooide.metainfo.xml` owns descriptions, screenshots and links. After editing it, run `python3 packaging/linux/sync-metadata.py` and commit the generated metadata and README. The test workflow checks that they match. See [shared store listings](../packaging/stores/README.md) for language and platform details. The existing Flatpak manifest remains available for local development.

@@ -1,4 +1,7 @@
 use super::*;
+use std::io::Read;
+
+const MAX_IMAGE_FILE_BYTES: u64 = 16 * 1024 * 1024;
 
 pub(super) fn image_asset_memory_bytes(image: &ImageAsset) -> Result<usize, String> {
     image.frames.iter().try_fold(0_usize, |total, frame| {
@@ -92,15 +95,21 @@ pub(super) fn resize_image_asset(
 }
 
 pub(super) fn load_image_asset(path: &Path) -> Result<ImageAsset, String> {
-    let bytes =
-        std::fs::read(path).map_err(|error| format!("não foi possível ler a imagem: {error}"))?;
-    if bytes.len() > 16 * 1024 * 1024 {
+    let file = std::fs::File::open(path)
+        .map_err(|error| format!("não foi possível ler a imagem: {error}"))?;
+    if file
+        .metadata()
+        .map_err(|error| format!("não foi possível ler a imagem: {error}"))?
+        .len()
+        > MAX_IMAGE_FILE_BYTES
+    {
         return Err("a imagem excede o limite de 16 MiB".to_owned());
     }
+    let bytes = read_image_bytes(file)?;
     let is_gif = bytes.starts_with(b"GIF87a") || bytes.starts_with(b"GIF89a");
     if is_gif {
         let delays = gif_frame_delays(&bytes)?;
-        if delays.is_empty() || delays.len() > 500 {
+        if delays.is_empty() {
             return Err("a animação GIF não contém quadros válidos".to_owned());
         }
         let header_width = i32::from(u16::from_le_bytes([bytes[6], bytes[7]]));
@@ -123,6 +132,7 @@ pub(super) fn load_image_asset(path: &Path) -> Result<ImageAsset, String> {
         if total_pixels > 32 * 1024 * 1024 {
             return Err("a animação GIF excede o limite total de pixels".to_owned());
         }
+        drop(bytes);
         let start = SystemTime::now();
         let iterator = animation.iter(Some(start));
         let mut frames = Vec::with_capacity(delays.len());
@@ -143,6 +153,7 @@ pub(super) fn load_image_asset(path: &Path) -> Result<ImageAsset, String> {
         });
     }
 
+    drop(bytes);
     let (_, width, height) = gtk::gdk_pixbuf::Pixbuf::file_info(path)
         .ok_or_else(|| "formato de imagem não suportado".to_owned())?;
     if !(1..=8192).contains(&width)
@@ -157,6 +168,18 @@ pub(super) fn load_image_asset(path: &Path) -> Result<ImageAsset, String> {
         return Err("as dimensões da imagem excedem o limite de 8192 pixels".to_owned());
     }
     Ok(ImageAsset::still(pixbuf))
+}
+
+fn read_image_bytes(reader: impl Read) -> Result<Vec<u8>, String> {
+    let mut bytes = Vec::new();
+    reader
+        .take(MAX_IMAGE_FILE_BYTES + 1)
+        .read_to_end(&mut bytes)
+        .map_err(|error| format!("não foi possível ler a imagem: {error}"))?;
+    if bytes.len() as u64 > MAX_IMAGE_FILE_BYTES {
+        return Err("a imagem excede o limite de 16 MiB".to_owned());
+    }
+    Ok(bytes)
 }
 
 pub(super) fn get_gif(state: &GraphicsState, handle: i64) -> Result<&ImageAsset, String> {
@@ -255,15 +278,20 @@ pub(super) fn surface_region_to_pixbuf(
                     let start = y * stride + x * 4;
                     let pixel = u32::from_ne_bytes(source[start..start + 4].try_into().unwrap());
                     let alpha = (pixel >> 24) as u8;
-                    let unpremultiply = |channel: u32| -> u8 {
-                        if alpha == 0 {
-                            0
-                        } else {
-                            (((channel * 255 + u32::from(alpha) / 2) / u32::from(alpha)).min(255))
-                                as u8
-                        }
-                    };
+                    if alpha == 0 {
+                        continue;
+                    }
                     let target = (y * width as usize + x) * 4;
+                    if alpha == 255 {
+                        rgba[target] = (pixel >> 16) as u8;
+                        rgba[target + 1] = (pixel >> 8) as u8;
+                        rgba[target + 2] = pixel as u8;
+                        rgba[target + 3] = alpha;
+                        continue;
+                    }
+                    let unpremultiply = |channel: u32| -> u8 {
+                        (((channel * 255 + u32::from(alpha) / 2) / u32::from(alpha)).min(255)) as u8
+                    };
                     rgba[target] = unpremultiply((pixel >> 16) & 0xff);
                     rgba[target + 1] = unpremultiply((pixel >> 8) & 0xff);
                     rgba[target + 2] = unpremultiply(pixel & 0xff);
@@ -390,4 +418,18 @@ pub(super) fn transform_pixbuf(
     context.set_source_pixbuf(&image, 0.0, 0.0);
     context.paint().map_err(|error| error.to_string())?;
     surface_to_pixbuf(&surface)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{MAX_IMAGE_FILE_BYTES, read_image_bytes};
+    use std::io::{self, Read};
+
+    #[test]
+    fn image_file_read_stops_at_the_size_limit() {
+        let mut oversized = io::repeat(0).take(MAX_IMAGE_FILE_BYTES + 10);
+        assert!(read_image_bytes(&mut oversized).is_err());
+        assert_eq!(oversized.limit(), 9);
+        assert_eq!(read_image_bytes(&b"GIF89a"[..]).unwrap(), b"GIF89a");
+    }
 }

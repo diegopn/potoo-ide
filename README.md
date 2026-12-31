@@ -6,7 +6,9 @@
 
 <h1 align="center">Potoo IDE</h1>
 
-<p align="center">Potoo IDE helps students and teachers practice programming logic by writing and running algorithms in Portugol dialects, pseudolanguages, and educational languages.</p>
+<!-- BEGIN STORE SUMMARY -->
+<p align="center">Programming and pseudocode IDE for learning algorithms</p>
+<!-- END STORE SUMMARY -->
 
 <p align="center">
   <a href="https://github.com/diegopn/potoo-ide/releases/latest">Download</a> ·
@@ -20,12 +22,43 @@
   <a href="https://relm4.org/"><img alt="Relm4" src="https://img.shields.io/badge/Relm4-6A4C93?style=for-the-badge"></a>
 </p>
 
-- Create projects and organize programs across multiple source files.
-- Edit with syntax highlighting and code completion where supported.
-- Run programs and inspect output in the same workspace.
-- Review diagnostics and learning guidance alongside the code, where available.
-- Step through execution for languages that support debugging.
-- Use the interface in Portuguese, English, or Spanish.
+<!-- BEGIN STORE DESCRIPTION -->
+Potoo IDE is a desktop programming environment for students and teachers learning algorithms, pseudocode and introductory programming. Write and run programs, inspect their output and use contextual explanations while working through exercises.
+
+What you can do
+
+- Create a project by choosing a language profile, then organize its source files.
+- Write code with syntax highlighting and use completion where the profile supports it.
+- Run programs in the workspace and read diagnostics and learning guidance alongside the code.
+- Step through execution and inspect values in profiles that support debugging.
+- Explore visual exercises with the AP CSP robot simulator, AlgoBox plots or supported Potigol graphics.
+
+Profiles include Portugol Studio 2.0, VisuAlg, G-Portugol, Portugol Mapler, Calango, Potigol, PSeInt, SL/SLE, AP CSP pseudocode, Glossa, Cambridge pseudocode, AlgoBox and LSE. AP CSP and Cambridge are educational pseudocode notations.
+
+The interface is available in English, Brazilian Portuguese, Spanish, French, Russian, Arabic, German and Greek. Potoo IDE is distributed under GPL-3.0-or-later.
+
+<details>
+<summary>Application screenshots</summary>
+
+<p><img src="data/screenshots/welcome.png" alt="Start a project or return to recent work" width="640"></p>
+<p>Start a project or return to recent work</p>
+
+<p><img src="data/screenshots/learning.png" alt="Explore code with contextual learning guidance" width="640"></p>
+<p>Explore code with contextual learning guidance</p>
+
+<p><img src="data/screenshots/robot.png" alt="Follow a robot program in the simulator" width="640"></p>
+<p>Follow a robot program in the simulator</p>
+
+<p><img src="data/screenshots/game-preview.png" alt="Run a Potigol program with the game preview" width="640"></p>
+<p>Run a Potigol program with the game preview</p>
+
+<p><img src="data/screenshots/project-wizard.png" alt="Choose a language when creating a project" width="640"></p>
+<p>Choose a language when creating a project</p>
+
+</details>
+<!-- END STORE DESCRIPTION -->
+
+Read the [store descriptions in all eight interface languages](packaging/stores/LISTINGS.md).
 
 ## Supported languages
 
@@ -49,19 +82,40 @@ Pseudolanguages use educational notation to express algorithms. They run in Poto
 | Pseudolanguage or notation | File extension |
 | --- | --- |
 | [Calango](https://github.com/diegopn/potoo-calango-interpreter) | `.clg` |
-| [PSeInt (Spanish pseudolanguage)](https://github.com/diegopn/potoo-pseint-interpreter) | `.psc` |
+| [PSeInt (Spanish pseudolanguage, default profile)](https://github.com/diegopn/potoo-pseint-interpreter) | `.psc` |
 | [AP CSP pseudocode (exam notation, not a standalone programming language)](https://github.com/diegopn/potoo-ap-csp-pseudocode-interpreter) | `.apcsp` |
-
-AP CSP robot commands need a robot grid, which is not part of this Potoo release.
-
-Pseudolanguages and algorithm notations under evaluation, with their planned Potoo IDE source extensions:
-
-| Candidate | Planned source extension |
-| --- | --- |
-| [AlgoBox (French algorithm-building environment)](https://github.com/diegopn/potoo-algobox-interpreter) | `.algobox` |
-| [LSE (historical French teaching language)](https://github.com/diegopn/potoo-lse-interpreter) | `.lse` |
 | [Glossa (Greek curriculum pseudolanguage)](https://github.com/diegopn/potoo-glossa-interpreter) | `.glossa` |
-| [Cambridge pseudocode (exam notation, not a standalone programming language)](https://github.com/diegopn/potoo-cambridge-pseudocode-interpreter) | `.cpseudo` |
+| [Cambridge pseudocode (Cambridge 9618 exam notation)](https://github.com/diegopn/potoo-cambridge-pseudocode-interpreter) | `.cpseudo` |
+| [AlgoBox (French algorithm-building notation)](https://github.com/diegopn/potoo-algobox-interpreter) | `.algobox` |
+| [LSE (historical French teaching language)](https://github.com/diegopn/potoo-lse-interpreter) | `.lse` |
+
+All listed profiles support execution, diagnostics, completion and learning guidance. Glossa supports step debugging. Cambridge, AlgoBox and LSE currently lack step debugging. Cambridge uses the 2027–2029 guide profile. Its text and random-record files are supported, while compound input is unavailable. LSE graphics remain unavailable. The IDE provides the documented local-time query where supported and rejects external program execution. AlgoBox supports point and segment plotting.
+
+AP CSP robot commands use the IDE's robot simulator. The grid, starting position and obstacles can be configured before execution.
+
+### Project resources
+
+G-Portugol can use function-only `.gpt` files within the project. The active file is the main program. Additional files are discovered within the project, and errors in those files include their path and position. Step debugging with additional files is currently unavailable.
+
+AlgoBox can load native formulas from `algobox-formulas.algobox` at the project root. Define `formuleF1` and `formuleF2` as functions and leave the main block empty. Programs can then call `F1(x)` and `F2(x, y)`.
+
+```text
+FONCTION formuleF1(x)
+VARIABLES_FONCTION
+DEBUT_FONCTION
+RENVOYER x * x
+FIN_FONCTION
+FONCTION formuleF2(x, y)
+VARIABLES_FONCTION
+DEBUT_FONCTION
+RENVOYER x + y
+FIN_FONCTION
+VARIABLES
+DEBUT_ALGORITHME
+FIN_ALGORITHME
+```
+
+Formula files are read at execution start. Formulas accept and return finite numbers. Input, output, drawing, pauses and randomness are unavailable during formula evaluation.
 
 ### Educational languages
 
@@ -87,37 +141,32 @@ Programming languages and educational environments under evaluation, with their 
 | [Robot Karol (German educational programming environment)](https://github.com/diegopn/potoo-robot-karol-interpreter) | `.robot-karol` |
 | [Hedy (multilingual gradual programming language)](https://github.com/diegopn/potoo-hedy-interpreter) | `.hedy` |
 
-These extension choices record the current naming plan for possible integrations; the candidates remain under evaluation and are not implementation commitments. AP CSP and Cambridge pseudocode are assessment notations rather than standalone programming languages. Robot Karol is a separate German learning environment from the Karel the Robot reference already listed above. The app interface is available in Portuguese, English, and Spanish.
+These extension choices record the current naming plan for possible integrations; the candidates remain under evaluation and are not implementation commitments. AP CSP and Cambridge pseudocode are assessment notations rather than standalone programming languages. Robot Karol is a separate German learning environment from the Karel the Robot reference already listed above. The app interface is available in Portuguese, English, Spanish, French, Russian, Arabic, German, and Greek.
 
 ## Install
 
+Download the [latest release](https://github.com/diegopn/potoo-ide/releases/latest). The 0.5.0 release workflow prepares these packages for x86_64 and ARM64.
+
 | Platform | Package |
 | --- | --- |
-| Linux x86_64 | GPG-signed Flatpak bundle with a signed checksum manifest. If needed, [set up Flatpak](https://flatpak.org/setup) first. |
-| Linux ARM64 | GPG-signed Flatpak bundle with a signed checksum manifest. If needed, [set up Flatpak](https://flatpak.org/setup) first. |
-| Windows x64 | Authenticode-signed setup installer with the GTK, GtkSourceView, and GStreamer runtime files. SmartScreen may still warn about new downloads. |
-| Windows ARM64 | Authenticode-signed setup installer with the GTK, GtkSourceView, and GStreamer runtime files. SmartScreen may still warn about new downloads. |
-| macOS Apple Silicon (ARM64) | Developer ID-signed and notarized DMG installer. |
-| macOS Intel | Installer is not available yet. |
+| Linux x86_64 | DEB, RPM and Snap |
+| Linux ARM64 | DEB, RPM and Snap |
+| Windows x64 | Authenticode-signed setup installer |
+| Windows ARM64 | Authenticode-signed setup installer |
 
-Release v0.3.0 predates this signing setup. Starting with v0.3.1, the release workflow requires every available installer to pass its platform signature checks before publishing.
+Linux packages require GTK 4.20 or newer when installed natively. Verify the signed checksums using the instructions in [release signing](.github/RELEASE_SIGNING.md).
 
-Download the [latest release](https://github.com/diegopn/potoo-ide/releases/latest). To install the Linux bundle:
+On Ubuntu 26.04 and Fedora 44, the new DEB and RPM installers configure the Potoo IDE package repository. After installation, updates appear in the system package manager. Verify the release signature before installing the first package. Replace the example version with the version you downloaded:
 
 ```sh
-flatpak install --user --bundle ./Potoo-IDE-<version>-linux-<arch>.flatpak
-flatpak run io.github.diegopn.potooide
+sudo apt install ./Potoo-IDE-0.5.0-linux-x86_64.deb
+# or, on Fedora
+sudo dnf install ./Potoo-IDE-0.5.0-linux-x86_64.rpm
 ```
 
-For `<arch>`, use `x86_64` or `aarch64` to match your Linux computer.
+Use the file for your architecture. Older installations without the repository need one installation of a new package. Other distributions may have different runtime requirements.
 
-The first Flatpak installation may download the GNOME 51 runtime. Release downloads include a signed `SHA256SUMS` manifest. Verify its GPG signature and compare the key fingerprint with the release notes before checking the file hashes:
-
-```sh
-gpg --import Potoo-IDE-release-signing-key.asc
-gpg --verify SHA256SUMS.asc SHA256SUMS
-sha256sum -c SHA256SUMS
-```
+The release workflow uploads Snaps to Snap Store and notifies FlatPark after a release. Once the app is listed, FlatPark can package the official DEB. Microsoft Store updates begin after the initial listing and product ID are configured. Store setup is described in [release signing](.github/RELEASE_SIGNING.md). The local Flatpak manifest remains available for development.
 
 ## Building from source on Linux
 

@@ -14,14 +14,18 @@ pub(super) fn transparent_surface(
     height: i32,
 ) -> Result<gtk::cairo::ImageSurface, String> {
     check_pixel_count(width, height)?;
-    let surface = gtk::cairo::ImageSurface::create(gtk::cairo::Format::ARgb32, width, height)
-        .map_err(|error| format!("não foi possível criar a tela gráfica: {error}"))?;
-    let context = gtk::cairo::Context::new(&surface)
+    // Cairo initializes image surfaces to zero.
+    gtk::cairo::ImageSurface::create(gtk::cairo::Format::ARgb32, width, height)
+        .map_err(|error| format!("não foi possível criar a tela gráfica: {error}"))
+}
+
+fn clear_transparent_surface(surface: &gtk::cairo::ImageSurface) -> Result<(), String> {
+    let context = gtk::cairo::Context::new(surface)
         .map_err(|error| format!("não foi possível preparar a tela gráfica: {error}"))?;
     context.set_operator(gtk::cairo::Operator::Source);
     context.set_source_rgba(0.0, 0.0, 0.0, 0.0);
     context.paint().map_err(|error| error.to_string())?;
-    Ok(surface)
+    Ok(())
 }
 
 pub(super) fn resize_graphics_state(
@@ -30,6 +34,13 @@ pub(super) fn resize_graphics_state(
     height: i32,
 ) -> Result<(), String> {
     check_pixel_count(width, height)?;
+    if state.width == width
+        && state.height == height
+        && state.surface.is_some()
+        && state.presented_surface.is_some()
+    {
+        return Ok(());
+    }
     let resize = |source: &Option<gtk::cairo::ImageSurface>| {
         let target = transparent_surface(width, height)?;
         if let Some(source) = source {
@@ -52,8 +63,21 @@ pub(super) fn resize_graphics_state(
 
 pub(super) fn present_frame(state: &mut GraphicsState) -> Result<(), String> {
     ensure_surface(state)?;
-    state.presented_surface = state.surface.clone();
-    state.surface = Some(transparent_surface(state.width, state.height)?);
+    if let Some(surface) = state.presented_surface.as_ref().filter(|surface| {
+        // Clearing a large, reused buffer touches every pixel. Fresh Cairo
+        // surfaces avoid that cost on sparse frames at high resolutions.
+        i64::from(state.width) * i64::from(state.height) <= 1_000_000
+            && surface.width() == state.width
+            && surface.height() == state.height
+            && surface.format() == gtk::cairo::Format::ARgb32
+    }) {
+        clear_transparent_surface(surface)?;
+        state.presented_surface = state.surface.replace(surface.clone());
+    } else {
+        // Release the previous frame before allocating a large replacement.
+        state.presented_surface = state.surface.clone();
+        state.surface = Some(transparent_surface(state.width, state.height)?);
+    }
     Ok(())
 }
 
@@ -129,6 +153,7 @@ pub(super) fn requires_initialized_graphics(function: &str) -> bool {
             | "sair_modo_tela_cheia"
             | "desenhar_ponto"
             | "desenhar_linha"
+            | "desenhar_linhas"
             | "desenhar_retangulo"
             | "desenhar_elipse"
             | "desenhar_poligono"

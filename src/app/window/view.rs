@@ -383,6 +383,7 @@ pub(super) fn build_window_content(
         displayed_input_requested: false,
         displayed_output_status: tr(ui_language, "Pronto para executar").to_string(),
         displayed_debugger_snapshot: None,
+        debugger_source_excerpt: Default::default(),
         displayed_debugger_error: false,
         displayed_execution_line: None,
         displayed_debugger_learning_hint: None,

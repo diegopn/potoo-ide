@@ -18,16 +18,38 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
-      - name: Check macOS runtime dependency resolution
-        run: bash packaging/macos/tests/test-runtime-closure.sh
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+
+      - name: Install Store authentication dependencies
+        run: python -m pip install -r packaging/stores/requirements.txt
+
+      - name: Check package metadata and staging
+        run: bash packaging/linux/tests/test-package-metadata.sh
+
+      - name: Check Linux release signing
+        run: bash packaging/linux/tests/test-prepare-signing.sh
 
       - name: Check Linux Flatpak signing options
         run: bash packaging/linux/tests/test-build-flatpak-signing.sh
 
+      - name: Check Microsoft Store submission
+        run: python -m unittest discover -s packaging/windows/tests
+
+      - name: Check shared Store listings
+        run: python -m unittest discover -s packaging/stores/tests
+
+      - name: Check release planning
+        run: python -m unittest discover -s packaging/tests
+
       - name: Install test environment tools
         run: |
           sudo apt-get update
-          sudo apt-get install --yes flatpak xauth xvfb
+          sudo apt-get install --yes flatpak xauth xvfb apt-utils dpkg-dev rpm createrepo-c gnupg
+
+      - name: Check Linux package repositories
+        run: bash packaging/linux/tests/test-repositories.sh
 
       - name: Install GNOME SDK and Rust toolchain
         run: |

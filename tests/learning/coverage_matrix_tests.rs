@@ -966,15 +966,24 @@ fn division_by_zero_has_a_specific_common_next_step_and_nonzero_division_does_no
             .unwrap_or_else(|| {
                 panic!("{profile} did not report the expected runtime error: {diagnostics:?}")
             });
-        assert_eq!(diagnostic.line, line, "{profile}");
+        assert_eq!(
+            diagnostic.location.expect("expected diagnostic location").0,
+            line,
+            "{profile}"
+        );
 
-        let hint = learning_hint_with_runtime(source, diagnostic.line, language, &diagnostics);
+        let hint = learning_hint_with_runtime(
+            source,
+            diagnostic.location.expect("expected diagnostic location").0,
+            language,
+            &diagnostics,
+        );
         let problem = hint
             .problems
             .iter()
             .find(|problem| {
                 problem.text == LearningProblemText::InterpreterDiagnostic
-                    && problem.line == diagnostic.line
+                    && problem.line == diagnostic.location.expect("expected diagnostic location").0
                     && problem.message == diagnostic.message
             })
             .unwrap_or_else(|| panic!("{profile} original runtime diagnostic was not preserved"));
@@ -984,8 +993,16 @@ fn division_by_zero_has_a_specific_common_next_step_and_nonzero_division_does_no
             "{profile}"
         );
         assert_eq!(problem.kind, LearningProblemKind::Runtime, "{profile}");
-        assert_eq!(problem.line, diagnostic.line, "{profile}");
-        assert_eq!(problem.column, diagnostic.column, "{profile}");
+        assert_eq!(
+            problem.line,
+            diagnostic.location.expect("expected diagnostic location").0,
+            "{profile}"
+        );
+        assert_eq!(
+            problem.column,
+            diagnostic.location.expect("expected diagnostic location").1,
+            "{profile}"
+        );
         assert_eq!(problem.message, diagnostic.message, "{profile}");
 
         let valid_source = source.replace("1 / 0", "1 / 2");

@@ -1,4 +1,3 @@
-use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, mpsc};
 
@@ -25,6 +24,7 @@ pub(crate) fn start(
         document_path,
         project_root,
         debugging,
+        crate::features::robot::RobotWorld::default(),
     )
 }
 
@@ -34,7 +34,10 @@ pub(crate) fn start_shared(
     document_path: Option<PathBuf>,
     project_root: Option<PathBuf>,
     debugging: bool,
+    robot_world: crate::features::robot::RobotWorld,
 ) -> RunningProgram {
+    // Execution parses its own program. Release the editor's cached parse first.
+    crate::languages::integration::release_cached_analysis(language);
     let (event_sender, events) = mpsc::sync_channel(MAX_EVENTS_PER_UI_TICK * 2);
     let (input, input_receiver) = mpsc::channel();
     let (control, control_receiver) = mpsc::channel();
@@ -55,15 +58,26 @@ pub(crate) fn start_shared(
             pending_action: None,
             debugging,
             project_root: root,
+            document_path,
+            robot_world,
             cancellable: worker_cancellable,
             output_bytes: 0,
             output_pending: String::new(),
             output_truncated: false,
             stopped: false,
-            last_visualg_line: None,
-            open_portugol_files: HashMap::new(),
         };
-        let result = execute_source(language, &source, &mut io);
+        let result = if debugging {
+            match language.profile().step_debugging {
+                Some(debugger) => debugger(&source, &mut io),
+                None => Err(vec![ExecutionDiagnostic {
+                    kind: DiagnosticKind::Runtime,
+                    message: "Step debugging is unavailable for this language.".to_owned(),
+                    location: None,
+                }]),
+            }
+        } else {
+            execute_source(language, &source, &mut io)
+        };
         let result = match result {
             Err(diagnostics)
                 if debugging
@@ -72,12 +86,12 @@ pub(crate) fn start_shared(
                         .any(|diagnostic| diagnostic.kind != DiagnosticKind::Runtime) =>
             {
                 match crate::features::debugging::diagnostic_location(&diagnostics) {
-                    Some(location) => {
-                        let prefix = crate::features::debugging::executable_prefix(
-                            language, &source, location.0, location.1,
-                        );
-                        execute_debugger_prefix(language, prefix, location, diagnostics, &mut io)
-                    }
+                    Some(location) => pause_at_location(
+                        location,
+                        DebugPauseReason::StaticErrorNotReached,
+                        diagnostics,
+                        &mut io,
+                    ),
                     None => Err(diagnostics),
                 }
             }
@@ -102,58 +116,6 @@ pub(crate) fn start_shared(
     }
 }
 
-fn execute_debugger_prefix(
-    language: Language,
-    prefix: Option<String>,
-    location: (usize, usize),
-    diagnostics: Vec<ExecutionDiagnostic>,
-    io: &mut WorkerIo,
-) -> Result<(), Vec<ExecutionDiagnostic>> {
-    let Some(prefix) = prefix.filter(|prefix| !prefix.is_empty()) else {
-        return pause_at_location(
-            location,
-            DebugPauseReason::StaticErrorNotReached,
-            diagnostics,
-            io,
-        );
-    };
-
-    let prefix_has_static_errors =
-        crate::features::diagnostics::analyze(0, "<debugger-prefix>", None, language, &prefix)
-            .iter()
-            .any(|diagnostic| {
-                diagnostic.severity == crate::features::diagnostics::DiagnosticSeverity::Error
-                    && diagnostic.category
-                        != crate::features::diagnostics::DiagnosticCategory::Runtime
-            });
-    if prefix_has_static_errors {
-        return pause_at_location(
-            location,
-            DebugPauseReason::StaticErrorNotReached,
-            diagnostics,
-            io,
-        );
-    }
-
-    match execute_source(language, &prefix, io) {
-        Ok(()) => pause_at_location(location, DebugPauseReason::Debug, diagnostics, io),
-        Err(prefix_diagnostics)
-            if prefix_diagnostics.iter().any(|diagnostic| {
-                diagnostic.kind == DiagnosticKind::Runtime
-                    && (diagnostic.line.max(1), diagnostic.column.max(1)) < location
-            }) =>
-        {
-            Err(prefix_diagnostics)
-        }
-        Err(_) => pause_at_location(
-            location,
-            DebugPauseReason::StaticErrorNotReached,
-            diagnostics,
-            io,
-        ),
-    }
-}
-
 fn pause_at_location(
     location: (usize, usize),
     reason: DebugPauseReason,
@@ -167,8 +129,7 @@ fn pause_at_location(
         Err(message) => Err(vec![ExecutionDiagnostic {
             kind: DiagnosticKind::Runtime,
             message,
-            line: location.0,
-            column: location.1,
+            location: Some((location.0, location.1)),
         }]),
     }
 }

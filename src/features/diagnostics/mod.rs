@@ -1,3 +1,6 @@
+mod positions;
+
+use positions::Positions;
 use std::ops::Range;
 use std::path::PathBuf;
 
@@ -58,6 +61,7 @@ pub(crate) fn is_current_analysis(
         && result.language == language
 }
 
+#[cfg(test)]
 pub(crate) fn byte_offset_to_char_offset(source: &str, byte_offset: usize) -> Option<usize> {
     Some(source.get(..byte_offset)?.chars().count())
 }
@@ -79,6 +83,7 @@ pub(crate) fn line_column_to_char_offset(source: &str, line: usize, column: usiz
     offset
 }
 
+#[cfg(test)]
 pub(crate) fn analyze(
     document_id: u64,
     source_name: &str,
@@ -86,23 +91,64 @@ pub(crate) fn analyze(
     language: Language,
     source: &str,
 ) -> Vec<EditorDiagnostic> {
-    let mut diagnostics = language_diagnostics(language, source)
-        .into_iter()
-        .map(|diagnostic| {
-            from_source_diagnostic(
+    analyze_cancellable(
+        document_id,
+        source_name,
+        source_path,
+        language,
+        source,
+        || false,
+    )
+    .unwrap_or_default()
+}
+
+pub(crate) fn analyze_cancellable(
+    document_id: u64,
+    source_name: &str,
+    source_path: Option<&std::path::Path>,
+    language: Language,
+    source: &str,
+    cancelled: impl Fn() -> bool,
+) -> Option<Vec<EditorDiagnostic>> {
+    if cancelled() {
+        return None;
+    }
+    // Interpreter parsers may be synchronous. Check again as soon as they return.
+    let raw = language_diagnostics(language, source);
+    if cancelled() {
+        return None;
+    }
+    let first_syntax = raw
+        .iter()
+        .find(|diagnostic| diagnostic.kind == SourceDiagnosticKind::Syntax)
+        .cloned();
+    let mut diagnostics = Vec::with_capacity(raw.len());
+    if !raw.is_empty() {
+        let positions = Positions::new_cancellable(source, &cancelled)?;
+        for diagnostic in raw {
+            if cancelled() {
+                return None;
+            }
+            diagnostics.push(from_source_diagnostic(
                 document_id,
                 source_name,
                 source_path,
                 language,
                 source,
+                &positions,
                 diagnostic,
-            )
-        })
-        .collect::<Vec<_>>();
+            ));
+        }
+    }
+    if cancelled() {
+        return None;
+    }
+    normalize_parser_syntax_location(language, source, &mut diagnostics, first_syntax, &cancelled);
+    if cancelled() {
+        return None;
+    }
 
-    normalize_parser_syntax_location(language, source, &mut diagnostics);
-
-    diagnostics
+    Some(diagnostics)
 }
 
 fn language_diagnostics(language: Language, source: &str) -> Vec<SourceDiagnostic> {
@@ -115,6 +161,7 @@ fn from_source_diagnostic(
     source_path: Option<&std::path::Path>,
     language: Language,
     source: &str,
+    positions: &Positions<'_>,
     diagnostic: SourceDiagnostic,
 ) -> EditorDiagnostic {
     let (severity, category) = match diagnostic.kind {
@@ -129,14 +176,14 @@ fn from_source_diagnostic(
     };
     let span = diagnostic.byte_range.and_then(|range| {
         Some((
-            byte_offset_to_char_offset(source, range.start)?,
-            byte_offset_to_char_offset(source, range.end)?,
+            positions.byte_to_char(range.start)?,
+            positions.byte_to_char(range.end)?,
         ))
     });
     let (offset, range) = match span {
         Some((start, end)) => (start, (end > start).then_some(start..end)),
         None => (
-            line_column_to_char_offset(source, diagnostic.line, diagnostic.column),
+            positions.line_column(diagnostic.line, diagnostic.column),
             None,
         ),
     };
@@ -166,14 +213,19 @@ fn normalize_parser_syntax_location(
     language: Language,
     source: &str,
     diagnostics: &mut [EditorDiagnostic],
+    original: Option<SourceDiagnostic>,
+    cancelled: &dyn Fn() -> bool,
 ) {
+    if !crate::languages::integration::for_language(language).normalize_syntax {
+        return;
+    }
     if !diagnostics
         .iter()
         .any(|diagnostic| diagnostic.category == DiagnosticCategory::Syntax)
     {
         return;
     }
-    let Some(original) = first_parser_syntax_diagnostic(language, source) else {
+    let Some(original) = original else {
         return;
     };
     let Some(editor_diagnostic) = diagnostics.iter_mut().find(|diagnostic| {
@@ -183,27 +235,33 @@ fn normalize_parser_syntax_location(
     }) else {
         return;
     };
-    let Some(line_count) = original.line.checked_sub(1) else {
+    let Some(line_count) = original.line.checked_sub(1).filter(|&count| count != 0) else {
         return;
     };
-    let lines = source.lines().collect::<Vec<_>>();
-    if line_count == 0 || line_count > lines.len() {
+    let mut prefix = String::new();
+    let mut included = 0;
+    for line in source.lines().take(line_count) {
+        if included % 1024 == 0 && cancelled() {
+            return;
+        }
+        prefix.push_str(line);
+        prefix.push('\n');
+        included += 1;
+    }
+    if included != line_count || cancelled() {
         return;
     }
-
-    let mut prefix = lines[..line_count].join("\n");
-    prefix.push('\n');
     let Some(prefix_error) = first_parser_syntax_diagnostic(language, &prefix) else {
         return;
     };
-    if prefix_error.message != original.message {
+    if cancelled() || prefix_error.message != original.message {
         return;
     }
 
     let location = if prefix_error.line <= line_count {
         Some((prefix_error.line, prefix_error.column))
     } else if prefix_error.line == line_count + 1 && prefix_error.column == 1 {
-        last_code_location(source, language, line_count)
+        last_code_location(source, language, line_count, cancelled)
     } else {
         None
     };
@@ -228,19 +286,30 @@ fn last_code_location(
     source: &str,
     language: Language,
     line_count: usize,
+    cancelled: &dyn Fn() -> bool,
 ) -> Option<(usize, usize)> {
-    let mut last = None;
-    for line in 1..=line_count {
-        let code = (language.profile().source_line_code)(source, line);
-        if let Some(column) = code
-            .chars()
-            .position(|character| !character.is_whitespace())
-            .map(|index| index + 1)
-        {
-            last = Some((line, column));
+    if cancelled() {
+        return None;
+    }
+    if let Some(location) = crate::languages::integration::for_language(language).last_code_location
+    {
+        return location(source, line_count);
+    }
+    for line in (1..=line_count).rev() {
+        if cancelled() {
+            return None;
+        }
+        if let Some(column) = code_column(&(language.profile().source_line_code)(source, line)) {
+            return Some((line, column));
         }
     }
-    last
+    None
+}
+
+fn code_column(code: &str) -> Option<usize> {
+    code.chars()
+        .position(|character| !character.is_whitespace())
+        .map(|index| index + 1)
 }
 
 pub(crate) fn from_execution(
@@ -251,28 +320,67 @@ pub(crate) fn from_execution(
     source: &str,
     diagnostics: &[crate::features::execution::ExecutionDiagnostic],
 ) -> Vec<EditorDiagnostic> {
+    if diagnostics.is_empty() {
+        return Vec::new();
+    }
+    let positions = Positions::new(source);
     diagnostics
         .iter()
-        .map(|diagnostic| {
+        .filter_map(|diagnostic| {
+            let (line, column) = diagnostic.location?;
             let category = match diagnostic.kind {
                 crate::features::execution::DiagnosticKind::Lexical => DiagnosticCategory::Lexical,
                 crate::features::execution::DiagnosticKind::Syntax => DiagnosticCategory::Syntax,
                 crate::features::execution::DiagnosticKind::Type => DiagnosticCategory::Type,
                 crate::features::execution::DiagnosticKind::Runtime => DiagnosticCategory::Runtime,
             };
-            from_line_column(
+            Some(from_line_column(
                 document_id,
                 source_name,
                 source_path,
                 language,
                 source,
+                &positions,
                 category,
                 diagnostic.message.clone(),
-                diagnostic.line,
-                diagnostic.column,
-            )
+                line,
+                column,
+            ))
         })
         .collect()
+}
+
+#[cfg(test)]
+mod execution_location_tests {
+    use super::*;
+    use crate::features::execution::{DiagnosticKind, ExecutionDiagnostic};
+
+    #[test]
+    fn unlocated_execution_errors_do_not_mark_the_first_line() {
+        let errors = [
+            ExecutionDiagnostic {
+                kind: DiagnosticKind::Runtime,
+                message: "host failure".to_owned(),
+                location: None,
+            },
+            ExecutionDiagnostic {
+                kind: DiagnosticKind::Syntax,
+                message: "syntax failure".to_owned(),
+                location: Some((2, 2)),
+            },
+        ];
+        let markers = from_execution(
+            1,
+            "test",
+            None,
+            Language::Portugol,
+            "a
+bc",
+            &errors,
+        );
+        assert_eq!(markers.len(), 1);
+        assert_eq!((markers[0].line, markers[0].column), (2, 2));
+    }
 }
 
 fn from_line_column(
@@ -281,6 +389,7 @@ fn from_line_column(
     source_path: Option<&std::path::Path>,
     language: Language,
     source: &str,
+    positions: &Positions<'_>,
     category: DiagnosticCategory,
     message: String,
     line: usize,
@@ -294,7 +403,7 @@ fn from_line_column(
         severity: DiagnosticSeverity::Error,
         category,
         message: adapt_diagnostic_message(language, source, category, &message, line, column),
-        offset: line_column_to_char_offset(source, line, column),
+        offset: positions.line_column(line, column),
         range: None,
         line,
         column,
@@ -309,11 +418,31 @@ pub(crate) fn adapt_diagnostic_message(
     line: usize,
     column: usize,
 ) -> String {
-    if language == Language::Potigol && category == DiagnosticCategory::Syntax {
-        crate::languages::potigol::diagnostics::adapt_message(source, message, line, column)
+    if category == DiagnosticCategory::Syntax
+        && let Some(adapt) = language.profile().adapt_syntax_message
+    {
+        adapt(source, message, line, column)
     } else {
         message.to_owned()
     }
+}
+
+pub(crate) fn localized_message(
+    language: Language,
+    message: &str,
+    locale: crate::localization::UiLanguage,
+) -> Option<String> {
+    language
+        .profile()
+        .localized_diagnostic
+        .and_then(|localize| localize(message, locale))
+}
+
+pub(crate) fn localized_suggestion(language: Language, message: &str) -> Option<&'static str> {
+    language
+        .profile()
+        .diagnostic_suggestion
+        .and_then(|suggest| suggest(message))
 }
 
 #[cfg(test)]
@@ -464,5 +593,71 @@ mod tests {
                     && diagnostic.category == DiagnosticCategory::Lexical
             }));
         }
+    }
+}
+
+#[cfg(test)]
+mod location_tests {
+    use super::*;
+
+    #[test]
+    fn last_code_lookup_stops_after_cancellation() {
+        let checks = std::cell::Cell::new(0);
+        let source = "escreva 1\n# comentário\n# fim\n";
+        let location = last_code_location(source, Language::Potigol, 3, &|| {
+            checks.set(checks.get() + 1);
+            checks.get() == 3
+        });
+        assert_eq!(location, None);
+        assert_eq!(checks.get(), 3);
+    }
+
+    #[test]
+    fn visualg_last_code_location_matches_line_adapter() {
+        for source in [
+            "  ação // comentário\n\n// fim\n",
+            "algoritmo \"aula\"\r\n  inicio\r\n// comentário\r\n",
+            "// comentário\r\n\r\n",
+            "escreva(\"// literal\")\n   \n",
+        ] {
+            let count = crate::features::source::SourceIndex::new(source).line_count();
+            for line_count in 1..=count {
+                let expected = (1..=line_count).rev().find_map(|line| {
+                    let code = (Language::Visualg.profile().source_line_code)(source, line);
+                    code_column(&code).map(|column| (line, column))
+                });
+                assert_eq!(
+                    last_code_location(source, Language::Visualg, line_count, &|| false),
+                    expected
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn visualg_trailing_lines_measurement() {
+        if std::env::var_os("POTOO_MEASURE_LARGE").is_none() {
+            return;
+        }
+        let source = format!(
+            "inicio\n  escreva(\"ação\")\n{}",
+            "// comentário\n".repeat(500)
+        );
+        let count = crate::features::source::SourceIndex::new(&source).line_count();
+        let start = std::time::Instant::now();
+        let expected = (1..=count).rev().find_map(|line| {
+            let code = (Language::Visualg.profile().source_line_code)(&source, line);
+            code_column(&code).map(|column| (line, column))
+        });
+        let old = start.elapsed();
+        let start = std::time::Instant::now();
+        assert_eq!(
+            last_code_location(&source, Language::Visualg, count, &|| false),
+            expected
+        );
+        eprintln!(
+            "VisuAlg trailing lines: repeated={old:?}, indexed={:?}",
+            start.elapsed()
+        );
     }
 }

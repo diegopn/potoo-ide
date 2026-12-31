@@ -10,5 +10,5 @@ authors:
 abstract: "Desktop programming environment for learning programming logic with supported educational languages and pseudolanguages."
 type: software
 license: "GPL-3.0-or-later"
-version: "0.4.0"
+version: "0.5.0"
 repository-code: "https://github.com/diegopn/potoo-ide"

@@ -18,14 +18,14 @@ use self::render::*;
 
 use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
-use std::path::{Component, Path, PathBuf};
+use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::sync::mpsc::Sender;
 use std::time::{Duration, SystemTime};
 
+use crate::features::execution::HostValue;
 use gtk::gdk::prelude::*;
 use gtk::prelude::*;
-use potoo_portugol_interpreter::HostValue;
 
 use crate::features::execution::HostRequest;
 
@@ -83,8 +83,8 @@ struct GraphicsState {
     mouse_x: i64,
     mouse_y: i64,
     cursor_visible: bool,
-    pending_key_reads: Vec<HostReply>,
-    pending_button_reads: Vec<HostReply>,
+    pending_key_read: Option<HostReply>,
+    pending_button_read: Option<HostReply>,
     preview_active: bool,
 }
 
@@ -116,9 +116,30 @@ impl Default for GraphicsState {
             mouse_x: 0,
             mouse_y: 0,
             cursor_visible: true,
-            pending_key_reads: Vec::new(),
-            pending_button_reads: Vec::new(),
+            pending_key_read: None,
+            pending_button_read: None,
             preview_active: false,
+        }
+    }
+}
+
+impl GraphicsState {
+    fn cancel_pending_reads(&mut self) {
+        for response in [
+            self.pending_key_read.take(),
+            self.pending_button_read.take(),
+        ]
+        .into_iter()
+        .flatten()
+        {
+            let _ = response.send(Ok(HostValue::Integer(-1)));
+        }
+    }
+
+    fn replace_pending_read(pending: &mut Option<HostReply>, response: HostReply) {
+        // A cancelled execution can leave its reply behind until the next input request.
+        if let Some(previous) = pending.replace(response) {
+            let _ = previous.send(Ok(HostValue::Integer(-1)));
         }
     }
 }
@@ -146,11 +167,41 @@ mod tests {
         pixbuf_pixel_color(&surface_to_pixbuf(surface).unwrap(), x, y).unwrap()
     }
 
+    fn data_address(surface: &gtk::cairo::ImageSurface) -> usize {
+        let mut address = 0;
+        surface
+            .with_data(|data| address = data.as_ptr() as usize)
+            .unwrap();
+        address
+    }
+
     fn paint_pixel(surface: &gtk::cairo::ImageSurface, x: f64, y: f64, rgba: (f64, f64, f64, f64)) {
         let context = gtk::cairo::Context::new(surface).unwrap();
         context.set_source_rgba(rgba.0, rgba.1, rgba.2, rgba.3);
         context.rectangle(x, y, 1.0, 1.0);
         context.fill().unwrap();
+    }
+
+    #[test]
+    fn pending_graphics_reads_are_bounded_and_cancelled() {
+        let mut state = GraphicsState::default();
+        let (first, first_reply) = std::sync::mpsc::channel();
+        let (second, second_reply) = std::sync::mpsc::channel();
+        let (button, button_reply) = std::sync::mpsc::channel();
+        GraphicsState::replace_pending_read(&mut state.pending_key_read, first);
+        GraphicsState::replace_pending_read(&mut state.pending_key_read, second);
+        GraphicsState::replace_pending_read(&mut state.pending_button_read, button);
+        assert!(matches!(first_reply.recv(), Ok(Ok(HostValue::Integer(-1)))));
+        state.cancel_pending_reads();
+        assert!(matches!(
+            second_reply.recv(),
+            Ok(Ok(HostValue::Integer(-1)))
+        ));
+        assert!(matches!(
+            button_reply.recv(),
+            Ok(Ok(HostValue::Integer(-1)))
+        ));
+        assert!(state.pending_key_read.is_none() && state.pending_button_read.is_none());
     }
 
     #[test]
@@ -191,6 +242,25 @@ mod tests {
             pixbuf_pixel_color(&pixbuf, 0, 0).unwrap() as u32,
             0x80ff0000
         );
+    }
+
+    #[test]
+    fn capture_preserves_opaque_transparent_and_padded_pixels() {
+        let surface = transparent_surface(3, 1).unwrap();
+        paint_pixel(&surface, 0.0, 0.0, (0.2, 0.4, 0.6, 1.0));
+        paint_pixel(&surface, 1.0, 0.0, (1.0, 0.0, 0.0, 0.5));
+        let captured = surface_region_to_pixbuf(&surface, 4, 2).unwrap();
+        assert_eq!(
+            pixbuf_pixel_color(&captured, 0, 0).unwrap() as u32,
+            0xff336699
+        );
+        assert_eq!(
+            pixbuf_pixel_color(&captured, 1, 0).unwrap() as u32,
+            0x80ff0000
+        );
+        assert_eq!(pixbuf_pixel_color(&captured, 2, 0).unwrap() as u32, 0);
+        assert_eq!(pixbuf_pixel_color(&captured, 3, 0).unwrap() as u32, 0);
+        assert_eq!(pixbuf_pixel_color(&captured, 0, 1).unwrap() as u32, 0);
     }
 
     #[test]
@@ -244,6 +314,143 @@ mod tests {
         assert_eq!(
             pixel(state.presented_surface.as_ref().unwrap(), 1, 0) as u32,
             0xff0000ff
+        );
+    }
+
+    #[test]
+    fn graphics_presentation_reuses_cleared_buffers_at_the_current_size() {
+        let mut state = GraphicsState {
+            width: 3,
+            height: 2,
+            ..GraphicsState::default()
+        };
+        ensure_surface(&mut state).unwrap();
+        paint_pixel(
+            state.surface.as_ref().unwrap(),
+            2.0,
+            1.0,
+            (1.0, 0.0, 0.0, 1.0),
+        );
+        let first = data_address(state.surface.as_ref().unwrap());
+        present_frame(&mut state).unwrap();
+        let second = data_address(state.surface.as_ref().unwrap());
+        assert_ne!(first, second);
+        assert_eq!(
+            data_address(state.presented_surface.as_ref().unwrap()),
+            first
+        );
+
+        paint_pixel(
+            state.surface.as_ref().unwrap(),
+            0.0,
+            0.0,
+            (0.0, 0.0, 1.0, 1.0),
+        );
+        assert_eq!(
+            pixel(state.presented_surface.as_ref().unwrap(), 2, 1) as u32,
+            0xffff0000
+        );
+        present_frame(&mut state).unwrap();
+        assert_eq!(data_address(state.surface.as_ref().unwrap()), first);
+        assert_eq!(
+            data_address(state.presented_surface.as_ref().unwrap()),
+            second
+        );
+        assert_eq!(pixel(state.surface.as_ref().unwrap(), 2, 1) as u32 >> 24, 0);
+        assert_eq!(
+            pixel(state.presented_surface.as_ref().unwrap(), 0, 0) as u32,
+            0xff0000ff
+        );
+
+        resize_graphics_state(&mut state, 4, 3).unwrap();
+        assert_eq!(
+            pixel(state.presented_surface.as_ref().unwrap(), 0, 0) as u32,
+            0xff0000ff
+        );
+        paint_pixel(
+            state.surface.as_ref().unwrap(),
+            3.0,
+            2.0,
+            (0.0, 1.0, 0.0, 1.0),
+        );
+        present_frame(&mut state).unwrap();
+        let next = state.surface.as_ref().unwrap();
+        assert_eq!((next.width(), next.height()), (4, 3));
+        assert_eq!(pixel(next, 0, 0) as u32 >> 24, 0);
+        assert_eq!(
+            pixel(state.presented_surface.as_ref().unwrap(), 3, 2) as u32,
+            0xff00ff00
+        );
+    }
+
+    #[test]
+    fn resizing_to_the_current_size_preserves_both_buffers() {
+        let mut state = GraphicsState {
+            width: 3,
+            height: 2,
+            ..GraphicsState::default()
+        };
+        ensure_surface(&mut state).unwrap();
+        paint_pixel(
+            state.surface.as_ref().unwrap(),
+            0.0,
+            0.0,
+            (1.0, 0.0, 0.0, 1.0),
+        );
+        present_frame(&mut state).unwrap();
+        paint_pixel(
+            state.surface.as_ref().unwrap(),
+            2.0,
+            1.0,
+            (0.0, 0.0, 1.0, 1.0),
+        );
+        let pending = data_address(state.surface.as_ref().unwrap());
+        let presented = data_address(state.presented_surface.as_ref().unwrap());
+
+        resize_graphics_state(&mut state, 3, 2).unwrap();
+
+        assert_eq!(data_address(state.surface.as_ref().unwrap()), pending);
+        assert_eq!(
+            data_address(state.presented_surface.as_ref().unwrap()),
+            presented
+        );
+        assert_eq!(
+            pixel(state.surface.as_ref().unwrap(), 2, 1) as u32,
+            0xff0000ff
+        );
+        assert_eq!(
+            pixel(state.presented_surface.as_ref().unwrap(), 0, 0) as u32,
+            0xffff0000
+        );
+    }
+
+    #[test]
+    fn large_graphics_frames_start_with_a_fresh_transparent_surface() {
+        let mut state = GraphicsState {
+            width: 1001,
+            height: 1000,
+            ..GraphicsState::default()
+        };
+        ensure_surface(&mut state).unwrap();
+        paint_pixel(
+            state.surface.as_ref().unwrap(),
+            0.0,
+            0.0,
+            (1.0, 0.0, 0.0, 1.0),
+        );
+        present_frame(&mut state).unwrap();
+        paint_pixel(
+            state.surface.as_ref().unwrap(),
+            1.0,
+            0.0,
+            (0.0, 1.0, 0.0, 1.0),
+        );
+        present_frame(&mut state).unwrap();
+        assert_eq!(pixel(state.surface.as_ref().unwrap(), 0, 0) as u32 >> 24, 0);
+        assert_eq!(pixel(state.surface.as_ref().unwrap(), 1, 0) as u32 >> 24, 0);
+        assert_eq!(
+            pixel(state.presented_surface.as_ref().unwrap(), 1, 0) as u32,
+            0xff00ff00
         );
     }
 

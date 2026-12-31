@@ -9,7 +9,34 @@ use crate::features::execution::{
 };
 use potoo_visualg_interpreter as visualg;
 
-impl visualg::RuntimeIo for WorkerIo {
+pub(crate) struct VisualgHost<'a> {
+    io: &'a mut WorkerIo,
+    last_line: Option<usize>,
+}
+
+impl<'a> VisualgHost<'a> {
+    pub(crate) fn new(io: &'a mut WorkerIo) -> Self {
+        Self {
+            io,
+            last_line: None,
+        }
+    }
+}
+
+impl std::ops::Deref for VisualgHost<'_> {
+    type Target = WorkerIo;
+    fn deref(&self) -> &Self::Target {
+        self.io
+    }
+}
+
+impl std::ops::DerefMut for VisualgHost<'_> {
+    fn deref_mut(&mut self) -> &mut Self::Target {
+        self.io
+    }
+}
+
+impl visualg::RuntimeIo for VisualgHost<'_> {
     fn write(&mut self, text: &str) {
         self.write_limited(text);
     }
@@ -31,15 +58,20 @@ impl visualg::RuntimeIo for WorkerIo {
     }
 
     fn clear_output(&mut self) {
-        self.output_pending.clear();
-        let _ = self.events.send(ExecutionEvent::ClearOutput);
+        self.io.clear_output();
     }
 
-    fn clear_screen(&mut self) {}
+    fn clear_screen(&mut self) {
+        self.io.clear_output();
+    }
 
     fn on_line_changed(&mut self, line: usize) {
-        if self.last_visualg_line != Some(line) {
-            self.last_visualg_line = Some(line);
+        // Debugger events carry the same position together with the snapshot.
+        if self.debugging {
+            return;
+        }
+        if self.last_line != Some(line) {
+            self.last_line = Some(line);
             let _ = self.events.send(ExecutionEvent::LineChanged(line));
         }
     }
@@ -54,7 +86,7 @@ impl visualg::RuntimeIo for WorkerIo {
     }
 
     fn read_data_file(&mut self, path: &str) -> Result<Option<Vec<String>>, String> {
-        WorkerIo::read_data_file(self, path)
+        WorkerIo::read_data_file(self.io, path)
     }
 
     fn create_data_file(&mut self, path: &str) -> Result<(), String> {
@@ -133,12 +165,17 @@ impl visualg::RuntimeIo for WorkerIo {
         &mut self,
         event: &visualg::ExecutionEvent,
     ) -> Result<visualg::ControlAction, String> {
+        // The interpreter retains its initial debugging flag after Continue.
+        // Only an explicit pause should suspend the host again.
+        if !self.debugging && event.pause_reason.is_none() {
+            return Ok(visualg::ControlAction::Continue);
+        }
         let reason = event.pause_reason.map(|reason| match reason {
             visualg::PauseReason::Step => DebugPauseReason::Step,
             visualg::PauseReason::Pause => DebugPauseReason::Pause,
             visualg::PauseReason::Debug => DebugPauseReason::Debug,
         });
-        let action = self.await_action(Self::execution_snapshot(
+        let action = self.await_action(WorkerIo::execution_snapshot(
             event.location.line,
             event.location.column,
             event
@@ -168,12 +205,211 @@ fn convert_visualg_diagnostics(diagnostics: Vec<visualg::Diagnostic>) -> Vec<Exe
                 visualg::DiagnosticKind::Runtime => DiagnosticKind::Runtime,
             },
             message: diagnostic.message,
-            line: diagnostic.line,
-            column: diagnostic.column,
+            location: Some((diagnostic.line, diagnostic.column)),
         })
         .collect()
 }
 
 pub(crate) fn execute(source: &str, io: &mut WorkerIo) -> Result<(), Vec<ExecutionDiagnostic>> {
-    visualg::execute(source, io).map_err(convert_visualg_diagnostics)
+    let mut host = VisualgHost::new(io);
+    visualg::execute(source, &mut host).map_err(convert_visualg_diagnostics)
+}
+
+#[cfg(test)]
+mod tests {
+    use std::time::Duration;
+
+    use crate::features::execution::{ControlAction, ExecutionEvent, start};
+    use crate::languages::model::Language;
+
+    const SOURCE: &str = r#"algoritmo "limpeza"
+var
+  x: inteiro
+inicio
+  escreva("antes")
+  leia(x)
+  limpatela
+  limpatela
+  escreva("depois")
+fimalgoritmo
+"#;
+
+    #[test]
+    fn visualg_continue_releases_unpaused_statements() {
+        let source = "algoritmo \"passos\"\nvar\nx: inteiro\ninicio\nx <- 1\nx <- 2\nescreva(x)\nfimalgoritmo\n";
+        let program = start(source.into(), Language::Visualg, None, None, true);
+        let mut snapshots = Vec::new();
+        let mut output = String::new();
+        loop {
+            match program.events.recv_timeout(Duration::from_secs(5)).unwrap() {
+                ExecutionEvent::Debugger(snapshot) => {
+                    snapshots.push(snapshot);
+                    program.control.send(ControlAction::Continue).unwrap();
+                }
+                ExecutionEvent::Output(text) => output.push_str(&text),
+                ExecutionEvent::LineChanged(_) => panic!("unexpected separate debug highlight"),
+                ExecutionEvent::Finished { result, stopped } => {
+                    result.unwrap();
+                    assert!(!stopped);
+                    break;
+                }
+                event => panic!("unexpected event: {event:?}"),
+            }
+        }
+        assert_eq!(snapshots.len(), 1);
+        assert_eq!(snapshots[0].line, 5);
+        assert_eq!(snapshots[0].variables, [("x".into(), "0".into())]);
+        assert_eq!(output, " 2");
+    }
+
+    #[test]
+    fn visualg_nested_reference_and_recursive_execution_match_debug() {
+        let source = r#"algoritmo "rotinas"
+var
+  dados: vetor[1..2, 4..5] de inteiro
+procedimento alterar(var itens: vetor[1..2, 4..5] de inteiro)
+inicio
+  itens[1, 4] <- 7
+fimprocedimento
+funcao fatorial(n: inteiro): inteiro
+inicio
+  se n <= 1 entao
+    retorne 1
+  senao
+    retorne n * fatorial(n - 1)
+  fimse
+fimfuncao
+inicio
+  alterar(dados)
+  escreva(dados[1, 4], "|", fatorial(3))
+fimalgoritmo
+"#;
+        let mut outputs = Vec::new();
+        for debugging in [false, true] {
+            let program = start(source.into(), Language::Visualg, None, None, debugging);
+            let mut output = String::new();
+            let mut saw_array_update = false;
+            let mut saw_parameter = false;
+            loop {
+                match program.events.recv_timeout(Duration::from_secs(5)).unwrap() {
+                    ExecutionEvent::Output(text) => output.push_str(&text),
+                    ExecutionEvent::Debugger(snapshot) => {
+                        saw_array_update |= snapshot
+                            .variables
+                            .iter()
+                            .any(|(name, value)| name == "dados[1,4]" && value == "7");
+                        saw_parameter |= snapshot.variables.iter().any(|(name, _)| name == "n");
+                        program.control.send(ControlAction::Step).unwrap();
+                    }
+                    ExecutionEvent::LineChanged(_) => panic!("unexpected separate debug highlight"),
+                    ExecutionEvent::Finished { result, stopped } => {
+                        result.unwrap();
+                        assert!(!stopped);
+                        break;
+                    }
+                    event => panic!("unexpected event: {event:?}"),
+                }
+            }
+            if debugging {
+                assert!(saw_array_update);
+                assert!(saw_parameter);
+            }
+            outputs.push(output);
+        }
+        assert_eq!(outputs[0], outputs[1]);
+        assert_eq!(outputs[0], " 7| 6");
+    }
+
+    #[test]
+    fn visualg_clears_output_repeatedly_in_normal_and_debug_execution() {
+        for debugging in [false, true] {
+            let program = start(SOURCE.into(), Language::Visualg, None, None, debugging);
+            let mut visible = String::new();
+            let mut clears = 0;
+            let mut saw_before = false;
+            loop {
+                match program.events.recv_timeout(Duration::from_secs(5)).unwrap() {
+                    ExecutionEvent::Output(text) => visible.push_str(&text),
+                    ExecutionEvent::ClearOutput => {
+                        if clears == 0 {
+                            assert_eq!(visible, "antes");
+                            saw_before = true;
+                        } else {
+                            assert!(visible.is_empty());
+                        }
+                        visible.clear();
+                        clears += 1;
+                    }
+                    ExecutionEvent::InputRequested(_) => program.input.send("1".into()).unwrap(),
+                    ExecutionEvent::Debugger(_) => {
+                        program.control.send(ControlAction::Step).unwrap()
+                    }
+                    ExecutionEvent::LineChanged(_) => {}
+                    ExecutionEvent::Finished { result, stopped } => {
+                        result.unwrap();
+                        assert!(!stopped);
+                        break;
+                    }
+                    event => panic!("unexpected event: {event:?}"),
+                }
+            }
+            assert!(saw_before);
+            assert_eq!(clears, 2);
+            assert_eq!(visible, "depois");
+        }
+    }
+
+    #[test]
+    fn visualg_cancellation_before_clear_preserves_prior_output() {
+        let program = start(SOURCE.into(), Language::Visualg, None, None, false);
+        let mut visible = String::new();
+        loop {
+            match program.events.recv_timeout(Duration::from_secs(5)).unwrap() {
+                ExecutionEvent::Output(text) => visible.push_str(&text),
+                ExecutionEvent::InputRequested(_) => {
+                    program.control.send(ControlAction::Stop).unwrap();
+                }
+                ExecutionEvent::LineChanged(_) => {}
+                ExecutionEvent::Finished { result, stopped } => {
+                    result.unwrap();
+                    assert!(stopped);
+                    break;
+                }
+                event => panic!("unexpected event after cancellation: {event:?}"),
+            }
+        }
+        assert_eq!(visible, "antes");
+    }
+
+    #[test]
+    fn visualg_clear_discards_buffered_output() {
+        let source = r#"algoritmo "buffer"
+inicio
+  escreva("temporário")
+  limpatela
+  escreva("final")
+fimalgoritmo
+"#;
+        let program = start(source.into(), Language::Visualg, None, None, false);
+        let mut visible = String::new();
+        let mut clears = 0;
+        loop {
+            match program.events.recv_timeout(Duration::from_secs(5)).unwrap() {
+                ExecutionEvent::Output(text) => visible.push_str(&text),
+                ExecutionEvent::ClearOutput => {
+                    visible.clear();
+                    clears += 1;
+                }
+                ExecutionEvent::LineChanged(_) => {}
+                ExecutionEvent::Finished { result, stopped } => {
+                    result.unwrap();
+                    assert!(!stopped);
+                    break;
+                }
+                event => panic!("unexpected event: {event:?}"),
+            }
+        }
+        assert_eq!(clears, 1);
+        assert_eq!(visible, "final");
+    }
 }

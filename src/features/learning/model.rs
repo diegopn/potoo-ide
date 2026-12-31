@@ -83,6 +83,7 @@ pub(crate) struct LearningHint {
     pub(crate) column: usize,
     pub(crate) language: Language,
     pub(crate) topic: LearningTopic,
+    pub(crate) output_line_break: Option<bool>,
     pub(crate) name: Option<String>,
     pub(crate) return_type: Option<String>,
     pub(crate) target: Option<String>,

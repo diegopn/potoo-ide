@@ -1,70 +1,12 @@
-use crate::languages::completion::{
-    CompletionAdapter, CompletionCatalog, CompletionSnippet, CompletionSyntax,
-    CursorLexicalContext, cursor_lexical_context_for, identifier_at_start,
-};
+use crate::languages::completion::{CompletionAdapter, CompletionCatalog, CompletionSnippet};
 
-pub(crate) const LANGUAGE_KEYWORDS: &[&str] = &[
-    "algoritmo",
-    "var",
-    "inteiro",
-    "inicio",
-    "escreva",
-    "escreval",
-    "leia",
-    "se",
-    "entao",
-    "senao",
-    "fimse",
-    "fimalgoritmo",
-];
+pub(crate) const LANGUAGE_KEYWORDS: &[&str] = potoo_visualg_interpreter::LANGUAGE_KEYWORDS;
 
-pub(crate) fn catalog() -> CompletionCatalog {
-    let (keywords, functions, snippets) = (
-        &[
-            "algoritmo",
-            "var",
-            "inicio",
-            "fimalgoritmo",
-            "inteiro",
-            "real",
-            "logico",
-            "caractere",
-            "literal",
-            "entao",
-            "fimse",
-            "enquanto",
-            "fimenquanto",
-            "faca",
-            "para",
-            "fimpara",
-            "repita",
-            "ate",
-            "escolha",
-            "caso",
-            "outrocaso",
-            "fimescolha",
-            "fimfuncao",
-            "fimprocedimento",
-            "procedimento",
-            "funcao",
-            "arquivo",
-            "interrompa",
-            "aleatorio",
-            "timer",
-            "pausa",
-            "debug",
-            "eco",
-            "cronometro",
-            "limpatela",
-            "retorne",
-        ],
-        &["escreva", "escreval", "leia"],
-        VISUALG_SNIPPETS,
-    );
+fn catalog() -> CompletionCatalog {
     CompletionCatalog {
-        keywords,
-        functions,
-        snippets,
+        keywords: potoo_visualg_interpreter::LANGUAGE_KEYWORDS,
+        functions: potoo_visualg_interpreter::BUILTIN_FUNCTIONS,
+        snippets: VISUALG_SNIPPETS,
     }
 }
 
@@ -87,54 +29,41 @@ const VISUALG_SNIPPETS: &[CompletionSnippet] = &[
     },
 ];
 
-pub(crate) fn cursor_lexical_context(source: &str, cursor: usize) -> CursorLexicalContext {
-    cursor_lexical_context_for(
-        source,
-        cursor,
-        CompletionSyntax {
-            block_comments: false,
-            hash_comments: false,
-            brace_comments: true,
-        },
-    )
+pub(crate) fn declared_identifiers(source: &str, _: usize) -> Vec<String> {
+    potoo_visualg_interpreter::editor_declared_identifiers(source)
 }
 
-pub(crate) fn declared_identifiers(source: &str) -> Vec<String> {
-    let mut names = Vec::new();
-    for line in source.lines() {
-        let line = line
-            .split("//")
-            .next()
-            .unwrap_or_default()
-            .split('#')
-            .next()
-            .unwrap_or_default()
-            .trim();
-        if line.is_empty() {
-            continue;
-        }
-        let declaration = if line.contains(':') {
-            line.split(':').next()
-        } else {
-            line.strip_prefix("funcao ")
-                .or_else(|| line.strip_prefix("procedimento "))
-        };
-        let Some(declaration) = declaration else {
-            continue;
-        };
-        let name = identifier_at_start(declaration);
-        if !name.is_empty() && !names.iter().any(|existing| existing == name) {
-            names.push(name.to_owned());
-        }
+pub(crate) static ADAPTER: CompletionAdapter =
+    CompletionAdapter::new(catalog, declared_identifiers);
+
+#[cfg(test)]
+mod tests {
+    use super::declared_identifiers;
+
+    #[test]
+    fn completion_uses_parsed_groups_and_routine_parameters() {
+        let source = r#"algoritmo "teste"
+var
+  a, b: inteiro
+procedimento mostrar(x: inteiro)
+var
+  y: inteiro
+inicio
+  escreval(x)
+fimprocedimento
+inicio
+  mostrar(a)
+fimalgoritmo
+"#;
+        assert_eq!(
+            declared_identifiers(source, 0),
+            ["a", "b", "mostrar", "x", "y"]
+        );
     }
-    names
-}
 
-pub(crate) static ADAPTER: CompletionAdapter = CompletionAdapter {
-    catalog,
-    cursor_lexical_context,
-    library_import_context: None,
-    libraries: None,
-    library_members: None,
-    declared_identifiers,
-};
+    #[test]
+    fn incomplete_declarations_do_not_add_guessed_names() {
+        let source = "algoritmo \"teste\"\nvar\na, b: inteiro\nc: ";
+        assert_eq!(declared_identifiers(source, 0), ["a", "b"]);
+    }
+}

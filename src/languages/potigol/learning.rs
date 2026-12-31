@@ -1,10 +1,12 @@
-use crate::features::learning::{catalog, source_call};
-use crate::languages::model::{
-    Language, SourceCall, SourceConstruct, SourceDiagnostic, SourceDiagnosticKind, SourceDimension,
-    SourceLineAnalysis, SourceLineAnalysisOutcome, SourceSymbol,
-};
-use crate::languages::source::{RecoveryStatus, SourceIndex, recover_parse};
-use potoo_potigol_interpreter::{Diagnostic, DiagnosticKind, TypeInfo, ValueType, ast::*, parse};
+use crate::features::source::{RecoveryStatus, SourceIndex, recover_parse};
+use crate::languages::model::{SourceDiagnostic, SourceDiagnosticKind, SourceLineAnalysisOutcome};
+use potoo_potigol_interpreter::{Diagnostic, DiagnosticKind, parse};
+use std::cell::RefCell;
+use std::collections::VecDeque;
+use std::sync::Arc;
+
+#[cfg(test)]
+use crate::languages::model::{SourceConstruct, SourceLineAnalysis};
 
 pub(crate) fn profile_adapter(
     source: &str,
@@ -14,61 +16,164 @@ pub(crate) fn profile_adapter(
     if is_cancelled() {
         return SourceLineAnalysisOutcome::Cancelled;
     }
-    if one_based_line == 0 || one_based_line > SourceIndex::new(source).line_count() {
+    if one_based_line == 0 {
+        return SourceLineAnalysisOutcome::Complete {
+            analysis: None,
+            diagnostics: Vec::new(),
+        };
+    }
+    let line_count = SourceIndex::new(source).line_count();
+    if one_based_line > line_count {
         return SourceLineAnalysisOutcome::Complete {
             analysis: None,
             diagnostics: Vec::new(),
         };
     }
 
-    let recovered = recover_parse(
-        source,
-        parse,
-        |diagnostic: &Diagnostic| (diagnostic.span.start.line, diagnostic.span.start.column),
-        crate::languages::potigol::syntax_analysis::views::mask_diagnostic_statement,
-        is_cancelled,
-    );
-    let mut diagnostics = recovered
-        .diagnostics
-        .into_iter()
-        .map(|diagnostic| to_source_diagnostic(source, diagnostic))
-        .collect::<Vec<_>>();
+    PreparedProgram::with_line_count(source, line_count, is_cancelled)
+        .analyze(source, one_based_line)
+}
 
-    match recovered.status {
-        RecoveryStatus::Cancelled => SourceLineAnalysisOutcome::Cancelled,
-        RecoveryStatus::Stalled | RecoveryStatus::LimitReached => {
-            SourceLineAnalysisOutcome::Incomplete { diagnostics }
+/// Reuses the interpreter's recovered program while the cursor moves in one revision.
+pub(crate) struct PreparedProgram {
+    recovered: crate::features::source::RecoveryOutcome<
+        Arc<potoo_potigol_interpreter::ast::Program>,
+        SourceDiagnostic,
+    >,
+    line_count: usize,
+    lines: RefCell<VecDeque<(usize, SourceLineAnalysisOutcome)>>,
+}
+
+const CACHED_LINES: usize = 8;
+
+pub(super) fn editor_expression(
+    source: &str,
+    line: usize,
+    column: usize,
+) -> Option<crate::languages::editor::EditorExpression> {
+    super::analysis_cache::expression(source, line, column, || {
+        (crate::languages::editor::native_expression!(potoo_potigol_interpreter))(
+            source, line, column,
+        )
+    })
+}
+
+pub(super) fn constant_conditions(
+    source: &str,
+) -> Vec<crate::languages::editor::EditorConstantCondition> {
+    super::analysis_cache::conditions(source, || {
+        (crate::languages::editor::native_constant_conditions!(potoo_potigol_interpreter))(source)
+    })
+}
+
+impl PreparedProgram {
+    pub(crate) fn new(source: &str, is_cancelled: &dyn Fn() -> bool) -> Self {
+        Self::with_line_count(source, SourceIndex::new(source).line_count(), is_cancelled)
+    }
+
+    fn with_line_count(source: &str, line_count: usize, is_cancelled: &dyn Fn() -> bool) -> Self {
+        let mut original = true;
+        let recovered = recover_parse(
+            source,
+            |candidate| {
+                if std::mem::take(&mut original) {
+                    super::analysis_cache::parse(candidate)
+                } else {
+                    parse(candidate).map(Arc::new)
+                }
+            },
+            |diagnostic: &Diagnostic| (diagnostic.span.start.line, diagnostic.span.start.column),
+            crate::languages::potigol::syntax_analysis::views::mask_diagnostic_statement,
+            is_cancelled,
+        );
+        Self {
+            line_count,
+            recovered: crate::features::source::RecoveryOutcome {
+                program: recovered.program,
+                diagnostics: if recovered.status == RecoveryStatus::Cancelled {
+                    Vec::new()
+                } else {
+                    recovered
+                        .diagnostics
+                        .into_iter()
+                        .map(|diagnostic| to_source_diagnostic(source, diagnostic))
+                        .collect()
+                },
+                status: recovered.status,
+            },
+            lines: RefCell::default(),
         }
-        RecoveryStatus::Complete => {
-            let Some(program) = recovered.program else {
-                return SourceLineAnalysisOutcome::Incomplete { diagnostics };
+    }
+
+    pub(crate) fn analyze(&self, source: &str, one_based_line: usize) -> SourceLineAnalysisOutcome {
+        // A prepared program and its cached lines belong to the same source revision.
+        let mut lines = self.lines.borrow_mut();
+        if let Some(index) = lines.iter().position(|(line, _)| *line == one_based_line) {
+            let entry = lines.remove(index).expect("cached line exists");
+            let outcome = entry.1.clone();
+            lines.push_front(entry);
+            return outcome;
+        }
+        drop(lines);
+        let outcome = self.analyze_uncached(source, one_based_line);
+        if !matches!(outcome, SourceLineAnalysisOutcome::Cancelled) {
+            let mut lines = self.lines.borrow_mut();
+            if lines.len() == CACHED_LINES {
+                lines.pop_back();
+            }
+            lines.push_front((one_based_line, outcome.clone()));
+        }
+        outcome
+    }
+
+    fn analyze_uncached(&self, source: &str, one_based_line: usize) -> SourceLineAnalysisOutcome {
+        if self.recovered.status == RecoveryStatus::Cancelled {
+            return SourceLineAnalysisOutcome::Cancelled;
+        }
+        if one_based_line == 0 || one_based_line > self.line_count {
+            return SourceLineAnalysisOutcome::Complete {
+                analysis: None,
+                diagnostics: Vec::new(),
             };
-            let mut analysis = if diagnostics
-                .iter()
-                .any(|diagnostic| diagnostic.line == one_based_line)
-            {
-                None
-            } else {
-                analyze_program_line(source, &program, one_based_line, None)
-            };
-            if analysis.as_ref().is_some_and(|analysis| {
-                analysis
-                    .variables
+        }
+        let mut diagnostics = self.recovered.diagnostics.clone();
+
+        match self.recovered.status {
+            RecoveryStatus::Cancelled => SourceLineAnalysisOutcome::Cancelled,
+            RecoveryStatus::Stalled | RecoveryStatus::LimitReached => {
+                SourceLineAnalysisOutcome::Incomplete { diagnostics }
+            }
+            RecoveryStatus::Complete => {
+                let Some(program) = self.recovered.program.as_ref() else {
+                    return SourceLineAnalysisOutcome::Incomplete { diagnostics };
+                };
+                let native = if diagnostics
                     .iter()
-                    .any(|variable| variable.type_name == "?")
-            }) && let Ok(type_info) = potoo_potigol_interpreter::check(&program)
-            {
-                analysis = analyze_program_line(source, &program, one_based_line, Some(&type_info));
-            }
-            if let Some(diagnostic) = analysis
-                .as_ref()
-                .and_then(|analysis| missing_jerimum_import_diagnostic(&program, analysis))
-            {
-                diagnostics.push(diagnostic);
-            }
-            SourceLineAnalysisOutcome::Complete {
-                analysis,
-                diagnostics,
+                    .any(|diagnostic| diagnostic.line == one_based_line)
+                {
+                    None
+                } else {
+                    potoo_potigol_interpreter::editor_line(program, source, one_based_line)
+                };
+                if native.as_ref().is_some_and(|line| {
+                    potoo_potigol_interpreter::editor_missing_jerimum_import(program, line)
+                }) {
+                    if let Some(line) = native.as_ref() {
+                        diagnostics.push(SourceDiagnostic::at_line(
+                        SourceDiagnosticKind::StaticAnalysis,
+                        "A chamada pertence à biblioteca Jerimum, mas ela não foi importada. Adicione `use \"jerimum\"` no início do arquivo.".to_owned(),
+                        line.line,
+                        line.column,
+                    ));
+                    }
+                }
+                let analysis = native.map(|line| {
+                    crate::languages::editor::map_editor_line!(potoo_potigol_interpreter, line)
+                });
+                SourceLineAnalysisOutcome::Complete {
+                    analysis,
+                    diagnostics,
+                }
             }
         }
     }
@@ -86,520 +191,135 @@ fn to_source_diagnostic(source: &str, diagnostic: Diagnostic) -> SourceDiagnosti
         kind,
         &diagnostic.message,
         diagnostic.span.start.line,
+        diagnostic.span.start.column,
     )
     .unwrap_or((diagnostic.span.start.line, diagnostic.span.start.column));
     SourceDiagnostic::at_line(kind, diagnostic.message, line, column)
 }
 
-fn analyze_program_line(
-    source: &str,
-    program: &Program,
-    line: usize,
-    type_info: Option<&TypeInfo>,
-) -> Option<SourceLineAnalysis> {
-    let jerimum_imported = jerimum_imported(program);
-    let mut analysis = analyze_statements(
-        source,
-        &program.statements,
-        line,
-        jerimum_imported,
-        type_info,
-    );
-    if jerimum_imported
-        && let Some(call) = analysis
-            .as_mut()
-            .and_then(|analysis| analysis.call.as_mut())
-        && matches!(call.member.as_str(), "setColor" | "fillRect" | "drawString")
-        && graphics_receiver_at_line(program, line, call.receiver.as_deref())
-    {
-        call.library = Some("jerimum".to_owned());
-    }
-    analysis
-}
+#[cfg(test)]
+mod prepared_tests {
+    use super::*;
 
-fn jerimum_imported(program: &Program) -> bool {
-    program.statements.iter().any(|statement| {
-        matches!(&statement.kind, StmtKind::Import(name) if name.eq_ignore_ascii_case("jerimum"))
-    })
-}
-
-fn missing_jerimum_import_diagnostic(
-    program: &Program,
-    analysis: &SourceLineAnalysis,
-) -> Option<SourceDiagnostic> {
-    if jerimum_imported(program) {
-        return None;
-    }
-    let call = analysis.call.as_ref()?;
-    if !catalog::is_jerimum_call_candidate(Language::Potigol, call) {
-        return None;
-    }
-    let confirmed_jerimum_call = match (call.receiver.as_deref(), call.member.as_str()) {
-        (Some("jogo"), "iniciar") => call.arguments.len() <= 6,
-        (Some("Desenho"), "incluir") => call.arguments.len() == 2,
-        (Some(receiver), "setColor" | "fillRect" | "drawString") => {
-            graphics_receiver_at_line(program, analysis.line, Some(receiver))
-        }
-        _ => false,
-    };
-    confirmed_jerimum_call.then(|| {
-        SourceDiagnostic::at_line(
-            SourceDiagnosticKind::StaticAnalysis,
-            "A chamada pertence à biblioteca Jerimum, mas ela não foi importada. Adicione `use \"jerimum\"` no início do arquivo.".to_owned(),
-            analysis.line,
-            analysis.column,
-        )
-    })
-}
-
-fn graphics_receiver_at_line(program: &Program, line: usize, receiver: Option<&str>) -> bool {
-    let Some(receiver) = receiver else {
-        return false;
-    };
-    program.statements.iter().any(|statement| {
-        let StmtKind::Function(function) = &statement.kind else {
-            return false;
+    #[test]
+    fn prepared_analysis_preserves_recovered_lines_and_diagnostics() {
+        let source = "valor = 3\n@\nescreva valor";
+        let prepared = PreparedProgram::new(source, &|| false);
+        let SourceLineAnalysisOutcome::Complete {
+            analysis: Some(output),
+            diagnostics,
+        } = prepared.analyze(source, 3)
+        else {
+            panic!("the output after the invalid token should be recoverable");
         };
-        let FunctionBody::Block(block) = &function.body else {
-            return false;
+        assert_eq!(output.construct, SourceConstruct::Output);
+        assert_eq!(output.line, 3);
+        assert_eq!(diagnostics.len(), 1);
+        assert_eq!(diagnostics[0].kind, SourceDiagnosticKind::Lexical);
+        assert_eq!(diagnostics[0].line, 2);
+        let SourceLineAnalysisOutcome::Complete {
+            analysis: None,
+            diagnostics: on_error,
+        } = prepared.analyze(source, 2)
+        else {
+            panic!("the invalid line should only expose its diagnostic");
         };
-        block.span.start.line <= line
-            && block.span.end.line >= line
-            && function.parameters.iter().any(|parameter| {
-                parameter.name == receiver
-                    && parameter.annotation.as_ref().is_some_and(|annotation| {
-                        matches!(
-                            &annotation.kind,
-                            TypeExprKind::Named(name, arguments)
-                                if name == "Graphics2D" && arguments.is_empty()
-                        )
-                    })
-            })
-    })
-}
+        assert_eq!(on_error, diagnostics);
+    }
 
-fn analyze_statements(
-    source: &str,
-    statements: &[Stmt],
-    line: usize,
-    jerimum_imported: bool,
-    type_info: Option<&TypeInfo>,
-) -> Option<SourceLineAnalysis> {
-    for statement in statements {
-        if statement.span.start.line == line {
-            let analysis = analyze_statement(source, statement, jerimum_imported, type_info);
-            if analysis.construct != SourceConstruct::Unrecognized {
-                return Some(analysis);
-            }
-        }
-        if let Some(analysis) =
-            analyze_nested_statement(source, statement, line, jerimum_imported, type_info)
-        {
-            return Some(analysis);
+    #[test]
+    fn prepared_analysis_uses_native_input_and_jerimum_facts() {
+        let source =
+            "use \"jerimum\"\nx = leia_inteiro\njogo.distancia(1, 2, 3, 4)\nobj.leia_inteiro()";
+        let prepared = PreparedProgram::new(source, &|| false);
+        let SourceLineAnalysisOutcome::Complete {
+            analysis: Some(input),
+            diagnostics,
+        } = prepared.analyze(source, 2)
+        else {
+            panic!("the input binding should be recognized");
+        };
+        assert!(diagnostics.is_empty());
+        assert_eq!(input.construct, SourceConstruct::Input);
+        assert_eq!(input.call.as_ref().unwrap().member, "leia_inteiro");
+
+        let SourceLineAnalysisOutcome::Complete {
+            analysis: Some(call),
+            diagnostics,
+        } = prepared.analyze(source, 3)
+        else {
+            panic!("the Jerimum call should be recognized");
+        };
+        assert!(diagnostics.is_empty());
+        let call = call.call.unwrap();
+        assert_eq!(call.member, "distancia");
+        assert_eq!(call.library.as_deref(), Some("jerimum"));
+
+        let SourceLineAnalysisOutcome::Complete {
+            analysis: Some(call),
+            diagnostics,
+        } = prepared.analyze(source, 4)
+        else {
+            panic!("the method should be recognized");
+        };
+        assert!(diagnostics.is_empty());
+        assert_eq!(call.construct, SourceConstruct::MethodCall);
+    }
+
+    #[test]
+    fn prepared_analysis_reports_missing_jerimum_import() {
+        let source = "Desenho.desenhe(g)";
+        let prepared = PreparedProgram::new(source, &|| false);
+        let SourceLineAnalysisOutcome::Complete {
+            analysis: Some(call),
+            diagnostics,
+        } = prepared.analyze(source, 1)
+        else {
+            panic!("the method should be recognized without the import");
+        };
+        assert_eq!(call.construct, SourceConstruct::MethodCall);
+        assert_eq!(diagnostics.len(), 1);
+        assert_eq!(diagnostics[0].kind, SourceDiagnosticKind::StaticAnalysis);
+        assert_eq!((diagnostics[0].line, diagnostics[0].column), (1, 1));
+        assert!(diagnostics[0].message.contains("use \"jerimum\""));
+    }
+
+    #[test]
+    fn cancelled_preparation_does_not_return_an_analysis() {
+        let source = "escreva 1";
+        let prepared = PreparedProgram::new(source, &|| true);
+        for line in 0..=2 {
+            assert_eq!(
+                prepared.analyze(source, line),
+                SourceLineAnalysisOutcome::Cancelled
+            );
         }
     }
-    None
-}
 
-fn analyze_nested_statement(
-    source: &str,
-    statement: &Stmt,
-    line: usize,
-    jerimum_imported: bool,
-    type_info: Option<&TypeInfo>,
-) -> Option<SourceLineAnalysis> {
-    match &statement.kind {
-        StmtKind::Function(function) => match &function.body {
-            FunctionBody::Block(block) => {
-                analyze_statements(source, &block.statements, line, jerimum_imported, type_info)
-            }
-            FunctionBody::Expression(expression) => (expression.span.start.line == line)
-                .then(|| analyze_expression(source, expression, jerimum_imported)),
-            FunctionBody::Abstract => None,
-        },
-        StmtKind::Block(block) => {
-            analyze_statements(source, &block.statements, line, jerimum_imported, type_info)
+    #[test]
+    fn revisited_lines_reuse_bounded_prepared_results() {
+        let source = "escreva 1\nescreva 2\nescreva 3\nescreva 4\nescreva 5\nescreva 6\nescreva 7\nescreva 8\nescreva 9";
+        let prepared = PreparedProgram::new(source, &|| false);
+        for line in 1..=9 {
+            assert_eq!(
+                prepared.analyze(source, line),
+                prepared.analyze_uncached(source, line)
+            );
         }
-        StmtKind::While { body, .. } | StmtKind::For { body, .. } => {
-            analyze_statements(source, &body.statements, line, jerimum_imported, type_info)
-        }
-        StmtKind::Expression(expression) => {
-            expression.nested_block_at_line(line).and_then(|block| {
-                analyze_statements(source, &block.statements, line, jerimum_imported, type_info)
-            })
-        }
-        _ => None,
-    }
-}
-
-trait ExpressionBlocks {
-    fn nested_block_at_line(&self, line: usize) -> Option<&Block>;
-}
-
-impl ExpressionBlocks for Expr {
-    fn nested_block_at_line(&self, line: usize) -> Option<&Block> {
-        match &self.kind {
-            ExprKind::Conditional {
-                then_branch,
-                else_branch,
-                ..
-            } => {
-                if then_branch.span.start.line <= line && then_branch.span.end.line >= line {
-                    Some(then_branch)
-                } else {
-                    else_branch.as_ref().filter(|block| {
-                        block.span.start.line <= line && block.span.end.line >= line
-                    })
-                }
-            }
-            ExprKind::While { body, .. } | ExprKind::For { body, .. } | ExprKind::Block(body) => {
-                (body.span.start.line <= line && body.span.end.line >= line).then_some(body)
-            }
-            _ => None,
-        }
-    }
-}
-
-fn analyze_statement(
-    source: &str,
-    statement: &Stmt,
-    jerimum_imported: bool,
-    type_info: Option<&TypeInfo>,
-) -> SourceLineAnalysis {
-    let line = statement.span.start.line;
-    let column = statement.span.start.column;
-    let mut analysis = empty_analysis(line, column, SourceConstruct::Unrecognized);
-    match &statement.kind {
-        StmtKind::Binding {
-            pattern,
-            annotation,
-            mutable,
-            value,
-        } => {
-            let input_call = call_in_expression(source, value, jerimum_imported);
-            analysis.construct = if input_call.as_ref().is_some_and(is_potigol_input) {
-                SourceConstruct::Input
-            } else {
-                SourceConstruct::VariableDeclaration
-            };
-            analysis.variables = pattern_symbols(pattern, annotation.as_ref(), *mutable, type_info);
-            analysis.call = input_call;
-        }
-        StmtKind::Assignment { target, value } => {
-            analysis.call = call_in_expression(source, value, jerimum_imported);
-            if let Some(call) = &analysis.call
-                && is_potigol_input(call)
-            {
-                analysis.construct = SourceConstruct::Input;
-                analysis.name = Some(call.member.clone());
-            } else {
-                analysis.construct = SourceConstruct::Assignment;
-                analysis.name = expression_path(target);
-            }
-        }
-        StmtKind::Function(function) => {
-            analysis.construct = SourceConstruct::Function;
-            analysis.name = Some(function.name.clone());
-            analysis.return_type = function.return_type.as_ref().map(type_name);
-            analysis.parameters = function
-                .parameters
-                .iter()
-                .map(|parameter| SourceSymbol {
-                    name: parameter.name.clone(),
-                    type_name: parameter
-                        .annotation
-                        .as_ref()
-                        .map(type_name)
-                        .unwrap_or_else(|| "?".to_owned()),
-                    is_constant: !parameter.mutable,
-                    by_reference: false,
-                    dimensions: Vec::new(),
-                    initializer: None,
-                })
-                .collect();
-        }
-        StmtKind::Type(_) | StmtKind::TypeAlias { .. } => {}
-        StmtKind::Import(library) => {
-            analysis.construct = SourceConstruct::Import;
-            analysis.name = Some(library.clone());
-        }
-        StmtKind::Block(block) => {
-            analysis.construct = SourceConstruct::Unrecognized;
-            if let Some(nested) =
-                analyze_statements(source, &block.statements, line, jerimum_imported, type_info)
-            {
-                return nested;
-            }
-        }
-        StmtKind::Output { newline, .. } => {
-            analysis.construct = SourceConstruct::Output;
-            analysis.name = Some(if *newline { "escreva" } else { "imprima" }.to_owned());
-        }
-        StmtKind::Return(_) => analysis.construct = SourceConstruct::Return,
-        StmtKind::While { .. } => {
-            analysis.construct = SourceConstruct::Loop;
-            analysis.name = Some("enquanto".to_owned());
-        }
-        StmtKind::For { .. } => {
-            analysis.construct = SourceConstruct::Loop;
-            analysis.name = Some("para".to_owned());
-        }
-        StmtKind::Expression(expression) => {
-            analysis = analyze_expression(source, expression, jerimum_imported);
-        }
-    }
-    analysis
-}
-
-fn analyze_expression(
-    source: &str,
-    expression: &Expr,
-    jerimum_imported: bool,
-) -> SourceLineAnalysis {
-    let mut analysis = empty_analysis(
-        expression.span.start.line,
-        expression.span.start.column,
-        SourceConstruct::Unrecognized,
-    );
-    match &expression.kind {
-        ExprKind::Call { callee, .. } => {
-            let call = make_call(source, expression, callee, jerimum_imported);
-            let is_input = is_potigol_input(&call);
-            analysis.construct = if is_input {
-                SourceConstruct::Input
-            } else if call.receiver.is_some() {
-                SourceConstruct::MethodCall
-            } else {
-                SourceConstruct::Call
-            };
-            if is_input {
-                analysis.name = Some(call.member.clone());
-            }
-            analysis.call = Some(call);
-        }
-        ExprKind::Conditional { .. } => {
-            analysis.construct = SourceConstruct::Decision;
-            analysis.name = Some("se".to_owned());
-        }
-        ExprKind::While { .. } => {
-            analysis.construct = SourceConstruct::Loop;
-            analysis.name = Some("enquanto".to_owned());
-        }
-        ExprKind::For { .. } => {
-            analysis.construct = SourceConstruct::Loop;
-            analysis.name = Some("para".to_owned());
-        }
-        _ => {}
-    }
-    analysis
-}
-
-fn call_in_expression(
-    source: &str,
-    expression: &Expr,
-    jerimum_imported: bool,
-) -> Option<SourceCall> {
-    match &expression.kind {
-        ExprKind::Call { callee, .. } => {
-            Some(make_call(source, expression, callee, jerimum_imported))
-        }
-        ExprKind::Binary { left, right, .. } => call_in_expression(source, left, jerimum_imported)
-            .or_else(|| call_in_expression(source, right, jerimum_imported)),
-        ExprKind::Unary { operand, .. } => call_in_expression(source, operand, jerimum_imported),
-        ExprKind::Member { receiver, .. } | ExprKind::Index { receiver, .. } => {
-            call_in_expression(source, receiver, jerimum_imported)
-        }
-        ExprKind::Conditional {
-            condition,
-            then_branch,
-            else_branch,
-        } => call_in_expression(source, condition, jerimum_imported)
-            .or_else(|| {
-                then_branch
-                    .statements
-                    .iter()
-                    .find_map(|statement| call_in_statement(source, statement, jerimum_imported))
-            })
-            .or_else(|| {
-                else_branch.as_ref().and_then(|block| {
-                    block.statements.iter().find_map(|statement| {
-                        call_in_statement(source, statement, jerimum_imported)
-                    })
-                })
-            }),
-        _ => None,
-    }
-}
-
-fn call_in_statement(source: &str, statement: &Stmt, jerimum_imported: bool) -> Option<SourceCall> {
-    match &statement.kind {
-        StmtKind::Expression(expression)
-        | StmtKind::Output {
-            value: expression, ..
-        }
-        | StmtKind::Return(Some(expression)) => {
-            call_in_expression(source, expression, jerimum_imported)
-        }
-        StmtKind::Binding { value, .. } | StmtKind::Assignment { value, .. } => {
-            call_in_expression(source, value, jerimum_imported)
-        }
-        _ => None,
-    }
-}
-
-fn make_call(source: &str, expression: &Expr, callee: &Expr, jerimum_imported: bool) -> SourceCall {
-    let path = expression_path(callee).unwrap_or_else(|| "?".to_owned());
-    let (receiver, member) = path
-        .rsplit_once('.')
-        .map_or((None, path.as_str()), |(receiver, member)| {
-            (Some(receiver.to_owned()), member)
-        });
-    let library = (jerimum_imported
-        && matches!(
-            (receiver.as_deref(), member),
-            (Some("jogo"), "iniciar") | (Some("Desenho"), "incluir")
-        ))
-    .then(|| "jerimum".to_owned());
-    source_call(
-        source,
-        expression.span.start.line,
-        expression.span.start.column,
-        receiver,
-        member,
-        library,
-    )
-}
-
-fn expression_path(expression: &Expr) -> Option<String> {
-    match &expression.kind {
-        ExprKind::Identifier(name) => Some(name.clone()),
-        ExprKind::Member { receiver, name } => {
-            Some(format!("{}.{}", expression_path(receiver)?, name))
-        }
-        _ => None,
-    }
-}
-
-fn is_potigol_input(call: &SourceCall) -> bool {
-    matches!(
-        call.member.as_str(),
-        "leia_inteiro"
-            | "leia_real"
-            | "leia_numero"
-            | "leia_número"
-            | "leia_texto"
-            | "leia_caractere"
-            | "leia_logico"
-            | "leia_inteiros"
-            | "leia_reais"
-            | "leia_numeros"
-            | "leia_números"
-            | "leia_textos"
-    )
-}
-
-fn pattern_symbols(
-    pattern: &Pattern,
-    annotation: Option<&TypeExpr>,
-    mutable: bool,
-    type_info: Option<&TypeInfo>,
-) -> Vec<SourceSymbol> {
-    match &pattern.kind {
-        PatternKind::Binding(name) => vec![SourceSymbol {
-            name: name.clone(),
-            type_name: annotation
-                .map(type_name)
-                .or_else(|| {
-                    type_info
-                        .and_then(|type_info| type_info.type_of(pattern.id))
-                        .map(inferred_type_name)
-                })
-                .unwrap_or_else(|| "?".to_owned()),
-            is_constant: !mutable,
-            by_reference: false,
-            dimensions: Vec::<SourceDimension>::new(),
-            initializer: None,
-        }],
-        PatternKind::Tuple(patterns) | PatternKind::List(patterns) => patterns
-            .iter()
-            .flat_map(|pattern| pattern_symbols(pattern, annotation, mutable, type_info))
-            .collect(),
-        PatternKind::Constructor { fields, .. } => fields
-            .iter()
-            .flat_map(|pattern| pattern_symbols(pattern, annotation, mutable, type_info))
-            .collect(),
-        _ => Vec::new(),
-    }
-}
-
-fn inferred_type_name(value_type: &ValueType) -> String {
-    match value_type {
-        ValueType::Variable(_) => "?".to_owned(),
-        ValueType::Option(inner) => format!("Option[{}]", inferred_type_name(inner)),
-        ValueType::List(inner) => format!("Lista[{}]", inferred_type_name(inner)),
-        ValueType::MutableList(inner) => format!("Vetor[{}]", inferred_type_name(inner)),
-        ValueType::Tuple(items) => format!(
-            "({})",
-            items
-                .iter()
-                .map(inferred_type_name)
-                .collect::<Vec<_>>()
-                .join(", ")
-        ),
-        ValueType::Function(arguments, result) => format!(
-            "({}) -> {}",
-            arguments
-                .iter()
-                .map(inferred_type_name)
-                .collect::<Vec<_>>()
-                .join(", "),
-            inferred_type_name(result)
-        ),
-        value_type => value_type.to_string(),
-    }
-}
-
-fn type_name(type_expr: &TypeExpr) -> String {
-    match &type_expr.kind {
-        TypeExprKind::Named(name, arguments) if arguments.is_empty() => name.clone(),
-        TypeExprKind::Named(name, arguments) => format!(
-            "{}[{}]",
-            name,
-            arguments
-                .iter()
-                .map(type_name)
-                .collect::<Vec<_>>()
-                .join(", ")
-        ),
-        TypeExprKind::Tuple(items) => format!(
-            "({})",
-            items.iter().map(type_name).collect::<Vec<_>>().join(", ")
-        ),
-        TypeExprKind::Function(arguments, result) => format!(
-            "({}) -> {}",
-            arguments
-                .iter()
-                .map(type_name)
-                .collect::<Vec<_>>()
-                .join(", "),
-            type_name(result)
-        ),
-    }
-}
-
-fn empty_analysis(line: usize, column: usize, construct: SourceConstruct) -> SourceLineAnalysis {
-    SourceLineAnalysis {
-        line,
-        column,
-        construct,
-        name: None,
-        return_type: None,
-        parameters: Vec::new(),
-        variables: Vec::new(),
-        call: None,
+        assert_eq!(prepared.lines.borrow().len(), CACHED_LINES);
+        assert!(!prepared.lines.borrow().iter().any(|(line, _)| *line == 1));
+        let _ = prepared.analyze(source, 3);
+        assert_eq!(
+            prepared.lines.borrow().front().map(|entry| entry.0),
+            Some(3)
+        );
     }
 }
 
 #[cfg(test)]
 #[path = "../../../tests/learning/potigol_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "learning_tests.rs"]
+mod structure_tests;

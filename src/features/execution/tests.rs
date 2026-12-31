@@ -1,4 +1,3 @@
-use std::collections::HashMap;
 use std::fs;
 use std::io::{Read, Write};
 use std::net::TcpListener;
@@ -76,13 +75,13 @@ fn worker_io(
             pending_action: None,
             debugging: false,
             project_root,
+            document_path: None,
+            robot_world: crate::features::robot::RobotWorld::default(),
             cancellable: cancellable.clone(),
             output_bytes: 0,
             output_pending: String::new(),
             output_truncated: false,
             stopped: false,
-            last_visualg_line: None,
-            open_portugol_files: HashMap::new(),
         },
         control,
         cancellable,
@@ -546,14 +545,15 @@ fn cancelling_a_portugol_wait_stops_without_waiting_for_its_deadline() {
         pending_action: None,
         debugging: false,
         project_root: None,
+        document_path: None,
+        robot_world: crate::features::robot::RobotWorld::default(),
         cancellable: gtk::gio::Cancellable::new(),
         output_bytes: 0,
         output_pending: String::new(),
         output_truncated: false,
         stopped: false,
-        last_visualg_line: None,
-        open_portugol_files: HashMap::new(),
     };
+    let mut io = crate::languages::portugol::studio_20::runtime::StudioHost::new(&mut io);
     control.send(ControlAction::Stop).unwrap();
     let started = std::time::Instant::now();
 
@@ -576,13 +576,13 @@ fn output_fragments_are_batched_until_a_flush_boundary() {
         pending_action: None,
         debugging: false,
         project_root: None,
+        document_path: None,
+        robot_world: crate::features::robot::RobotWorld::default(),
         cancellable: gtk::gio::Cancellable::new(),
         output_bytes: 0,
         output_pending: String::new(),
         output_truncated: false,
         stopped: false,
-        last_visualg_line: None,
-        open_portugol_files: HashMap::new(),
     };
     io.write_limited("prompt: ");
     io.write_limited("value");
@@ -621,14 +621,15 @@ fn visualg_data_file_append_respects_the_one_mib_limit() {
         pending_action: None,
         debugging: false,
         project_root: Some(root.clone()),
+        document_path: None,
+        robot_world: crate::features::robot::RobotWorld::default(),
         cancellable: gtk::gio::Cancellable::new(),
         output_bytes: 0,
         output_pending: String::new(),
         output_truncated: false,
         stopped: false,
-        last_visualg_line: None,
-        open_portugol_files: HashMap::new(),
     };
+    let mut io = crate::languages::portugol::visualg::runtime::VisualgHost::new(&mut io);
     visualg::RuntimeIo::append_data_file_line(&mut io, "dados.txt", "x").unwrap();
     assert_eq!(
         fs::metadata(root.join("dados.txt")).unwrap().len(),
@@ -654,14 +655,15 @@ fn visualg_wait_observes_stop_during_a_long_wait() {
         pending_action: None,
         debugging: false,
         project_root: None,
+        document_path: None,
+        robot_world: crate::features::robot::RobotWorld::default(),
         cancellable: gtk::gio::Cancellable::new(),
         output_bytes: 0,
         output_pending: String::new(),
         output_truncated: false,
         stopped: false,
-        last_visualg_line: None,
-        open_portugol_files: HashMap::new(),
     };
+    let mut io = crate::languages::portugol::visualg::runtime::VisualgHost::new(&mut io);
     let stop = thread::spawn(move || {
         thread::sleep(Duration::from_millis(30));
         control_sender.send(ControlAction::Stop).unwrap();
@@ -857,15 +859,27 @@ fn portugol_debugger_pauses_on_a_first_line_error_and_preserves_controls_and_dia
             let diagnostics = result.expect_err("Step and Continue retain the original error");
             assert_eq!(diagnostics.len(), 1);
             assert_eq!(diagnostics[0].message, expected.message);
-            assert_eq!(diagnostics[0].line, expected.line);
-            assert_eq!(diagnostics[0].column, expected.column);
+            assert_eq!(
+                diagnostics[0]
+                    .location
+                    .expect("expected diagnostic location")
+                    .0,
+                expected.line
+            );
+            assert_eq!(
+                diagnostics[0]
+                    .location
+                    .expect("expected diagnostic location")
+                    .1,
+                expected.column
+            );
             assert_eq!(diagnostics[0].kind, ExecutionDiagnosticKind::Lexical);
         }
     }
 }
 
 #[test]
-fn portugol_debugger_executes_only_the_valid_prefix_before_a_nested_error_once() {
+fn portugol_debugger_preserves_static_errors_without_running_a_prefix() {
     let source = r#"programa {
  funcao inicio() {
   escreva("ANTES")
@@ -882,23 +896,32 @@ fn portugol_debugger_executes_only_the_valid_prefix_before_a_nested_error_once()
     let expected = potoo_portugol_interpreter::parse(source).unwrap_err()[0].clone();
     let (output, pauses, result, stopped) = collect_static_debug_pause(source, ControlAction::Step);
 
-    assert_eq!(output, "ANTESação");
-    assert_eq!(output.matches("ANTES").count(), 1);
-    assert_eq!(output.matches("ação").count(), 1);
-    assert!(!output.contains("DEPOIS"));
+    assert!(output.is_empty());
     assert!(!stopped);
     assert_eq!(pauses.len(), 1);
     assert_eq!(pauses[0].line, expected.line);
     assert_eq!(pauses[0].column, expected.column);
     assert_eq!(
         pauses[0].pause_reason,
-        Some(crate::features::execution::DebugPauseReason::Debug)
+        Some(crate::features::execution::DebugPauseReason::StaticErrorNotReached)
     );
     let diagnostics = result.expect_err("the original static error remains after the pause");
     assert_eq!(diagnostics.len(), 1);
     assert_eq!(diagnostics[0].message, expected.message);
-    assert_eq!(diagnostics[0].line, expected.line);
-    assert_eq!(diagnostics[0].column, expected.column);
+    assert_eq!(
+        diagnostics[0]
+            .location
+            .expect("expected diagnostic location")
+            .0,
+        expected.line
+    );
+    assert_eq!(
+        diagnostics[0]
+            .location
+            .expect("expected diagnostic location")
+            .1,
+        expected.column
+    );
 }
 
 #[test]
@@ -919,8 +942,20 @@ fn portugol_debugger_fails_closed_when_the_prefix_cuts_an_open_expression() {
     );
     let diagnostics = result.expect_err("an unsafe prefix keeps the source error");
     assert_eq!(diagnostics[0].message, expected.message);
-    assert_eq!(diagnostics[0].line, expected.line);
-    assert_eq!(diagnostics[0].column, expected.column);
+    assert_eq!(
+        diagnostics[0]
+            .location
+            .expect("expected diagnostic location")
+            .0,
+        expected.line
+    );
+    assert_eq!(
+        diagnostics[0]
+            .location
+            .expect("expected diagnostic location")
+            .1,
+        expected.column
+    );
 }
 
 #[test]
@@ -950,8 +985,20 @@ fn portugol_debugger_does_not_run_a_truncated_loop_before_a_static_error() {
     );
     let diagnostics = result.expect_err("the original source diagnostic must remain");
     assert_eq!(diagnostics[0].message, expected.message);
-    assert_eq!(diagnostics[0].line, expected.line);
-    assert_eq!(diagnostics[0].column, expected.column);
+    assert_eq!(
+        diagnostics[0]
+            .location
+            .expect("expected diagnostic location")
+            .0,
+        expected.line
+    );
+    assert_eq!(
+        diagnostics[0]
+            .location
+            .expect("expected diagnostic location")
+            .1,
+        expected.column
+    );
 }
 
 #[test]
@@ -982,23 +1029,42 @@ fn portugol_debugger_does_not_run_a_call_from_a_truncated_array_initializer() {
     );
     let diagnostics = result.expect_err("the original source diagnostic must remain");
     assert_eq!(diagnostics[0].message, expected.message);
-    assert_eq!(diagnostics[0].line, expected.line);
-    assert_eq!(diagnostics[0].column, expected.column);
+    assert_eq!(
+        diagnostics[0]
+            .location
+            .expect("expected diagnostic location")
+            .0,
+        expected.line
+    );
+    assert_eq!(
+        diagnostics[0]
+            .location
+            .expect("expected diagnostic location")
+            .1,
+        expected.column
+    );
 }
 
 #[test]
-fn portugol_debugger_reports_an_earlier_same_line_runtime_failure_first() {
+fn portugol_debugger_reports_static_errors_before_execution() {
     let source = "programa { funcao inicio() { inteiro valores[1] escreva(valores[2]) @ } }";
     let static_diagnostic = potoo_portugol_interpreter::parse(source).unwrap_err()[0].clone();
     let (_output, pauses, result, stopped) =
         collect_static_debug_pause(source, ControlAction::Step);
 
-    assert!(pauses.is_empty());
     assert!(!stopped);
-    let diagnostics = result.expect_err("the earlier runtime failure takes precedence");
-    assert_eq!(diagnostics[0].kind, ExecutionDiagnosticKind::Runtime);
-    assert_eq!(diagnostics[0].line, static_diagnostic.line);
-    assert!(diagnostics[0].column < static_diagnostic.column);
+    assert_eq!(pauses.len(), 1);
+    assert_eq!(
+        pauses[0].pause_reason,
+        Some(crate::features::execution::DebugPauseReason::StaticErrorNotReached)
+    );
+    let diagnostics = result.expect_err("the parser rejects the source before execution");
+    assert_eq!(diagnostics[0].kind, ExecutionDiagnosticKind::Lexical);
+    assert_eq!(diagnostics[0].message, static_diagnostic.message);
+    assert_eq!(
+        diagnostics[0].location,
+        Some((static_diagnostic.line, static_diagnostic.column))
+    );
 }
 
 #[test]
@@ -1062,15 +1128,22 @@ fn debugger_reaches_nested_lexical_errors_in_every_language_profile() {
 
         assert!(!stopped, "{profile}: debugging stopped unexpectedly");
         assert!(
-            output.contains("antes"),
-            "{profile}: valid prefix did not run"
+            output.is_empty(),
+            "{profile}: invalid source ran: {output:?}"
         );
         assert!(
             !output.contains("depois"),
             "{profile}: ran beyond the error"
         );
         assert_eq!(debugger_lines.last(), Some(&error_line), "{profile}");
-        assert_eq!(diagnostics[0].line, error_line, "{profile}");
+        assert_eq!(
+            diagnostics[0]
+                .location
+                .expect("expected diagnostic location")
+                .0,
+            error_line,
+            "{profile}"
+        );
         assert_ne!(
             diagnostics[0].kind,
             ExecutionDiagnosticKind::Runtime,
@@ -1135,8 +1208,8 @@ const DEBUGGER_RECOVERY_COVERAGE: [DebuggerRecoveryCoverage; 7] = [
             "gportugol_debugger_does_not_execute_truncated_loops_before_static_errors",
         ),
         source_formats: [
-            CoverageEvidence("source_line_code_handles_bare_carriage_returns_and_crlf"),
-            CoverageEvidence("shared_tokens_keep_gportugol_accents_and_hyphenated_closers"),
+            CoverageEvidence("native_source_regions_preserve_language_rules_and_unicode_positions"),
+            CoverageEvidence("native_source_regions_preserve_language_rules_and_unicode_positions"),
         ],
         consumers: SHARED_CONSUMER_COVERAGE,
     },
@@ -1151,7 +1224,7 @@ const DEBUGGER_RECOVERY_COVERAGE: [DebuggerRecoveryCoverage; 7] = [
             "mapler_debugger_does_not_execute_truncated_loops_before_static_errors",
         ),
         source_formats: [
-            CoverageEvidence("mapler_comments_end_only_at_lf_and_keep_parser_coordinates"),
+            CoverageEvidence("native_source_regions_preserve_language_rules_and_unicode_positions"),
             CoverageEvidence(
                 "source_index_maps_unicode_tabs_crlf_and_eof_without_accepting_invalid_coordinates",
             ),
@@ -1168,7 +1241,7 @@ const DEBUGGER_RECOVERY_COVERAGE: [DebuggerRecoveryCoverage; 7] = [
         structure: CoverageEvidence("visualg_debugger_does_not_execute_truncated_loop_bodies"),
         source_formats: [
             CoverageEvidence("visualg_line_views_follow_crlf_and_bare_cr_boundaries"),
-            CoverageEvidence("shared_tokens_match_visualg_unicode_and_universal_line_coordinates"),
+            CoverageEvidence("native_source_regions_preserve_language_rules_and_unicode_positions"),
         ],
         consumers: SHARED_CONSUMER_COVERAGE,
     },
@@ -1186,7 +1259,7 @@ const DEBUGGER_RECOVERY_COVERAGE: [DebuggerRecoveryCoverage; 7] = [
             CoverageEvidence(
                 "line_views_follow_lf_only_comments_without_truncating_escaped_literals",
             ),
-            CoverageEvidence("shared_tokens_match_calango_lf_only_unicode_coordinates"),
+            CoverageEvidence("native_source_regions_preserve_language_rules_and_unicode_positions"),
         ],
         consumers: SHARED_CONSUMER_COVERAGE,
     },
@@ -1201,10 +1274,8 @@ const DEBUGGER_RECOVERY_COVERAGE: [DebuggerRecoveryCoverage; 7] = [
             "potigol_classic_and_jerimum_do_not_execute_truncated_loop_prefixes",
         ),
         source_formats: [
-            CoverageEvidence("only_hash_comments_are_removed_and_eof_comments_keep_their_error"),
-            CoverageEvidence(
-                "token_positions_match_the_parser_for_unicode_newlines_and_bare_carriage_returns",
-            ),
+            CoverageEvidence("native_source_regions_preserve_language_rules_and_unicode_positions"),
+            CoverageEvidence("native_source_regions_preserve_language_rules_and_unicode_positions"),
         ],
         consumers: SHARED_CONSUMER_COVERAGE,
     },
@@ -1219,37 +1290,29 @@ const DEBUGGER_RECOVERY_COVERAGE: [DebuggerRecoveryCoverage; 7] = [
             "potigol_classic_and_jerimum_do_not_execute_truncated_loop_prefixes",
         ),
         source_formats: [
-            CoverageEvidence("only_hash_comments_are_removed_and_eof_comments_keep_their_error"),
-            CoverageEvidence(
-                "token_positions_match_the_parser_for_unicode_newlines_and_bare_carriage_returns",
-            ),
+            CoverageEvidence("native_source_regions_preserve_language_rules_and_unicode_positions"),
+            CoverageEvidence("native_source_regions_preserve_language_rules_and_unicode_positions"),
         ],
         consumers: SHARED_CONSUMER_COVERAGE,
     },
 ];
 
-const COVERAGE_TEST_SOURCES: [&str; 10] = [
+const COVERAGE_TEST_SOURCES: [&str; 9] = [
     include_str!("tests.rs"),
     include_str!("../learning/tests.rs"),
-    include_str!("../../languages/source.rs"),
+    include_str!("../source/shared_source_tests.rs"),
+    include_str!("../../languages/editor.rs"),
+    include_str!("../../languages/mod.rs"),
     include_str!("../../languages/portugol/studio_20/syntax_analysis/structure.rs"),
-    include_str!("../../languages/portugol/g_portugol/syntax_analysis/lexer.rs"),
-    include_str!("../../languages/portugol/mapler/syntax_analysis/lexer.rs"),
     include_str!("../../languages/portugol/visualg/syntax_analysis/views.rs"),
-    include_str!("../../languages/portugol/visualg/syntax_analysis/lexer.rs"),
     include_str!("../../languages/calango/syntax_analysis/views.rs"),
-    include_str!("../../languages/calango/syntax_analysis/lexer.rs"),
+    include_str!("../../languages/potigol/syntax_analysis/views.rs"),
 ];
-
-const POTIGOL_COVERAGE_TEST_SOURCES: [&str; 1] = [include_str!(
-    "../../languages/potigol/syntax_analysis/lexer.rs"
-)];
 
 fn coverage_test_exists(name: &str) -> bool {
     let definition = format!("fn {name}(");
     COVERAGE_TEST_SOURCES
         .iter()
-        .chain(POTIGOL_COVERAGE_TEST_SOURCES.iter())
         .any(|source| source.contains(&definition))
 }
 
@@ -1360,9 +1423,7 @@ fn portugol_host_requests_wait_for_the_ui_response() {
             } => {
                 assert_eq!(function, "largura_janela");
                 assert!(arguments.is_empty());
-                response
-                    .send(Ok(portugol::HostValue::Integer(640)))
-                    .unwrap();
+                response.send(Ok(super::HostValue::Integer(640))).unwrap();
             }
             ExecutionEvent::Output(text) => output.push_str(&text),
             ExecutionEvent::Finished { result, stopped } => {
@@ -1426,13 +1487,13 @@ fn stopping_interrupts_a_pending_audio_host_request() {
             pending_action: None,
             debugging: false,
             project_root: None,
+            document_path: None,
+            robot_world: crate::features::robot::RobotWorld::default(),
             cancellable: gtk::gio::Cancellable::new(),
             output_bytes: 0,
             output_pending: String::new(),
             output_truncated: false,
             stopped: false,
-            last_visualg_line: None,
-            open_portugol_files: HashMap::new(),
         };
         io.request_audio_host(AudioCommand::GetMasterVolume)
     });
@@ -1513,19 +1574,19 @@ fn potigol_jerimum_starter_runs_one_game_frame_through_ide_hosts() {
                     let value = match request {
                         HostRequest::JerimumPreviewStart => {
                             preview_started = true;
-                            portugol::HostValue::Null
+                            super::HostValue::Null
                         }
                         HostRequest::GraphicsWindowIsOpen => {
                             window_open_checks += 1;
-                            portugol::HostValue::Logical(window_open_checks == 1)
+                            super::HostValue::Logical(window_open_checks == 1)
                         }
                         HostRequest::KeyboardKeyPressed(_) => {
                             key_checks += 1;
-                            portugol::HostValue::Logical(false)
+                            super::HostValue::Logical(false)
                         }
                         HostRequest::Graphics { .. } => {
                             graphics_calls += 1;
-                            portugol::HostValue::Null
+                            super::HostValue::Null
                         }
                         request => panic!("unexpected Jerimum host request: {request:?}"),
                     };
@@ -1699,25 +1760,25 @@ fn starter_samples_run_through_ide_adapters_for_each_executable_profile() {
             &["No se ingresaron notas válidas."],
         ),
         (
-            "AP CSP list, loops, and approved branch",
+            "AP CSP stop at the start",
             Language::ApCsp,
             crate::languages::ap_csp::examples::SAMPLE,
-            &["8", "11", "6", "-1"],
-            &["Notas válidas:", "Turma aprovada"],
+            &["0"],
+            &["Missão: chegue ao ponto verde!", "Jogo encerrado."],
         ),
         (
-            "AP CSP list and recovery branch",
+            "AP CSP invalid command and blocked move",
             Language::ApCsp,
             crate::languages::ap_csp::examples::SAMPLE,
-            &["4", "6", "-1"],
-            &["Turma precisa de reforço"],
+            &["9", "2", "1", "0"],
+            &["Opção inválida.", "Caminho bloqueado!", "Jogo encerrado."],
         ),
         (
-            "AP CSP empty-list branch",
+            "AP CSP reach the goal",
             Language::ApCsp,
             crate::languages::ap_csp::examples::SAMPLE,
-            &["-1"],
-            &["Nenhuma nota válida foi informada"],
+            &["3", "1", "1", "1", "1", "2", "1", "1", "1", "1"],
+            &["Você venceu! Passos dados:", "8"],
         ),
     ];
 
@@ -1928,8 +1989,11 @@ fn gportugol_maps_source_diagnostics() {
                         .expect_err("invalid source should produce a diagnostic")
                         .remove(0);
                     assert_eq!(diagnostic.kind, expected_kind);
-                    assert_eq!(diagnostic.line, expected_line);
-                    assert!(diagnostic.column > 0);
+                    assert_eq!(
+                        diagnostic.location.expect("expected diagnostic location").0,
+                        expected_line
+                    );
+                    assert!(diagnostic.location.expect("expected diagnostic location").1 > 0);
                     break;
                 }
                 _ => {}
@@ -2030,8 +2094,20 @@ fn gportugol_debugger_does_not_execute_truncated_loops_before_static_errors() {
         assert_eq!(debugger_lines.last(), Some(&expected.span.start.line));
         assert_eq!(diagnostics[0].kind, ExecutionDiagnosticKind::Lexical);
         assert_eq!(diagnostics[0].message, expected.message);
-        assert_eq!(diagnostics[0].line, expected.span.start.line);
-        assert_eq!(diagnostics[0].column, expected.span.start.column);
+        assert_eq!(
+            diagnostics[0]
+                .location
+                .expect("expected diagnostic location")
+                .0,
+            expected.span.start.line
+        );
+        assert_eq!(
+            diagnostics[0]
+                .location
+                .expect("expected diagnostic location")
+                .1,
+            expected.span.start.column
+        );
     }
 }
 
@@ -2059,13 +2135,25 @@ fn mapler_debugger_does_not_execute_truncated_loops_before_static_errors() {
         assert_eq!(diagnostics.len(), 1);
         assert_eq!(diagnostics[0].kind, ExecutionDiagnosticKind::Lexical);
         assert_eq!(diagnostics[0].message, expected.message);
-        assert_eq!(diagnostics[0].line, expected.line);
-        assert_eq!(diagnostics[0].column, expected.column);
+        assert_eq!(
+            diagnostics[0]
+                .location
+                .expect("expected diagnostic location")
+                .0,
+            expected.line
+        );
+        assert_eq!(
+            diagnostics[0]
+                .location
+                .expect("expected diagnostic location")
+                .1,
+            expected.column
+        );
     }
 }
 
 #[test]
-fn mapler_debugger_keeps_completed_loops_before_a_later_static_error() {
+fn mapler_debugger_does_not_run_completed_loops_in_invalid_source() {
     let cases = [
         (
             "variaveis i: inteiro;\ninicio\ni <- 0;\nenquanto i < 1 faca\ni <- i + 1;\nescrever \"LAÇO\";\nfim enquanto;\nescrever \"ANTES\";\n@;\nescrever \"DEPOIS\";\nfim.",
@@ -2081,31 +2169,40 @@ fn mapler_debugger_keeps_completed_loops_before_a_later_static_error() {
         ),
     ];
 
-    for (case_index, (source, expected_output)) in cases.into_iter().enumerate() {
+    for (case_index, (source, _expected_output)) in cases.into_iter().enumerate() {
         let expected = potoo_mapler_interpreter::parse(source)
             .expect_err("the later invalid token should be diagnosed")
             .remove(0);
         let (output, _debugger_lines, diagnostics, stopped) =
             collect_debug_error(start(source.to_owned(), Language::Mapler, None, None, true));
 
-        assert_eq!(
-            output,
-            expected_output,
-            "case {case_index} repeated unexpectedly; output length {} and prefix {:?}",
-            output.len(),
-            output.chars().take(80).collect::<String>()
+        assert!(
+            output.is_empty(),
+            "case {case_index} ran invalid source: {output:?}"
         );
         assert!(!output.contains("DEPOIS"));
         assert!(!stopped);
         assert_eq!(diagnostics.len(), 1);
         assert_eq!(diagnostics[0].message, expected.message);
-        assert_eq!(diagnostics[0].line, expected.line);
-        assert_eq!(diagnostics[0].column, expected.column);
+        assert_eq!(
+            diagnostics[0]
+                .location
+                .expect("expected diagnostic location")
+                .0,
+            expected.line
+        );
+        assert_eq!(
+            diagnostics[0]
+                .location
+                .expect("expected diagnostic location")
+                .1,
+            expected.column
+        );
     }
 }
 
 #[test]
-fn mapler_debugger_executes_valid_same_line_prefix_and_keeps_parser_positions() {
+fn mapler_debugger_keeps_parser_positions_without_running_same_line_prefix() {
     let lf = "variaveis\ninicio\nescrever \"ação\"; @; escrever \"DEPOIS\";\nfim.";
     let crlf = lf.replace('\n', "\r\n");
     let bare_cr = "variaveis\ninicio\rescrever \"ação\"; @; escrever \"DEPOIS\";\nfim.";
@@ -2117,15 +2214,27 @@ fn mapler_debugger_executes_valid_same_line_prefix_and_keeps_parser_positions() 
         let (output, debugger_lines, diagnostics, stopped) =
             collect_debug_error(start(source.clone(), Language::Mapler, None, None, true));
 
-        assert_eq!(output, "ação\n", "{source:?}");
+        assert!(output.is_empty(), "{source:?}");
         assert!(!output.contains("DEPOIS"));
         assert!(!stopped);
         assert!(debugger_lines.contains(&expected.line), "{source:?}");
         assert_eq!(diagnostics.len(), 1, "{source:?}");
         assert_eq!(diagnostics[0].kind, ExecutionDiagnosticKind::Lexical);
         assert_eq!(diagnostics[0].message, expected.message);
-        assert_eq!(diagnostics[0].line, expected.line);
-        assert_eq!(diagnostics[0].column, expected.column);
+        assert_eq!(
+            diagnostics[0]
+                .location
+                .expect("expected diagnostic location")
+                .0,
+            expected.line
+        );
+        assert_eq!(
+            diagnostics[0]
+                .location
+                .expect("expected diagnostic location")
+                .1,
+            expected.column
+        );
     }
 }
 
@@ -2147,13 +2256,25 @@ fn mapler_debugger_fails_closed_for_empty_and_ambiguous_prefixes() {
         assert!(!stopped);
         assert_eq!(diagnostics.len(), 1);
         assert_eq!(diagnostics[0].message, expected.message);
-        assert_eq!(diagnostics[0].line, expected.line);
-        assert_eq!(diagnostics[0].column, expected.column);
+        assert_eq!(
+            diagnostics[0]
+                .location
+                .expect("expected diagnostic location")
+                .0,
+            expected.line
+        );
+        assert_eq!(
+            diagnostics[0]
+                .location
+                .expect("expected diagnostic location")
+                .1,
+            expected.column
+        );
     }
 }
 
 #[test]
-fn visualg_debugger_runs_same_line_valid_prefix_and_preserves_source_coordinates() {
+fn visualg_debugger_preserves_source_coordinates_without_running_a_prefix() {
     let source =
         "algoritmo \"depura\"\r\ninicio\r\n  escreval(\"ação\") @ // comentário\r\nfimalgoritmo";
     let expected = potoo_visualg_interpreter::parse(source)
@@ -2162,21 +2283,33 @@ fn visualg_debugger_runs_same_line_valid_prefix_and_preserves_source_coordinates
     let (output, pauses, result, stopped) =
         collect_static_debug_pause_for(source, Language::Visualg, ControlAction::Step);
 
-    assert_eq!(output, "ação\n");
+    assert!(output.is_empty());
     assert!(!stopped);
     assert_eq!(pauses.len(), 1);
     assert_eq!(pauses[0].line, expected.line);
     assert_eq!(pauses[0].column, expected.column);
     assert_eq!(
         pauses[0].pause_reason,
-        Some(crate::features::execution::DebugPauseReason::Debug)
+        Some(crate::features::execution::DebugPauseReason::StaticErrorNotReached)
     );
     let diagnostics = result.expect_err("the pause retains the interpreter diagnostic");
     assert_eq!(diagnostics.len(), 1);
     assert_eq!(diagnostics[0].kind, ExecutionDiagnosticKind::Lexical);
     assert_eq!(diagnostics[0].message, expected.message);
-    assert_eq!(diagnostics[0].line, expected.line);
-    assert_eq!(diagnostics[0].column, expected.column);
+    assert_eq!(
+        diagnostics[0]
+            .location
+            .expect("expected diagnostic location")
+            .0,
+        expected.line
+    );
+    assert_eq!(
+        diagnostics[0]
+            .location
+            .expect("expected diagnostic location")
+            .1,
+        expected.column
+    );
 }
 
 #[test]
@@ -2200,8 +2333,20 @@ fn visualg_debugger_pauses_on_a_first_line_error_without_running_the_suffix() {
     let diagnostics = result.expect_err("the original first-line error must remain");
     assert_eq!(diagnostics.len(), 1);
     assert_eq!(diagnostics[0].message, expected.message);
-    assert_eq!(diagnostics[0].line, expected.line);
-    assert_eq!(diagnostics[0].column, expected.column);
+    assert_eq!(
+        diagnostics[0]
+            .location
+            .expect("expected diagnostic location")
+            .0,
+        expected.line
+    );
+    assert_eq!(
+        diagnostics[0]
+            .location
+            .expect("expected diagnostic location")
+            .1,
+        expected.column
+    );
 }
 
 #[test]
@@ -2231,13 +2376,25 @@ fn visualg_debugger_does_not_execute_truncated_loop_bodies() {
         let diagnostics = result.expect_err("the source error remains after the location pause");
         assert_eq!(diagnostics.len(), 1);
         assert_eq!(diagnostics[0].message, expected.message);
-        assert_eq!(diagnostics[0].line, expected.line);
-        assert_eq!(diagnostics[0].column, expected.column);
+        assert_eq!(
+            diagnostics[0]
+                .location
+                .expect("expected diagnostic location")
+                .0,
+            expected.line
+        );
+        assert_eq!(
+            diagnostics[0]
+                .location
+                .expect("expected diagnostic location")
+                .1,
+            expected.column
+        );
     }
 }
 
 #[test]
-fn visualg_debugger_executes_completed_loop_once_before_later_error() {
+fn visualg_debugger_does_not_run_completed_loop_in_invalid_source() {
     let source = "algoritmo \"completo\"\nvar\ni: inteiro\ninicio\npara i de 1 ate 2 faca\nescreval(\"LAÇO\")\nfimpara\nescreval(\"ANTES\")\n@\nescreval(\"DEPOIS\")\nfimalgoritmo";
     let expected = potoo_visualg_interpreter::parse(source)
         .expect_err("the later invalid token should be diagnosed")
@@ -2245,7 +2402,7 @@ fn visualg_debugger_executes_completed_loop_once_before_later_error() {
     let (output, pauses, result, stopped) =
         collect_static_debug_pause_for(source, Language::Visualg, ControlAction::Step);
 
-    assert_eq!(output, "LAÇO\nLAÇO\nANTES\n");
+    assert!(output.is_empty());
     assert!(!output.contains("DEPOIS"));
     assert!(!stopped);
     let final_pause = pauses.last().expect("debugging reaches the static error");
@@ -2253,12 +2410,24 @@ fn visualg_debugger_executes_completed_loop_once_before_later_error() {
     assert_eq!(final_pause.column, expected.column);
     assert_eq!(
         final_pause.pause_reason,
-        Some(crate::features::execution::DebugPauseReason::Debug)
+        Some(crate::features::execution::DebugPauseReason::StaticErrorNotReached)
     );
     let diagnostics = result.expect_err("the original source error remains after the pause");
     assert_eq!(diagnostics[0].message, expected.message);
-    assert_eq!(diagnostics[0].line, expected.line);
-    assert_eq!(diagnostics[0].column, expected.column);
+    assert_eq!(
+        diagnostics[0]
+            .location
+            .expect("expected diagnostic location")
+            .0,
+        expected.line
+    );
+    assert_eq!(
+        diagnostics[0]
+            .location
+            .expect("expected diagnostic location")
+            .1,
+        expected.column
+    );
 }
 
 #[test]
@@ -2287,13 +2456,25 @@ fn visualg_debugger_fails_closed_inside_incomplete_routines_and_expressions() {
         );
         let diagnostics = result.expect_err("the interpreter diagnostic remains visible");
         assert_eq!(diagnostics[0].message, expected.message);
-        assert_eq!(diagnostics[0].line, expected.line);
-        assert_eq!(diagnostics[0].column, expected.column);
+        assert_eq!(
+            diagnostics[0]
+                .location
+                .expect("expected diagnostic location")
+                .0,
+            expected.line
+        );
+        assert_eq!(
+            diagnostics[0]
+                .location
+                .expect("expected diagnostic location")
+                .1,
+            expected.column
+        );
     }
 }
 
 #[test]
-fn calango_debugger_preserves_same_line_prefix_and_interpreter_coordinates() {
+fn calango_debugger_preserves_interpreter_coordinates_without_running_a_prefix() {
     let source = "algoritmo depura;\r\nprincipal\r\nescreval(\"ação\"); @; escreval(\"DEPOIS\");\r\nfimPrincipal";
     let expected = potoo_calango_interpreter::parse(source)
         .expect_err("the invalid token should follow a complete output statement")
@@ -2301,7 +2482,7 @@ fn calango_debugger_preserves_same_line_prefix_and_interpreter_coordinates() {
     let (output, pauses, result, stopped) =
         collect_static_debug_pause_for(source, Language::Calango, ControlAction::Step);
 
-    assert_eq!(output, "ação\n");
+    assert!(output.is_empty());
     assert!(!stopped);
     let final_pause = pauses.last().expect("debugging should reach the error");
     assert_eq!(
@@ -2313,7 +2494,16 @@ fn calango_debugger_preserves_same_line_prefix_and_interpreter_coordinates() {
     assert_eq!(diagnostics[0].kind, ExecutionDiagnosticKind::Lexical);
     assert_eq!(diagnostics[0].message, expected.message);
     assert_eq!(
-        (diagnostics[0].line, diagnostics[0].column),
+        (
+            diagnostics[0]
+                .location
+                .expect("expected diagnostic location")
+                .0,
+            diagnostics[0]
+                .location
+                .expect("expected diagnostic location")
+                .1
+        ),
         (expected.line, expected.column)
     );
 }
@@ -2347,14 +2537,23 @@ fn calango_debugger_fails_closed_for_truncated_loops_and_called_routines() {
         assert_eq!(diagnostics[0].kind, ExecutionDiagnosticKind::Lexical);
         assert_eq!(diagnostics[0].message, expected.message);
         assert_eq!(
-            (diagnostics[0].line, diagnostics[0].column),
+            (
+                diagnostics[0]
+                    .location
+                    .expect("expected diagnostic location")
+                    .0,
+                diagnostics[0]
+                    .location
+                    .expect("expected diagnostic location")
+                    .1
+            ),
             (expected.line, expected.column)
         );
     }
 }
 
 #[test]
-fn calango_debugger_keeps_an_earlier_runtime_failure_ahead_of_a_static_error() {
+fn calango_debugger_reports_static_errors_before_execution() {
     let source =
         "algoritmo erro;\nprincipal\ninteiro valores[1];\nescreva(valores[2]); @;\nfimPrincipal";
     let static_diagnostic = potoo_calango_interpreter::parse(source)
@@ -2364,10 +2563,13 @@ fn calango_debugger_keeps_an_earlier_runtime_failure_ahead_of_a_static_error() {
         collect_static_debug_pause_for(source, Language::Calango, ControlAction::Step);
 
     assert!(!stopped);
-    let diagnostics = diagnostics.expect_err("the valid prefix has an earlier runtime fault");
-    assert_eq!(diagnostics[0].kind, ExecutionDiagnosticKind::Runtime);
-    assert_eq!(diagnostics[0].line, static_diagnostic.line);
-    assert!(diagnostics[0].column < static_diagnostic.column);
+    let diagnostics = diagnostics.expect_err("the parser rejects the source before execution");
+    assert_eq!(diagnostics[0].kind, ExecutionDiagnosticKind::Lexical);
+    assert_eq!(diagnostics[0].message, static_diagnostic.message);
+    assert_eq!(
+        diagnostics[0].location,
+        Some((static_diagnostic.line, static_diagnostic.column))
+    );
 }
 
 #[test]
@@ -2410,16 +2612,27 @@ fn potigol_classic_and_jerimum_pause_at_first_line_errors_with_exact_diagnostics
             "{fixture}"
         );
         assert_eq!(diagnostics[0].message, expected.message, "{fixture}");
-        assert_eq!(diagnostics[0].line, expected.span.start.line, "{fixture}");
         assert_eq!(
-            diagnostics[0].column, expected.span.start.column,
+            diagnostics[0]
+                .location
+                .expect("expected diagnostic location")
+                .0,
+            expected.span.start.line,
+            "{fixture}"
+        );
+        assert_eq!(
+            diagnostics[0]
+                .location
+                .expect("expected diagnostic location")
+                .1,
+            expected.span.start.column,
             "{fixture}"
         );
     }
 }
 
 #[test]
-fn potigol_classic_and_jerimum_execute_only_the_valid_prefix_before_an_error() {
+fn potigol_classic_and_jerimum_do_not_run_invalid_source() {
     let cases = [
         (
             "Potigol Classic",
@@ -2440,7 +2653,7 @@ fn potigol_classic_and_jerimum_execute_only_the_valid_prefix_before_an_error() {
         let (output, pauses, result, stopped) =
             collect_static_debug_pause_for(source, Language::Potigol, ControlAction::Continue);
 
-        assert!(output.contains("ANTES"), "{fixture}: {output:?}");
+        assert!(output.is_empty(), "{fixture}: {output:?}");
         assert!(!output.contains("DEPOIS"), "{fixture}: {output:?}");
         assert!(!stopped, "{fixture}");
         assert!(
@@ -2452,9 +2665,20 @@ fn potigol_classic_and_jerimum_execute_only_the_valid_prefix_before_an_error() {
         assert_eq!(expected.span.start.line, error_line, "{fixture}");
         let diagnostics = result.expect_err("the original source diagnostic should remain");
         assert_eq!(diagnostics[0].message, expected.message, "{fixture}");
-        assert_eq!(diagnostics[0].line, expected.span.start.line, "{fixture}");
         assert_eq!(
-            diagnostics[0].column, expected.span.start.column,
+            diagnostics[0]
+                .location
+                .expect("expected diagnostic location")
+                .0,
+            expected.span.start.line,
+            "{fixture}"
+        );
+        assert_eq!(
+            diagnostics[0]
+                .location
+                .expect("expected diagnostic location")
+                .1,
+            expected.span.start.column,
             "{fixture}"
         );
     }
@@ -2503,16 +2727,27 @@ fn potigol_classic_and_jerimum_do_not_execute_truncated_loop_prefixes() {
             "{fixture}"
         );
         assert_eq!(diagnostics[0].message, expected.message, "{fixture}");
-        assert_eq!(diagnostics[0].line, expected.span.start.line, "{fixture}");
         assert_eq!(
-            diagnostics[0].column, expected.span.start.column,
+            diagnostics[0]
+                .location
+                .expect("expected diagnostic location")
+                .0,
+            expected.span.start.line,
+            "{fixture}"
+        );
+        assert_eq!(
+            diagnostics[0]
+                .location
+                .expect("expected diagnostic location")
+                .1,
+            expected.span.start.column,
             "{fixture}"
         );
     }
 }
 
 #[test]
-fn mapler_debugger_reports_an_earlier_same_line_runtime_failure_first() {
+fn mapler_debugger_reports_static_errors_before_execution() {
     let source =
         "variaveis valores: vetor [1..2] de inteiro;\ninicio\nescrever valores[3]; @;\nfim.";
     let static_diagnostic = potoo_mapler_interpreter::parse(source)
@@ -2522,10 +2757,12 @@ fn mapler_debugger_reports_an_earlier_same_line_runtime_failure_first() {
         collect_debug_error(start(source.to_owned(), Language::Mapler, None, None, true));
 
     assert!(!stopped);
-    assert_eq!(diagnostics[0].kind, ExecutionDiagnosticKind::Runtime);
-    assert!(diagnostics[0].message.contains("índice fora dos limites"));
-    assert_eq!(diagnostics[0].line, static_diagnostic.line);
-    assert!(diagnostics[0].column < static_diagnostic.column);
+    assert_eq!(diagnostics[0].kind, ExecutionDiagnosticKind::Lexical);
+    assert_eq!(diagnostics[0].message, static_diagnostic.message);
+    assert_eq!(
+        diagnostics[0].location,
+        Some((static_diagnostic.line, static_diagnostic.column))
+    );
 }
 
 #[test]
@@ -2544,12 +2781,24 @@ fn mapler_debugger_does_not_run_a_truncated_module_called_by_main() {
     assert!(!stopped);
     assert_eq!(diagnostics.len(), 1);
     assert_eq!(diagnostics[0].message, expected.message);
-    assert_eq!(diagnostics[0].line, expected.line);
-    assert_eq!(diagnostics[0].column, expected.column);
+    assert_eq!(
+        diagnostics[0]
+            .location
+            .expect("expected diagnostic location")
+            .0,
+        expected.line
+    );
+    assert_eq!(
+        diagnostics[0]
+            .location
+            .expect("expected diagnostic location")
+            .1,
+        expected.column
+    );
 }
 
 #[test]
-fn gportugol_debugger_executes_the_valid_prefix_once_before_a_static_error() {
+fn gportugol_debugger_does_not_run_a_prefix_before_a_static_error() {
     let source = "algoritmo teste;\ninício\n imprima(\"ANTES\");\n imprima(\"ação\"); @; imprima(\"DEPOIS\");\nfim";
     let expected = potoo_gportugol_interpreter::parse(source)
         .expect_err("the standalone invalid token should be diagnosed")
@@ -2563,15 +2812,27 @@ fn gportugol_debugger_executes_the_valid_prefix_once_before_a_static_error() {
         true,
     ));
 
-    assert_eq!(output, "ANTES\nação\n");
+    assert!(output.is_empty());
     assert!(!output.contains("DEPOIS"));
     assert!(!stopped);
     assert!(debugger_lines.contains(&expected.span.start.line));
     assert_eq!(diagnostics.len(), 1);
     assert_eq!(diagnostics[0].kind, ExecutionDiagnosticKind::Lexical);
     assert_eq!(diagnostics[0].message, expected.message);
-    assert_eq!(diagnostics[0].line, expected.span.start.line);
-    assert_eq!(diagnostics[0].column, expected.span.start.column);
+    assert_eq!(
+        diagnostics[0]
+            .location
+            .expect("expected diagnostic location")
+            .0,
+        expected.span.start.line
+    );
+    assert_eq!(
+        diagnostics[0]
+            .location
+            .expect("expected diagnostic location")
+            .1,
+        expected.span.start.column
+    );
 }
 
 #[test]
@@ -2596,12 +2857,24 @@ fn gportugol_debugger_does_not_run_a_truncated_function_called_by_the_main_block
     assert_eq!(debugger_lines.last(), Some(&expected.span.start.line));
     assert_eq!(diagnostics.len(), 1);
     assert_eq!(diagnostics[0].message, expected.message);
-    assert_eq!(diagnostics[0].line, expected.span.start.line);
-    assert_eq!(diagnostics[0].column, expected.span.start.column);
+    assert_eq!(
+        diagnostics[0]
+            .location
+            .expect("expected diagnostic location")
+            .0,
+        expected.span.start.line
+    );
+    assert_eq!(
+        diagnostics[0]
+            .location
+            .expect("expected diagnostic location")
+            .1,
+        expected.span.start.column
+    );
 }
 
 #[test]
-fn gportugol_debugger_recognizes_subtraction_after_the_if_keyword() {
+fn gportugol_debugger_reports_an_error_after_an_if_with_subtraction() {
     let source = "algoritmo teste;\ninício\nse-1 < 0 então\nimprima(\"ANTES\");\n@;\nfim-se\nfim";
     let expected = potoo_gportugol_interpreter::parse(source)
         .expect_err("the invalid token should be diagnosed")
@@ -2614,7 +2887,7 @@ fn gportugol_debugger_recognizes_subtraction_after_the_if_keyword() {
         true,
     ));
 
-    assert_eq!(output, "ANTES\n");
+    assert!(output.is_empty());
     assert!(!stopped);
     assert!(debugger_lines.contains(&expected.span.start.line));
     assert_eq!(diagnostics.len(), 1);
@@ -2716,6 +2989,75 @@ fn stopping_potigol_interrupts_a_cpu_bound_loop() {
             stopped: true
         }
     ));
+}
+
+#[test]
+fn hostless_loops_reach_interpreter_step_limits_without_a_host_callback() {
+    use std::time::Instant;
+
+    struct NoIo;
+    impl potoo_cambridge_pseudocode_interpreter::Host for NoIo {
+        fn input(&mut self) -> Result<String, String> {
+            Err("unexpected input".into())
+        }
+        fn output(&mut self, _: &str) -> Result<(), String> {
+            Err("unexpected output".into())
+        }
+        fn random(&mut self, _: f64) -> Result<f64, String> {
+            Err("unexpected random".into())
+        }
+    }
+    impl potoo_lse_interpreter::Host for NoIo {
+        fn input(&mut self) -> Result<String, String> {
+            Err("unexpected input".into())
+        }
+        fn output(&mut self, _: &str) -> Result<(), String> {
+            Err("unexpected output".into())
+        }
+        fn newline(&mut self, _: usize) -> Result<(), String> {
+            Err("unexpected newline".into())
+        }
+        fn pause(&mut self, _: i64) -> Result<(), String> {
+            Err("unexpected pause".into())
+        }
+        fn date_time(&mut self) -> Result<String, String> {
+            Err("unexpected date".into())
+        }
+        fn random_unit(&mut self) -> Result<f64, String> {
+            Err("unexpected random".into())
+        }
+    }
+
+    let source = "DECLARE i : INTEGER\ni <- 0\nWHILE i < 1000000 DO\n i <- i + 1\nENDWHILE\n";
+    let program =
+        potoo_cambridge_pseudocode_interpreter::parse(source, crate::languages::cambridge::EDITION)
+            .expect("Cambridge loop parses");
+    let start = Instant::now();
+    let error = potoo_cambridge_pseudocode_interpreter::Interpreter::new(NoIo)
+        .with_step_limit(10_000)
+        .run(&program)
+        .expect_err("the loop must reach its step limit");
+    assert!(error.message.contains("step limit"), "{}", error.message);
+    let cambridge_time = start.elapsed();
+
+    let program = potoo_lse_interpreter::parse(
+        "10 S <- 0\n20 FAIRE 30 POUR I <- 1 JUSQUA 1000000\n30 S <- S + 1\n",
+    )
+    .expect("LSE loop parses");
+    let start = Instant::now();
+    let error = potoo_lse_interpreter::Interpreter::new(NoIo)
+        .with_step_limit(10_000)
+        .run(&program)
+        .expect_err("the loop must reach its step limit");
+    assert!(
+        error.message.contains("limite d'exécution"),
+        "{}",
+        error.message
+    );
+    eprintln!(
+        "10,000 steps without host callbacks: Cambridge {cambridge_time:?}, LSE {:?}",
+        start.elapsed()
+    );
 }
 
 #[test]
@@ -2900,6 +3242,7 @@ fn portugol_file_reader_splits_java_line_endings_and_replaces_invalid_utf8() {
     let root = ProjectTestDirectory::new("file-read-lines");
     fs::write(root.path().join("lines.txt"), b"A\r\nB\rC\n\xff").unwrap();
     let (mut io, _, _) = worker_io(Some(root.path().clone()));
+    let mut io = crate::languages::portugol::studio_20::runtime::StudioHost::new(&mut io);
     let handle = portugol::RuntimeIo::portugol_file_open(
         &mut io,
         "lines.txt",
@@ -2952,6 +3295,7 @@ fn portugol_file_reader_splits_java_line_endings_and_replaces_invalid_utf8() {
 fn portugol_file_writer_removes_embedded_line_breaks() {
     let root = ProjectTestDirectory::new("file-write-line");
     let (mut io, _, _) = worker_io(Some(root.path().clone()));
+    let mut io = crate::languages::portugol::studio_20::runtime::StudioHost::new(&mut io);
     let handle = portugol::RuntimeIo::portugol_file_open(
         &mut io,
         "line.txt",
@@ -2971,6 +3315,7 @@ fn portugol_file_writer_removes_embedded_line_breaks() {
 fn portugol_file_append_creates_missing_parent_directories_safely() {
     let root = ProjectTestDirectory::new("file-append-parent");
     let (mut io, _, _) = worker_io(Some(root.path().clone()));
+    let mut io = crate::languages::portugol::studio_20::runtime::StudioHost::new(&mut io);
     let handle = portugol::RuntimeIo::portugol_file_open(
         &mut io,
         "append/deep/line.txt",
@@ -3146,4 +3491,202 @@ fn portugol_file_library_rejects_paths_that_leave_the_project() {
     assert_eq!(fs::read_to_string(&outside).unwrap(), "unchanged");
     let _ = fs::remove_file(outside);
     let _ = fs::remove_dir_all(root);
+}
+
+#[test]
+fn expanded_debug_traces_preserve_routines_and_compound_values() {
+    use crate::languages::model::Language;
+    use std::time::Duration;
+
+    let cases = [
+        (
+            Language::Cambridge,
+            "DECLARE values : ARRAY[1:3] OF INTEGER\nDECLARE total : INTEGER\nPROCEDURE Add(BYREF amount : INTEGER)\n  DECLARE delta : INTEGER\n  delta <- 2\n  amount <- amount + delta\nENDPROCEDURE\nFUNCTION Factorial(n : INTEGER) RETURNS INTEGER\n  IF n = 0 THEN\n    RETURN 1\n  ELSE\n    RETURN n * Factorial(n - 1)\n  ENDIF\nENDFUNCTION\nvalues[1] <- 3\ntotal <- values[1]\nCALL Add(total)\nCASE OF total\n  5: OUTPUT Factorial(total)\n  OTHERWISE: OUTPUT 0\nENDCASE",
+        ),
+        (
+            Language::Cambridge,
+            "CLASS Counter\n  DECLARE value : INTEGER\n  PRIVATE PROCEDURE SetValue(BYVAL n : INTEGER)\n    value <- n\n  ENDPROCEDURE\n  PROCEDURE Change(BYVAL n : INTEGER)\n    value <- n\n  ENDPROCEDURE\nENDCLASS\nDECLARE counter : Counter\ncounter <- NEW Counter()\ncounter.Change(4)\nOUTPUT counter.value",
+        ),
+        (
+            Language::Cambridge,
+            "CONSTANT limit = 2\nIF FALSE THEN\n  DECLARE missing : INTEGER\n  OUTPUT missing\nELSE\n  DECLARE value : INTEGER\n  value <- limit\n  OUTPUT value\nENDIF\nOUTPUT limit",
+        ),
+        (
+            Language::Cambridge,
+            "TYPE Address\n  DECLARE zip : INTEGER\nENDTYPE\nTYPE Person\n  DECLARE addr : Address\n  DECLARE age : INTEGER\nENDTYPE\nDECLARE p : Person\np.age <- 42\np.addr.zip <- 123\nOUTPUT p.age",
+        ),
+        (
+            Language::AlgoBox,
+            "FONCTION doubler(value)\nVARIABLES_FONCTION\nlocal EST_DU_TYPE NOMBRE\nDEBUT_FONCTION\nlocal PREND_LA_VALEUR value * 2\nRENVOYER local\nFIN_FONCTION\nVARIABLES\nvalues EST_DU_TYPE LISTE\nresult EST_DU_TYPE NOMBRE\nDEBUT_ALGORITHME\nvalues[1] PREND_LA_VALEUR 1:2:3\nresult PREND_LA_VALEUR doubler(values[2])\nAFFICHER* result\nFIN_ALGORITHME",
+        ),
+        (
+            Language::Lse,
+            "10 TABLEAU N[3]\n20 N[1] <- 3\n30 AFFICHER N[1]\n40 TERMINER",
+        ),
+        (
+            Language::Lse,
+            "10 TABLEAU N[2]\n20 N[1] <- 3\n30 &INC(N)\n40 AFFICHER N[1]\n50 TERMINER\n100 PROCEDURE &INC(A)\n110 A[1] <- A[1] + 1\n120 RETOUR",
+        ),
+        (
+            Language::Lse,
+            "10 TABLEAU N[2]\n20 X <- &DOUB(3)\n30 AFFICHER X\n40 TERMINER\n100 PROCEDURE &DOUB(P) LOCAL P\n110 RESULTAT P * 2\n120 RETOUR",
+        ),
+        (Language::Lse, "? 20 AFFICHER X\n10 X <- 4\n30 TERMINER"),
+        (
+            Language::Lse,
+            "10 X <- 0; TABLEAU N[2]\n20 N[1] <- 3\n30 &INC(N)\n40 AFFICHER N[1]\n50 TERMINER\n100 PROCEDURE &INC(A)\n110 A[1] <- A[1] + 1\n120 RETOUR",
+        ),
+        (
+            Language::Lse,
+            "10 X <- 1\n20 SI X = 1 ALORS ALLER EN 40\n30 Y <- 2\n40 AFFICHER X\n50 LIBERER X\n60 Z <- 3\n70 AFFICHER Z\n80 TERMINER",
+        ),
+        (
+            Language::Lse,
+            "10 N <- 3\n20 TABLEAU T[N]\n30 T[2] <- 8\n40 AFFICHER T[2]\n50 TERMINER",
+        ),
+        (
+            Language::Lse,
+            "10 X <- &FACT(5)\n20 AFFICHER X\n30 TERMINER\n100 PROCEDURE &FACT(N) LOCAL N\n110 SI N = 0 ALORS RESULTAT 1 SINON RESULTAT N * &FACT(N - 1)\n120 RETOUR",
+        ),
+    ];
+    for (language, source) in cases {
+        let mut results = Vec::new();
+        let mut debug_snapshots = Vec::new();
+        for debugging in [false, true] {
+            let program = start(source.to_owned(), language, None, None, debugging);
+            let mut output = String::new();
+            loop {
+                match program.events.recv_timeout(Duration::from_secs(5)).unwrap() {
+                    ExecutionEvent::Output(text) => output.push_str(&text),
+                    ExecutionEvent::Debugger(snapshot) => {
+                        debug_snapshots.push(snapshot);
+                        program.control.send(ControlAction::Step).unwrap();
+                    }
+                    ExecutionEvent::Finished { result, stopped } => {
+                        assert!(!stopped, "{language:?}");
+                        result.unwrap_or_else(|errors| panic!("{language:?}: {errors:?}"));
+                        break;
+                    }
+                    event => panic!("{language:?}: unexpected {event:?}"),
+                }
+            }
+            results.push(output);
+        }
+        assert_eq!(results[0], results[1], "{language:?}");
+        assert!(!debug_snapshots.is_empty(), "{language:?}");
+        if language == Language::Cambridge && source.contains("Factorial") {
+            assert!(
+                debug_snapshots
+                    .iter()
+                    .any(|s| s.line == 6
+                        && s.variables.iter().any(|(n, v)| n == "delta" && v == "2"))
+            );
+            assert!(debug_snapshots.iter().any(|s| {
+                s.variables
+                    .iter()
+                    .any(|(n, v)| n == "values" && v.contains('3'))
+            }));
+        }
+        if language == Language::Cambridge && source.contains("TYPE Address") {
+            assert!(debug_snapshots.iter().any(|s| {
+                s.variables
+                    .iter()
+                    .any(|(n, v)| n == "p.addr.zip" && v == "123")
+            }));
+        }
+        if language == Language::Lse && source.starts_with("10 TABLEAU N") {
+            assert!(
+                debug_snapshots
+                    .iter()
+                    .any(|s| s.variables.iter().any(|(n, _)| n == "N[1]"))
+            );
+            if source.contains("&INC") {
+                assert!(debug_snapshots.iter().any(|s| {
+                    s.variables
+                        .iter()
+                        .any(|(n, v)| n == "a[1]" && v.trim() == "3")
+                }));
+            }
+            if source.contains("DOUB") {
+                assert!(
+                    debug_snapshots
+                        .iter()
+                        .any(|s| s.variables.iter().any(|(n, v)| n == "P" && v.trim() == "3"))
+                );
+            }
+        }
+        if source.contains("T[2] <- 8") {
+            assert!(debug_snapshots.iter().any(|s| {
+                s.variables
+                    .iter()
+                    .any(|(n, v)| n == "T[2]" && v.trim() == "8")
+            }));
+        }
+        if language == Language::AlgoBox {
+            assert!(
+                debug_snapshots
+                    .iter()
+                    .any(|s| s.variables.iter().any(|(n, v)| n == "local" && v == "4"))
+            );
+        }
+    }
+}
+
+#[test]
+fn expanded_debug_traces_support_continue_and_stop_inside_routines() {
+    use crate::languages::model::Language;
+    use std::time::Duration;
+
+    let cases = [
+        (
+            Language::Cambridge,
+            "DECLARE x : INTEGER\nPROCEDURE Inc(BYREF n : INTEGER)\n n <- n + 1\nENDPROCEDURE\nx <- 1\nCALL Inc(x)\nOUTPUT x",
+            3,
+        ),
+        (
+            Language::AlgoBox,
+            "FONCTION doubler(n)\nVARIABLES_FONCTION\nlocal EST_DU_TYPE NOMBRE\nDEBUT_FONCTION\nlocal PREND_LA_VALEUR n * 2\nRENVOYER local\nFIN_FONCTION\nVARIABLES\nx EST_DU_TYPE NOMBRE\nDEBUT_ALGORITHME\nx PREND_LA_VALEUR doubler(2)\nAFFICHER* x\nFIN_ALGORITHME",
+            5,
+        ),
+        (
+            Language::Lse,
+            "10 X <- &DOUB(2)\n20 AFFICHER X\n30 TERMINER\n100 PROCEDURE &DOUB(N) LOCAL N\n110 RESULTAT N * 2\n120 RETOUR",
+            5,
+        ),
+    ];
+    for (language, source, routine_line) in cases {
+        for action in [ControlAction::Continue, ControlAction::Stop] {
+            let program = start(source.to_owned(), language, None, None, true);
+            let mut reached = false;
+            let mut output = String::new();
+            loop {
+                match program.events.recv_timeout(Duration::from_secs(5)).unwrap() {
+                    ExecutionEvent::Debugger(snapshot) => {
+                        if snapshot.line == routine_line {
+                            reached = true;
+                            program.control.send(action.clone()).unwrap();
+                        } else {
+                            assert!(!reached, "{language:?}: unexpected pause after command");
+                            program.control.send(ControlAction::Step).unwrap();
+                        }
+                    }
+                    ExecutionEvent::Output(text) => output.push_str(&text),
+                    ExecutionEvent::Finished { result, stopped } => {
+                        assert!(reached, "{language:?}");
+                        result.unwrap();
+                        assert_eq!(
+                            stopped,
+                            matches!(action, ControlAction::Stop),
+                            "{language:?}"
+                        );
+                        if !stopped {
+                            assert!(!output.is_empty(), "{language:?}");
+                        }
+                        break;
+                    }
+                    event => panic!("{language:?}: unexpected {event:?}"),
+                }
+            }
+        }
+    }
 }

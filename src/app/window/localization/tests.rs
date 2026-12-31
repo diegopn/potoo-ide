@@ -414,6 +414,7 @@ pub(in crate::app::window) const UI_TRANSLATION_KEYS: &[&str] = &[
     "Parar depuração",
     "O programa terminou com um erro.",
     "Digite um valor e pressione Enter",
+    "Enviar",
     "O interpretador foi encerrado antes de concluir o programa.",
     "Não foi possível concluir a execução.",
     "Não foi possível enviar a entrada ao programa.",
@@ -518,4 +519,29 @@ pub(in crate::app::window) fn translate_known_text(
     UI_TRANSLATION_KEYS
         .iter()
         .find_map(|key| (tr(from, key) == text).then(|| tr(to, key).to_string()))
+}
+
+#[test]
+fn external_interface_messages_cover_known_keys() {
+    for key in UI_TRANSLATION_KEYS {
+        for locale in ["en", "pt-BR", "es", "fr", "ru", "ar", "de", "el"] {
+            assert!(
+                crate::localization::interface_text(locale, key).is_some(),
+                "{locale}: {key}"
+            );
+        }
+    }
+}
+
+#[test]
+fn project_template_names_have_interface_translations() {
+    for template in crate::languages::project_templates::ProjectTemplate::ALL {
+        let name = template.profile().name;
+        for locale in ["en", "pt-BR", "es", "fr", "ru", "ar", "de", "el"] {
+            assert!(
+                crate::localization::interface_text(locale, name).is_some(),
+                "{locale}: {name}"
+            );
+        }
+    }
 }

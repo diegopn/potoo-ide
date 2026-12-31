@@ -1105,6 +1105,21 @@ entry.potoo-program-input:focus {
   border-color: var(--potoo-accent);
 }
 
+button.potoo-program-input-submit {
+  min-height: 28px;
+  padding: 4px 14px;
+  background-color: var(--potoo-accent);
+  background-image: none;
+  border: 1px solid var(--potoo-accent);
+  border-radius: 0;
+  color: #ffffff;
+  box-shadow: none;
+}
+
+button.potoo-program-input-submit:hover {
+  background-color: var(--potoo-accent-hover);
+}
+
 .potoo-code-gutter {
   background-color: var(--potoo-editor-bg);
   color: var(--potoo-text-muted);

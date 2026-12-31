@@ -1,96 +1,17 @@
 use crate::languages::completion::{
-    CompletionAdapter, CompletionCatalog, CompletionSnippet, CompletionSyntax,
-    CursorLexicalContext, LibraryImportContext, cursor_lexical_context_for, identifier_at_start,
-    line_bounds,
+    CompletionAdapter, CompletionCatalog, CompletionSnippet, LibraryImportContext,
 };
+use std::sync::Arc;
 
-pub(crate) const LANGUAGE_KEYWORDS: &[&str] = &[
-    "def",
-    "var",
-    "tipo",
-    "escreva",
-    "imprima",
-    "retorne",
-    "enquanto",
-    "para",
-    "faça",
-    "faca",
-    "de",
-    "até",
-    "ate",
-    "passo",
-    "em",
-    "se",
-    "então",
-    "entao",
-    "senãose",
-    "senaose",
-    "senão",
-    "senao",
-    "escolha",
-    "caso",
-    "gere",
-    "fim",
-    "verdadeiro",
-    "falso",
-    "e",
-    "ou",
-    "não",
-    "nao",
-    "div",
-    "mod",
-];
+pub(crate) const LANGUAGE_KEYWORDS: &[&str] = potoo_potigol_interpreter::LANGUAGE_KEYWORDS;
 
-pub(crate) fn catalog() -> CompletionCatalog {
-    let (keywords, functions, snippets) = (
-        &[
-            "def", "const", "Nada", "Inteiro", "Real", "Texto", "Lógico", "Logico", "Lista",
-            "Matriz", "Cubo", "faça", "até", "senãose", "abstrato",
-        ],
-        &[
-            "escreva",
-            "imprima",
-            "leia_texto",
-            "leia_inteiro",
-            "leia_real",
-            "leia_logico",
-            "leia_caracter",
-            "abs",
-            "sqrt",
-            "sen",
-            "cos",
-            "tan",
-            "tg",
-            "arcsen",
-            "arccos",
-            "arctg",
-            "raiz",
-            "leia_numero",
-            "leia_número",
-            "leia_inteiros",
-            "leia_reais",
-            "leia_numeros",
-            "leia_números",
-            "leia_textos",
-            "eof",
-            "PI",
-            "min",
-            "menor",
-            "max",
-            "maior",
-            "log",
-            "log10",
-        ],
-        POTIGOL_SNIPPETS,
-    );
+fn catalog() -> CompletionCatalog {
     CompletionCatalog {
-        keywords,
-        functions,
-        snippets,
+        keywords: potoo_potigol_interpreter::COMPLETION_KEYWORDS,
+        functions: potoo_potigol_interpreter::BUILTINS,
+        snippets: POTIGOL_SNIPPETS,
     }
 }
-
-const POTIGOL_LIBRARIES: &[&str] = &["jerimum"];
 
 const POTIGOL_SNIPPETS: &[CompletionSnippet] = &[
     CompletionSnippet {
@@ -111,164 +32,79 @@ const POTIGOL_SNIPPETS: &[CompletionSnippet] = &[
     },
 ];
 
-pub(crate) fn cursor_lexical_context(source: &str, cursor: usize) -> CursorLexicalContext {
-    cursor_lexical_context_for(
-        source,
-        cursor,
-        CompletionSyntax {
-            block_comments: false,
-            hash_comments: true,
-            brace_comments: false,
-        },
-    )
+pub(crate) fn declared_identifiers(source: &str, _: usize) -> Vec<String> {
+    cancellable_identifiers(source, 0, &|| false).unwrap_or_default()
 }
 
-pub(crate) fn declared_identifiers(source: &str) -> Vec<String> {
-    let mut names = Vec::new();
-    for line in source.lines() {
-        let line = line
-            .split("//")
-            .next()
-            .unwrap_or_default()
-            .split('#')
-            .next()
-            .unwrap_or_default()
-            .trim();
-        if line.is_empty() {
-            continue;
-        }
-        let declaration = line
-            .strip_prefix("var ")
-            .or_else(|| line.strip_prefix("const "))
-            .or_else(|| line.strip_prefix("def "));
-        let Some(declaration) = declaration else {
-            continue;
-        };
-        let name = identifier_at_start(declaration);
-        if !name.is_empty() && !names.iter().any(|existing| existing == name) {
-            names.push(name.to_owned());
-        }
+fn cancellable_identifiers(
+    source: &str,
+    _: usize,
+    cancelled: &dyn Fn() -> bool,
+) -> Option<Vec<String>> {
+    if cancelled() {
+        return None;
     }
-    names
+    super::analysis_cache::identifiers(source, |source| parse_identifiers(source, cancelled))
+}
+
+fn parse_identifiers(source: &str, cancelled: &dyn Fn() -> bool) -> Option<Vec<String>> {
+    use crate::features::source::{RecoveryStatus, recover_parse};
+
+    let mut original = true;
+    let recovered = recover_parse(
+        source,
+        |candidate| {
+            if std::mem::take(&mut original) {
+                super::analysis_cache::parse(candidate)
+            } else {
+                potoo_potigol_interpreter::parse(candidate).map(Arc::new)
+            }
+        },
+        |diagnostic| (diagnostic.span.start.line, diagnostic.span.start.column),
+        super::syntax_analysis::views::mask_diagnostic_statement,
+        cancelled,
+    );
+    if recovered.status == RecoveryStatus::Cancelled || cancelled() {
+        return None;
+    }
+    let names = recovered
+        .program
+        .as_ref()
+        .map(|program| potoo_potigol_interpreter::editor_identifiers(program))
+        .unwrap_or_default();
+    (!cancelled()).then_some(names)
 }
 
 pub(crate) fn library_import_context(
     chars: &[char],
     cursor: usize,
 ) -> Option<LibraryImportContext> {
-    let (start, prefix, needs_quote) = potigol_library_context(chars, cursor)?;
+    let source: String = chars.iter().collect();
+    let context = potoo_potigol_interpreter::editor_import_context(&source, cursor)?;
     Some(LibraryImportContext {
-        start,
-        prefix,
-        needs_quote,
+        detail: "Biblioteca Potigol",
+        start: context.start,
+        prefix: context.prefix,
+        needs_quote: context.needs_quote,
     })
 }
 
 pub(crate) fn library_members(source: &str, cursor: usize, owner: &str) -> &'static [&'static str] {
-    if potigol_jerimum_imported(source, cursor) {
-        potigol_members(owner)
-    } else {
-        &[]
-    }
+    potoo_potigol_interpreter::editor_jerimum_members(source, cursor, owner)
 }
 
 pub(crate) fn libraries() -> &'static [&'static str] {
-    POTIGOL_LIBRARIES
+    potoo_potigol_interpreter::LIBRARIES
 }
 
-fn potigol_library_context(chars: &[char], cursor: usize) -> Option<(usize, String, bool)> {
-    let (line_start, line_end) = line_bounds(chars, cursor);
-    let before: String = chars[line_start..cursor].iter().collect();
-    let after: String = chars[cursor..line_end].iter().collect();
-    let trimmed = before.trim_start();
-    let rest = trimmed.strip_prefix("use")?;
-    if !rest.chars().next().is_some_and(char::is_whitespace) {
-        return None;
-    }
-    let whitespace = rest
-        .chars()
-        .take_while(|character| character.is_whitespace())
-        .count();
-    let after_use: String = rest.chars().skip(whitespace).collect();
-    if !after_use.starts_with('"') || after_use[1..].contains('"') {
-        return None;
-    }
-    let leading = before
-        .chars()
-        .take_while(|character| character.is_whitespace())
-        .count();
-    let quote = line_start + leading + 3 + whitespace;
-    let start = quote + 1;
-    let prefix: String = chars[start..cursor].iter().collect();
-    Some((start, prefix, !after.contains('"')))
-}
-
-fn potigol_jerimum_imported(source: &str, cursor: usize) -> bool {
-    source
-        .chars()
-        .take(cursor)
-        .collect::<String>()
-        .lines()
-        .any(|line| line.trim() == "use \"jerimum\"")
-}
-
-fn potigol_members(owner: &str) -> &'static [&'static str] {
-    match owner.to_lowercase().as_str() {
-        "jogo" => &[
-            "titulo",
-            "largura",
-            "altura",
-            "fps",
-            "iniciar",
-            "distância",
-            "distancia",
-            "projeção_X",
-            "projeção_Y",
-        ],
-        "teclado" => &[
-            "TECLA_ESPACO",
-            "TECLA_ENTER",
-            "TECLA_PARA_CIMA",
-            "TECLA_PARA_BAIXO",
-            "TECLA_PARA_ESQUERDA",
-            "TECLA_PARA_DIREITA",
-            "TECLA_W",
-            "TECLA_A",
-            "TECLA_S",
-            "TECLA_D",
-        ],
-        "mouse" => &["BOTAO_ESQUERDO", "BOTAO_DIREITO", "x", "y"],
-        "relógio" | "relogio" => &["agora", "milisegundos"],
-        "desenho" => &["incluir", "desenhe"],
-        "cor" => &["vermelho", "verde", "azul", "color"],
-        "imagem" => &["largura", "altura", "caminho", "buffer", "fatie"],
-        "animacao" | "animação" => &["velocidade", "imagens", "imagem"],
-        "fonte" => &["tamanho"],
-        "som" => &["arquivo", "tocando", "pare"],
-        "musica" | "música" => &[
-            "arquivo", "tocando", "pausado", "pare", "pause", "continue", "feche",
-        ],
-        "tela" => &["frame", "canvas"],
-        "graphics2d" => &[
-            "setColor",
-            "getColor",
-            "drawLine",
-            "drawRect",
-            "fillRect",
-            "drawOval",
-            "fillOval",
-            "drawString",
-            "drawImage",
-        ],
-        _ => &[],
-    }
-}
+#[cfg(test)]
+#[path = "completion_tests.rs"]
+mod tests;
 
 pub(crate) static ADAPTER: CompletionAdapter = CompletionAdapter {
-    catalog,
-    cursor_lexical_context,
     library_import_context: Some(library_import_context),
     libraries: Some(libraries),
     library_members: Some(library_members),
-    declared_identifiers,
+    cancellable_identifiers: Some(cancellable_identifiers),
+    ..CompletionAdapter::new(catalog, declared_identifiers)
 };

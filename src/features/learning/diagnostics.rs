@@ -50,6 +50,20 @@ pub(super) fn diagnostic_suggestion(kind: LearningProblemKind, message: &str) ->
             | "division by zero"
             | "integer division by zero",
         ) => Some("Confira se o divisor pode ser zero antes de fazer a divisão.".to_owned()),
+        (LearningProblemKind::Syntax, "expected expression" | "expression attendue") => {
+            Some("Informe um valor ou uma expressão nesta posição.".to_owned())
+        }
+        (LearningProblemKind::Syntax, "`)` attendu" | ") attendu") => {
+            Some("Confira se os parênteses estão fechados.".to_owned())
+        }
+        (
+            LearningProblemKind::Syntax,
+            "`]` attendu"
+            | "`]` attendu pour fermer le format LIRE"
+            | "] attendu"
+            | "] attendu pour fermer le format LIRE"
+            | "] attendu pour fermer le format AFFICHER",
+        ) => Some("Confira se os colchetes estão fechados.".to_owned()),
         (LearningProblemKind::StaticAnalysis, "Comentário de bloco sem fechamento") => {
             Some("Adicione `*/` para fechar o comentário de bloco.".to_owned())
         }
@@ -64,10 +78,12 @@ pub(super) fn append_runtime_diagnostics(
     selected_line: usize,
     runtime_diagnostics: &[ExecutionDiagnostic],
 ) {
-    for diagnostic in runtime_diagnostics
-        .iter()
-        .filter(|diagnostic| diagnostic.line == selected_line)
-    {
+    for diagnostic in runtime_diagnostics.iter().filter(|diagnostic| {
+        diagnostic
+            .location
+            .is_some_and(|(line, _)| line == selected_line)
+    }) {
+        let (line, column) = diagnostic.location.expect("location was filtered");
         let category = match diagnostic.kind {
             ExecutionDiagnosticKind::Lexical => {
                 crate::features::diagnostics::DiagnosticCategory::Lexical
@@ -86,24 +102,27 @@ pub(super) fn append_runtime_diagnostics(
             source,
             category,
             &diagnostic.message,
-            diagnostic.line,
-            diagnostic.column,
+            line,
+            column,
         );
         if problems.iter().any(|problem| {
             problem.kind == kind
-                && problem.line == diagnostic.line
-                && problem.column == diagnostic.column
+                && problem.line == line
+                && problem.column == column
                 && problem.message == message
         }) {
             continue;
         }
+        let suggestion = crate::features::diagnostics::localized_suggestion(language, &message)
+            .map(str::to_owned)
+            .or_else(|| diagnostic_suggestion(kind, &message));
         problems.push(LearningProblem {
             kind,
             severity: LearningSeverity::Error,
-            line: diagnostic.line,
-            column: diagnostic.column,
+            line: line,
+            column: column,
             text: LearningProblemText::InterpreterDiagnostic,
-            suggestion: diagnostic_suggestion(kind, &message),
+            suggestion,
             message,
         });
     }
@@ -144,27 +163,21 @@ pub(super) fn learning_diagnostic_problems(
                 diagnostic.line,
                 diagnostic.column,
             );
-            let output_command = source
-                .lines()
-                .nth(diagnostic.line.saturating_sub(1))
-                .map(str::trim)
-                .filter(|command| matches!(*command, "escreva" | "imprima"));
-            let output_suggestion = (language == Language::Potigol
-                && category == crate::features::diagnostics::DiagnosticCategory::Syntax
-                && message == "esperava uma expressão"
-                && output_command.is_some())
-            .then(|| {
-                format!(
-                    "Informe o valor ou a expressão que será exibida após `{}`.",
-                    output_command.expect("the output command was checked")
-                )
-            });
+            let output_suggestion = language
+                .profile()
+                .learning_suggestion
+                .and_then(|suggest| suggest(source, diagnostic.line, category, &message));
             let mut problem = diagnostic_problem(
                 learning_problem_kind(category),
                 diagnostic.line,
                 diagnostic.column,
                 message,
             );
+            if let Some(suggestion) =
+                crate::features::diagnostics::localized_suggestion(language, &problem.message)
+            {
+                problem.suggestion = Some(suggestion.to_owned());
+            }
             if output_suggestion.is_some() {
                 problem.suggestion = output_suggestion;
             }
@@ -255,6 +268,26 @@ mod tests {
             .as_deref(),
             Some("Adicione `*/` para fechar o comentário de bloco.")
         );
+        for (message, expected) in [
+            (
+                "expected expression",
+                "Informe um valor ou uma expressão nesta posição.",
+            ),
+            (
+                "expression attendue",
+                "Informe um valor ou uma expressão nesta posição.",
+            ),
+            ("`)` attendu", "Confira se os parênteses estão fechados."),
+            (
+                "] attendu pour fermer le format LIRE",
+                "Confira se os colchetes estão fechados.",
+            ),
+        ] {
+            assert_eq!(
+                diagnostic_suggestion(LearningProblemKind::Syntax, message).as_deref(),
+                Some(expected)
+            );
+        }
         assert_eq!(
             diagnostic_suggestion(LearningProblemKind::Type, "tipo incompatível"),
             None
@@ -283,8 +316,7 @@ mod tests {
         let runtime_diagnostics = [ExecutionDiagnostic {
             kind: ExecutionDiagnosticKind::Runtime,
             message: message.to_owned(),
-            line: 2,
-            column: 4,
+            location: Some((2, 4)),
         }];
 
         append_runtime_diagnostics(&mut problems, language, source, 2, &runtime_diagnostics);

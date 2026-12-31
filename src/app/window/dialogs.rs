@@ -11,7 +11,7 @@ pub(super) use confirmations::{
 };
 pub(super) use files::{
     show_new_file_dialog, show_new_folder_dialog, show_open_file_dialog,
-    show_portugol_file_selection_dialog, show_rename_project_item_dialog, show_save_dialog,
+    show_program_file_selection_dialog, show_rename_project_item_dialog, show_save_dialog,
 };
 pub(super) use project::{
     build_new_project_wizard, project_directory_options, show_new_project_dialog,

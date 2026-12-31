@@ -14,8 +14,8 @@ impl GraphicsHost {
                 let height = checked_dimension(integer_argument(arguments, 1)?)?;
                 let state = self.state.borrow();
                 checked_image_memory(state.image_bytes, width as usize * height as usize * 4)?;
-                let pending = state.surface.as_ref().unwrap().clone();
-                let pixbuf = capture_pending_pixbuf(&pending, width, height)?;
+                let pixbuf =
+                    capture_pending_pixbuf(state.surface.as_ref().unwrap(), width, height)?;
                 let empty_surface = transparent_surface(state.width, state.height)?;
                 drop(state);
                 let handle = self.insert_image(ImageAsset::still(pixbuf))?;

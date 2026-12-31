@@ -12,17 +12,19 @@ pub(in crate::app::window) struct WorkspaceUi {
     pub(super) syntax_buffer_revision: u64,
     pub(super) buffer_revision: Rc<Cell<u64>>,
     pub(super) suppress_source_changes: Rc<Cell<bool>>,
-    pub(super) syntax_delimiters: Vec<(usize, usize)>,
-    pub(super) cursor_highlights: content_panel::CursorHighlights,
+    pub(super) highlight_queue: content_panel::HighlightQueue,
     pub(super) output_buffer: gtk::TextBuffer,
     pub(super) output_view: gtk::TextView,
     pub(super) problems_tab: gtk::Button,
     pub(super) problems_list: gtk::Box,
     pub(super) input_entry: gtk::Entry,
+    pub(super) input_row: gtk::Box,
+    pub(super) input_submit: gtk::Button,
     pub(super) output_status: gtk::Label,
     pub(super) debugger_start: gtk::Button,
     pub(super) debugger_controls: gtk::Stack,
     pub(super) debugger_step: gtk::Button,
+    pub(super) debugger_continue: gtk::Button,
     pub(super) debugger_stop: gtk::Button,
     pub(super) debugger_position: gtk::Label,
     pub(super) debugger_variables: gtk::TextBuffer,
@@ -41,6 +43,7 @@ pub(in crate::app::window) struct WorkspaceUi {
     pub(super) robot_world: Rc<Cell<crate::features::robot::RobotWorld>>,
     pub(super) robot_position_label: gtk::Label,
     pub(super) robot_reset_button: gtk::Button,
+    pub(super) robot_configure_button: gtk::Button,
     pub(super) learning_spinner: gtk::Spinner,
     pub(super) learning_analysis_stack: gtk::Stack,
     pub(super) learning_line_title: gtk::Label,
@@ -65,6 +68,11 @@ fn initial_editor_source(contents: Option<&str>) -> &str {
     contents.unwrap_or_else(|| Language::Portugol.sample())
 }
 
+fn cursor_line_for_mark(buffer: &gtk::TextBuffer, mark: &gtk::TextMark) -> Option<usize> {
+    (mark == &buffer.get_insert())
+        .then(|| (buffer.iter_at_offset(buffer.cursor_position()).line() + 1) as usize)
+}
+
 fn build_program_input(ui_language: UiLanguage) -> gtk::Entry {
     let input_entry = gtk::Entry::new();
     input_entry.set_hexpand(true);
@@ -74,11 +82,6 @@ fn build_program_input(ui_language: UiLanguage) -> gtk::Entry {
         ui_language,
         "Pressione Esc para cancelar a execução.",
     )));
-    input_entry.set_margin_start(12);
-    input_entry.set_margin_end(12);
-    input_entry.set_margin_top(6);
-    input_entry.set_margin_bottom(6);
-    input_entry.set_visible(false);
     input_entry
 }
 
@@ -117,14 +120,8 @@ pub(super) fn build_workspace_ui(
     ));
     let syntax_tags = content_panel::make_syntax_tags(&code_buffer);
     content_panel::set_syntax_palette(&syntax_tags, model.dark);
-    let syntax_delimiters =
-        content_panel::highlight_buffer(&code_buffer, initial_language, &syntax_tags);
-    let cursor_highlights = content_panel::update_cursor_highlights(
-        &code_buffer,
-        &syntax_tags,
-        &syntax_delimiters,
-        content_panel::CursorHighlights::default(),
-    );
+    let highlight_queue = content_panel::HighlightQueue::default();
+    highlight_queue.start(&code_buffer, initial_language, &syntax_tags);
     let syntax_revision = content_panel::SyntaxRevisionKey::new(
         active_document.map(|document| document.id),
         active_document.map(|document| document.revision),
@@ -134,6 +131,7 @@ pub(super) fn build_workspace_ui(
     let suppress_source_changes = Rc::new(Cell::new(false));
 
     let code_view = sourceview5::View::with_buffer(&source_buffer);
+    code_view.set_direction(gtk::TextDirection::Ltr);
     apply_editor_preferences(
         &code_view,
         model.font_size,
@@ -220,11 +218,22 @@ pub(super) fn build_workspace_ui(
     let debugger_controls = output_ui.debugger_controls;
     let debugger_start = output_ui.debugger_start;
     let debugger_step = output_ui.debugger_step;
+    let debugger_continue = output_ui.debugger_continue;
     let debugger_stop = output_ui.debugger_stop;
     let debugger_position = output_ui.debugger_position;
     let debugger_variables = output_ui.debugger_variables;
     let debugger_learning = output_ui.debugger_learning;
     let input_entry = build_program_input(ui_language);
+    let input_submit = gtk::Button::with_label(tr(ui_language, "Enviar"));
+    input_submit.add_css_class("potoo-program-input-submit");
+    let input_row = gtk::Box::new(gtk::Orientation::Horizontal, 8);
+    input_row.set_margin_start(12);
+    input_row.set_margin_end(12);
+    input_row.set_margin_top(6);
+    input_row.set_margin_bottom(6);
+    input_row.append(&input_entry);
+    input_row.append(&input_submit);
+    input_row.set_visible(false);
     let output_status = gtk::Label::new(Some(tr(ui_language, "Pronto para executar")));
     output_status.set_xalign(0.0);
     output_status.add_css_class("potoo-muted");
@@ -239,7 +248,7 @@ pub(super) fn build_workspace_ui(
     let output_area = gtk::Box::new(gtk::Orientation::Vertical, 0);
     output_area.add_css_class("potoo-output-area");
     output_area.append(&output_panel);
-    output_area.append(&input_entry);
+    output_area.append(&input_row);
     output_area.append(&output_status_row);
 
     let editor_output = gtk::Paned::new(gtk::Orientation::Vertical);
@@ -251,19 +260,24 @@ pub(super) fn build_workspace_ui(
     editor_output.set_shrink_start_child(true);
     editor_output.set_shrink_end_child(false);
     editor_output.set_position(570);
-    let window_for_output = ui.window.clone();
-    editor_output.connect_map(move |paned| {
-        let paned = paned.clone();
-        let window = window_for_output.clone();
-        gtk::glib::timeout_add_local(Duration::from_millis(32), move || {
-            let height = paned.height();
-            let window_height = window.height();
-            if height <= 0 || window_height <= 0 || height < window_height.saturating_sub(150) {
-                return gtk::glib::ControlFlow::Continue;
-            }
+    let window_for_output = ui.window.downgrade();
+    let attempts = Cell::new(0);
+    editor_output.add_tick_callback(move |paned, _| {
+        let Some(window) = window_for_output.upgrade() else {
+            return gtk::glib::ControlFlow::Break;
+        };
+        attempts.set(attempts.get() + 1);
+        let height = paned.height();
+        let window_height = window.height();
+        if attempts.get() < 64
+            && (height <= 0 || window_height <= 0 || height < window_height.saturating_sub(150))
+        {
+            return gtk::glib::ControlFlow::Continue;
+        }
+        if height > 0 {
             paned.set_position(height.saturating_sub(218).max(0));
-            gtk::glib::ControlFlow::Break
-        });
+        }
+        gtk::glib::ControlFlow::Break
     });
 
     let learning_ui = content_panel::build_learning_panel(ui_language);
@@ -283,16 +297,17 @@ pub(super) fn build_workspace_ui(
     editor_and_tools.set_shrink_start_child(false);
     editor_and_tools.set_shrink_end_child(false);
     editor_and_tools.set_position(820);
-    editor_and_tools.connect_map(|paned| {
-        let paned = paned.clone();
-        gtk::glib::idle_add_local(move || {
-            let width = paned.width();
-            if width <= 0 {
-                return gtk::glib::ControlFlow::Continue;
-            }
+    let attempts = Cell::new(0);
+    editor_and_tools.add_tick_callback(move |paned, _| {
+        let width = paned.width();
+        attempts.set(attempts.get() + 1);
+        if width <= 0 && attempts.get() < 64 {
+            return gtk::glib::ControlFlow::Continue;
+        }
+        if width > 0 {
             paned.set_position(width.saturating_sub(348).max(440));
-            gtk::glib::ControlFlow::Break
-        });
+        }
+        gtk::glib::ControlFlow::Break
     });
     let paned_for_tools = editor_and_tools.clone();
     tools_ui
@@ -337,6 +352,8 @@ pub(super) fn build_workspace_ui(
         sender_for_program_input.input(MainWindowMsg::SubmitProgramInput(entry.text().to_string()));
         entry.set_text("");
     });
+    let entry_for_submit = input_entry.clone();
+    input_submit.connect_clicked(move |_| entry_for_submit.emit_activate());
 
     let sender_for_character_input = sender.clone();
     input_entry.connect_changed(move |entry| {
@@ -389,6 +406,7 @@ pub(super) fn build_workspace_ui(
     let pending_edit_for_source = pending_syntax_edit;
     let pending_source_for_change = pending_source_edit;
     let buffer_revision_for_source = buffer_revision.clone();
+    let highlight_queue_for_source = highlight_queue.clone();
     let suppress_source_for_change = suppress_source_changes.clone();
     code_buffer.connect_changed(move |buffer| {
         if suppress_source_for_change.get() {
@@ -396,6 +414,7 @@ pub(super) fn build_workspace_ui(
             pending_edit_for_source.take();
             return;
         }
+        highlight_queue_for_source.invalidate();
         let source_edit = pending_source_for_change.take().unwrap_or_else(|| {
             content_panel::SourceEdit::snapshot(
                 buffer
@@ -413,9 +432,10 @@ pub(super) fn build_workspace_ui(
     });
 
     let sender_for_cursor = sender;
-    code_buffer.connect_mark_set(move |buffer, _, _| {
-        let line = (buffer.iter_at_offset(buffer.cursor_position()).line() + 1) as usize;
-        sender_for_cursor.input(MainWindowMsg::CursorMoved(line));
+    code_buffer.connect_mark_set(move |buffer, _, mark| {
+        if let Some(line) = cursor_line_for_mark(buffer, mark) {
+            sender_for_cursor.input(MainWindowMsg::CursorMoved(line));
+        }
     });
 
     WorkspaceUi {
@@ -429,17 +449,19 @@ pub(super) fn build_workspace_ui(
         syntax_buffer_revision: buffer_revision.get(),
         buffer_revision,
         suppress_source_changes,
-        syntax_delimiters,
-        cursor_highlights,
+        highlight_queue,
         output_buffer,
         output_view,
         problems_tab,
         problems_list,
         input_entry,
+        input_row,
+        input_submit,
         output_status,
         debugger_start,
         debugger_controls,
         debugger_step,
+        debugger_continue,
         debugger_stop,
         debugger_position,
         debugger_variables,
@@ -458,6 +480,7 @@ pub(super) fn build_workspace_ui(
         robot_world: tools_ui.robot_world,
         robot_position_label: tools_ui.robot_position_label,
         robot_reset_button: tools_ui.robot_reset_button,
+        robot_configure_button: tools_ui.robot_configure_button,
         learning_spinner: learning_ui.spinner,
         learning_analysis_stack: learning_ui.analysis_stack,
         learning_line_title: learning_ui.line_title,
@@ -493,12 +516,26 @@ pub(super) fn initialize_workspace_if_needed(
 #[cfg(test)]
 mod tests {
     use super::{
-        apply_editor_preferences, build_program_input, initial_editor_source,
+        apply_editor_preferences, build_program_input, cursor_line_for_mark, initial_editor_source,
         should_initialize_workspace,
     };
     use crate::app::window::localization::UiLanguage;
     use crate::languages::model::Language;
     use gtk::prelude::*;
+
+    #[test]
+    #[ignore = "requires a GTK display; run with Xvfb"]
+    fn cursor_notifications_ignore_selection_and_other_marks() {
+        gtk::init().expect("GTK should initialize under a display");
+        let buffer = gtk::TextBuffer::new(None::<&gtk::TextTagTable>);
+        buffer.set_text("first\nsecond");
+        let selection = buffer.selection_bound();
+        let other = buffer.create_mark(None, &buffer.start_iter(), true);
+        assert_eq!(cursor_line_for_mark(&buffer, &selection), None);
+        assert_eq!(cursor_line_for_mark(&buffer, &other), None);
+        buffer.place_cursor(&buffer.end_iter());
+        assert_eq!(cursor_line_for_mark(&buffer, &buffer.get_insert()), Some(2));
+    }
 
     #[test]
     fn workspace_creation_policy_defers_fresh_start() {

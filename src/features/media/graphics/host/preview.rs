@@ -135,12 +135,7 @@ impl GraphicsHost {
             let stop_execution = state.preview_active;
             state.pressed_keys.clear();
             state.pressed_buttons.clear();
-            for response in state.pending_key_reads.drain(..) {
-                let _ = response.send(Ok(HostValue::Integer(-1)));
-            }
-            for response in state.pending_button_reads.drain(..) {
-                let _ = response.send(Ok(HostValue::Integer(-1)));
-            }
+            state.cancel_pending_reads();
             drop(state);
             if stop_execution {
                 on_close();

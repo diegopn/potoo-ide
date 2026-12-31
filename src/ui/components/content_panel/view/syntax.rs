@@ -1,4 +1,10 @@
+mod queue;
+pub(crate) use queue::HighlightQueue;
+
 use super::*;
+use crate::features::source::RegionKind;
+use crate::languages::editor::EditorTokenKind;
+use std::ops::Range;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct SyntaxRevisionKey {
@@ -46,11 +52,13 @@ impl SyntaxEdit {
     pub(crate) fn insertion(iter: &gtk::TextIter, text: &str, tags: &SyntaxTags) -> Self {
         let start = iter.offset().max(0) as usize;
         let inserted_chars = text.chars().count();
-        let touches_lexical_boundary = text.chars().any(is_lexical_boundary)
-            || has_lexical_boundary_before(iter)
-            || has_lexical_boundary_after(iter)
-            || iter.has_tag(&tags.string)
-            || iter.has_tag(&tags.comment);
+        let indentation = is_horizontal_space(text) && is_indentation_position(iter, tags);
+        let touches_lexical_boundary = !indentation
+            && (text.chars().any(is_lexical_boundary)
+                || has_lexical_boundary_before(iter)
+                || has_lexical_boundary_after(iter)
+                || iter.has_tag(&tags.string)
+                || iter.has_tag(&tags.comment));
 
         Self {
             start,
@@ -69,13 +77,18 @@ impl SyntaxEdit {
         let first = start.offset().max(0) as usize;
         let last = end.offset().max(0) as usize;
         let deleted = buffer.text(start, end, false);
-        let touches_lexical_boundary = deleted.chars().any(is_lexical_boundary)
-            || has_lexical_boundary_before(start)
-            || has_lexical_boundary_after(end)
-            || start.has_tag(&tags.string)
-            || start.has_tag(&tags.comment)
-            || end.has_tag(&tags.string)
-            || end.has_tag(&tags.comment);
+        let indentation = is_horizontal_space(&deleted)
+            && is_indentation_position(start, tags)
+            && !end.has_tag(&tags.string)
+            && !end.has_tag(&tags.comment);
+        let touches_lexical_boundary = !indentation
+            && (deleted.chars().any(is_lexical_boundary)
+                || has_lexical_boundary_before(start)
+                || has_lexical_boundary_after(end)
+                || start.has_tag(&tags.string)
+                || start.has_tag(&tags.comment)
+                || end.has_tag(&tags.string)
+                || end.has_tag(&tags.comment));
 
         Self {
             start: first,
@@ -86,10 +99,35 @@ impl SyntaxEdit {
     }
 }
 
+fn is_horizontal_space(text: &str) -> bool {
+    !text.is_empty()
+        && text
+            .chars()
+            .all(|character| matches!(character, ' ' | '\t'))
+}
+
+fn is_indentation_position(iter: &gtk::TextIter, tags: &SyntaxTags) -> bool {
+    if iter.has_tag(&tags.string) || iter.has_tag(&tags.comment) {
+        return false;
+    }
+    let mut previous = iter.clone();
+    while previous.backward_char() {
+        if previous.has_tag(&tags.string) || previous.has_tag(&tags.comment) {
+            return false;
+        }
+        match previous.char() {
+            '\n' | '\r' => return true,
+            ' ' | '\t' => {}
+            _ => return false,
+        }
+    }
+    true
+}
+
 fn is_lexical_boundary(character: char) -> bool {
     matches!(
         character,
-        '/' | '*' | '"' | '\'' | '\\' | '#' | '{' | '}' | '(' | ')' | '[' | ']'
+        '\r' | '\n' | '!' | '/' | '*' | '"' | '\'' | '\\' | '#' | '{' | '}' | '(' | ')' | '[' | ']'
     )
 }
 
@@ -216,10 +254,7 @@ pub(crate) fn highlight_buffer(
         buffer.remove_tag(tag, &start, &end);
     }
     let source = buffer.text(&start, &end, false);
-    apply_syntax_highlights(buffer, &source, 0, language, tags);
-    let chars: Vec<char> = source.chars().collect();
-
-    matching_delimiters(&chars, language)
+    apply_syntax_highlights(buffer, &source, 0, language, tags, true)
 }
 
 pub(crate) fn highlight_buffer_incrementally(
@@ -257,14 +292,35 @@ pub(crate) fn highlight_buffer_incrementally(
     let start_iter = buffer.iter_at_offset(first as i32);
     let end_iter = buffer.iter_at_offset(last as i32);
     let source = buffer.text(&start_iter, &end_iter, false);
-    apply_syntax_highlights(buffer, &source, first, language, tags);
+    if source.contains('*')
+        && (language.profile().editor_regions)(&source, &|| false)
+            .unwrap_or_default()
+            .iter()
+            .any(|region| region.kind == crate::features::source::RegionKind::Comment)
+    {
+        // Editing a numbered line can turn the rest of it into a comment.
+        return false;
+    }
+    apply_syntax_highlights(buffer, &source, first, language, tags, false);
 
+    rebase_delimiters(delimiters, edit);
+    true
+}
+
+fn rebase_delimiters(delimiters: &mut [(usize, usize)], edit: SyntaxEdit) {
     let offset_delta = edit.new_end as isize - edit.old_end as isize;
+    // Each pair occurs in both directions, so the final offset bounds all partners.
+    if offset_delta == 0
+        || delimiters
+            .last()
+            .is_none_or(|(offset, _)| *offset < edit.old_end)
+    {
+        return;
+    }
     for (offset, partner) in delimiters {
         *offset = shift_edit_offset(*offset, edit.old_end, offset_delta);
         *partner = shift_edit_offset(*partner, edit.old_end, offset_delta);
     }
-    true
 }
 
 pub(crate) fn rebase_cursor_highlights(
@@ -308,140 +364,103 @@ fn shift_edit_offset(offset: usize, old_end: usize, offset_delta: isize) -> usiz
     }
 }
 
+#[cfg(test)]
+fn syntax_regions(
+    source: &str,
+    language: Language,
+    cancelled: &dyn Fn() -> bool,
+) -> Option<Vec<(Range<usize>, RegionKind)>> {
+    (language.profile().editor_lexical_facts)(source, cancelled).map(|facts| facts.regions)
+}
+
+#[derive(Clone, Copy)]
+enum HighlightKind {
+    Keyword,
+    String,
+    Number,
+    Comment,
+}
+
+struct HighlightPlan {
+    spans: Vec<(Range<usize>, HighlightKind)>,
+    delimiters: Vec<(usize, usize)>,
+}
+
+fn highlight_plan(
+    source: &str,
+    language: Language,
+    pair_delimiters: bool,
+    cancelled: impl Fn() -> bool,
+) -> Option<HighlightPlan> {
+    if cancelled() {
+        return None;
+    }
+    let facts = (language.profile().editor_lexical_facts)(source, &cancelled)?;
+    let regions = facts.regions;
+    if cancelled() {
+        return None;
+    }
+    let mut spans = Vec::with_capacity(facts.tokens.len() + regions.len());
+    spans.extend(facts.tokens.into_iter().map(|(range, kind)| {
+        let kind = match kind {
+            EditorTokenKind::Keyword => HighlightKind::Keyword,
+            EditorTokenKind::Number => HighlightKind::Number,
+        };
+        (range, kind)
+    }));
+    spans.extend(regions.iter().map(|(range, kind)| {
+        let kind = match kind {
+            RegionKind::Literal => HighlightKind::String,
+            RegionKind::Comment => HighlightKind::Comment,
+        };
+        (range.clone(), kind)
+    }));
+    spans.sort_by_key(|(range, _)| range.start);
+    if cancelled() {
+        return None;
+    }
+    let delimiters = if pair_delimiters {
+        let chars: Vec<_> = source.chars().collect();
+        matching_delimiters(&chars, &regions, &cancelled)?
+    } else {
+        Vec::new()
+    };
+    if cancelled() {
+        return None;
+    }
+    Some(HighlightPlan { spans, delimiters })
+}
+
+fn apply_highlight_span(
+    buffer: &gtk::TextBuffer,
+    tags: &SyntaxTags,
+    range: Range<usize>,
+    kind: HighlightKind,
+    base: usize,
+) {
+    let tag = match kind {
+        HighlightKind::Keyword => &tags.keyword,
+        HighlightKind::String => &tags.string,
+        HighlightKind::Number => &tags.number,
+        HighlightKind::Comment => &tags.comment,
+    };
+    apply_tag_range(buffer, tag, base + range.start, base + range.end);
+}
+
 fn apply_syntax_highlights(
     buffer: &gtk::TextBuffer,
     source: &str,
     base_offset: usize,
     language: Language,
     tags: &SyntaxTags,
-) {
-    let chars: Vec<char> = source.chars().collect();
-    let mut index = 0;
-
-    while index < chars.len() {
-        if matches!(
-            language,
-            Language::GPortugol
-                | Language::Calango
-                | Language::PseInt
-                | Language::Sl
-                | Language::ApCsp
-        ) && chars[index] == '/'
-        {
-            let comment_end = match chars.get(index + 1) {
-                Some('/') => {
-                    let mut end = index + 2;
-                    while end < chars.len() && chars[end] != '\n' {
-                        end += 1;
-                    }
-                    Some(end)
-                }
-                Some('*') => {
-                    let mut end = index + 2;
-                    while end + 1 < chars.len() && !(chars[end] == '*' && chars[end + 1] == '/') {
-                        end += 1;
-                    }
-                    Some(if end + 1 < chars.len() {
-                        end + 2
-                    } else {
-                        chars.len()
-                    })
-                }
-                _ => None,
-            };
-            if let Some(end) = comment_end {
-                apply_tag_range(
-                    buffer,
-                    &tags.comment,
-                    base_offset + index,
-                    base_offset + end,
-                );
-                index = end;
-                continue;
-            }
-        }
-
-        if chars[index] == '"' {
-            let first = index;
-            index += 1;
-            while index < chars.len() {
-                if chars[index] == '\\' {
-                    index = (index + 2).min(chars.len());
-                    continue;
-                }
-                let closes_string = chars[index] == '"';
-                index += 1;
-                if closes_string {
-                    break;
-                }
-            }
-            apply_tag_range(
-                buffer,
-                &tags.string,
-                base_offset + first,
-                base_offset + index,
-            );
-            continue;
-        }
-
-        if language == Language::Calango && chars[index] == '\'' {
-            let first = index;
-            index += 1;
-            while index < chars.len() {
-                if chars[index] == '\\' {
-                    index = (index + 2).min(chars.len());
-                    continue;
-                }
-                let closes_character = chars[index] == '\'';
-                index += 1;
-                if closes_character {
-                    break;
-                }
-            }
-            apply_tag_range(
-                buffer,
-                &tags.string,
-                base_offset + first,
-                base_offset + index,
-            );
-            continue;
-        }
-
-        if chars[index].is_alphabetic() || chars[index] == '_' {
-            let first = index;
-            index += 1;
-            while index < chars.len() && (chars[index].is_alphanumeric() || chars[index] == '_') {
-                index += 1;
-            }
-            let word: String = chars[first..index].iter().collect();
-            if language.keywords().contains(&word.as_str()) {
-                apply_tag_range(
-                    buffer,
-                    &tags.keyword,
-                    base_offset + first,
-                    base_offset + index,
-                );
-            }
-            continue;
-        }
-
-        if chars[index].is_ascii_digit() {
-            let first = index;
-            index += 1;
-            while index < chars.len() && chars[index].is_ascii_digit() {
-                index += 1;
-            }
-            apply_tag_range(
-                buffer,
-                &tags.number,
-                base_offset + first,
-                base_offset + index,
-            );
-            continue;
-        }
-
-        index += 1;
+    pair_delimiters: bool,
+) -> Vec<(usize, usize)> {
+    let plan = highlight_plan(source, language, pair_delimiters, || false)
+        .expect("uncancellable highlighting completes");
+    for (range, kind) in plan.spans {
+        apply_highlight_span(buffer, tags, range, kind, base_offset);
     }
+    plan.delimiters
 }
 
 pub(crate) fn update_cursor_highlights(
@@ -484,77 +503,29 @@ pub(crate) fn update_cursor_highlights(
     }
 }
 
-fn matching_delimiters(chars: &[char], language: Language) -> Vec<(usize, usize)> {
+fn matching_delimiters(
+    chars: &[char],
+    regions: &[(Range<usize>, RegionKind)],
+    cancelled: &dyn Fn() -> bool,
+) -> Option<Vec<(usize, usize)>> {
     let mut delimiters = Vec::new();
     let mut open = Vec::<(usize, char)>::new();
+    let mut next = regions.iter().peekable();
     let mut index = 0;
 
+    let mut next_check = 0;
     while index < chars.len() {
+        if index >= next_check {
+            if cancelled() {
+                return None;
+            }
+            next_check = index.saturating_add(4096);
+        }
+        if let Some((range, _)) = next.next_if(|(range, _)| range.start == index) {
+            index = range.end;
+            continue;
+        }
         let current = chars[index];
-        let next = chars.get(index + 1).copied();
-
-        if current == '"' || current == '\'' {
-            let quote = current;
-            index += 1;
-            while index < chars.len() {
-                if chars[index] == '\\' {
-                    index = (index + 2).min(chars.len());
-                    continue;
-                }
-                let closes_string = chars[index] == quote;
-                index += 1;
-                if closes_string {
-                    break;
-                }
-            }
-            continue;
-        }
-
-        if current == '/' && next == Some('/') {
-            index += 2;
-            while index < chars.len() && chars[index] != '\n' {
-                index += 1;
-            }
-            continue;
-        }
-
-        if language == Language::Potigol && current == '#' {
-            while index < chars.len() && chars[index] != '\n' {
-                index += 1;
-            }
-            continue;
-        }
-
-        if matches!(
-            language,
-            Language::Portugol | Language::GPortugol | Language::Calango | Language::PseInt
-        ) && current == '/'
-            && next == Some('*')
-        {
-            index += 2;
-            let mut closed = false;
-            while index + 1 < chars.len() {
-                if chars[index] == '*' && chars[index + 1] == '/' {
-                    index += 2;
-                    closed = true;
-                    break;
-                }
-                index += 1;
-            }
-            if !closed {
-                break;
-            }
-            continue;
-        }
-
-        if language == Language::Visualg && current == '{' {
-            while index < chars.len() && chars[index] != '}' {
-                index += 1;
-            }
-            index = (index + 1).min(chars.len());
-            continue;
-        }
-
         if matches!(current, '{' | '(' | '[') {
             open.push((index, current));
         } else if let Some(expected_open) = matching_open(current) {
@@ -573,7 +544,7 @@ fn matching_delimiters(chars: &[char], language: Language) -> Vec<(usize, usize)
     }
 
     delimiters.sort_unstable_by_key(|(offset, _)| *offset);
-    delimiters
+    Some(delimiters)
 }
 
 fn matching_delimiter_at_cursor(
@@ -636,10 +607,30 @@ mod syntax_cache_tests {
     use super::{
         CursorHighlights, SyntaxEdit, SyntaxRevisionKey, highlight_buffer,
         highlight_buffer_incrementally, make_syntax_tags, matching_delimiter_at_cursor,
-        matching_delimiters, rebase_cursor_highlights, should_rehighlight,
+        matching_delimiters, rebase_cursor_highlights, rebase_delimiters, should_rehighlight,
+        syntax_regions,
     };
     use crate::languages::model::Language;
     use gtk::prelude::*;
+
+    #[test]
+    fn delimiter_rebase_preserves_pairs_before_and_after_edits() {
+        let mut pairs = vec![(2, 8), (4, 6), (6, 4), (8, 2)];
+        let edit = |start, old_end, new_end| SyntaxEdit {
+            start,
+            old_end,
+            new_end,
+            requires_full_rehighlight: false,
+        };
+        rebase_delimiters(&mut pairs, edit(10, 10, 11));
+        assert_eq!(pairs, [(2, 8), (4, 6), (6, 4), (8, 2)]);
+        rebase_delimiters(&mut pairs, edit(4, 4, 6));
+        assert_eq!(pairs, [(2, 10), (6, 8), (8, 6), (10, 2)]);
+        rebase_delimiters(&mut pairs, edit(3, 4, 3));
+        assert_eq!(pairs, [(2, 9), (5, 7), (7, 5), (9, 2)]);
+        rebase_delimiters(&mut pairs, edit(3, 4, 4));
+        assert_eq!(pairs, [(2, 9), (5, 7), (7, 5), (9, 2)]);
+    }
 
     fn assert_incremental_matches_full_highlighting(
         buffer: &gtk::TextBuffer,
@@ -674,6 +665,7 @@ mod syntax_cache_tests {
     }
 
     fn assert_incremental_edit_matches_full_highlighting(
+        language: Language,
         source: &str,
         start_offset: i32,
         end_offset: i32,
@@ -682,7 +674,7 @@ mod syntax_cache_tests {
         let buffer = gtk::TextBuffer::new(None);
         buffer.set_text(source);
         let tags = make_syntax_tags(&buffer);
-        let mut delimiters = highlight_buffer(&buffer, Language::GPortugol, &tags);
+        let mut delimiters = highlight_buffer(&buffer, language, &tags);
         let mut start = buffer.iter_at_offset(start_offset);
         let mut end = buffer.iter_at_offset(end_offset);
         let edit = if start_offset == end_offset {
@@ -699,17 +691,12 @@ mod syntax_cache_tests {
 
         assert!(highlight_buffer_incrementally(
             &buffer,
-            Language::GPortugol,
+            language,
             &tags,
             &mut delimiters,
             edit,
         ));
-        assert_incremental_matches_full_highlighting(
-            &buffer,
-            &tags,
-            Language::GPortugol,
-            &delimiters,
-        );
+        assert_incremental_matches_full_highlighting(&buffer, &tags, language, &delimiters);
     }
 
     #[test]
@@ -717,7 +704,12 @@ mod syntax_cache_tests {
         let source = "βf(\"(]\") // [\n{ }";
         let chars: Vec<char> = source.chars().collect();
 
-        let delimiters = matching_delimiters(&chars, Language::GPortugol);
+        let delimiters = matching_delimiters(
+            &chars,
+            &syntax_regions(source, Language::GPortugol, &|| false).unwrap(),
+            &|| false,
+        )
+        .unwrap();
 
         assert_eq!(delimiters, vec![(2, 7), (7, 2), (14, 16), (16, 14)]);
         assert_eq!(matching_delimiter_at_cursor(&delimiters, 3), Some((2, 7)));
@@ -733,14 +725,46 @@ mod syntax_cache_tests {
         let fixtures = [
             (Language::Calango, "f(']')", vec![(1, 5), (5, 1)]),
             (Language::Potigol, "f(1) # ]", vec![(1, 3), (3, 1)]),
-            (Language::Visualg, "f(1) { ] }", vec![(1, 3), (3, 1)]),
+            (Language::Visualg, "f(1) // ]", vec![(1, 3), (3, 1)]),
             (Language::Portugol, "f(1) /* ] */", vec![(1, 3), (3, 1)]),
         ];
 
         for (language, source, expected) in fixtures {
             let chars: Vec<char> = source.chars().collect();
-            assert_eq!(matching_delimiters(&chars, language), expected);
+            assert_eq!(
+                matching_delimiters(
+                    &chars,
+                    &syntax_regions(source, language, &|| false).unwrap(),
+                    &|| false
+                )
+                .unwrap(),
+                expected
+            );
         }
+    }
+
+    #[test]
+    fn glossa_delimiters_ignore_escaped_quotes_and_comments_until_line_end() {
+        let source = "α('!'' ]') ! (\nβ[1]";
+        let chars: Vec<_> = source.chars().collect();
+        let pairs = matching_delimiters(
+            &chars,
+            &syntax_regions(source, Language::Glossa, &|| false).unwrap(),
+            &|| false,
+        )
+        .unwrap();
+        let opening = chars.iter().position(|c| *c == '(').unwrap();
+        let closing = chars.iter().position(|c| *c == ')').unwrap();
+        let bracket = chars.iter().rposition(|c| *c == '[').unwrap();
+        assert_eq!(
+            pairs,
+            vec![
+                (opening, closing),
+                (closing, opening),
+                (bracket, bracket + 2),
+                (bracket + 2, bracket),
+            ]
+        );
     }
 
     #[test]
@@ -767,8 +791,41 @@ mod syntax_cache_tests {
     fn incremental_highlighting_matches_full_after_unicode_insertions_and_deletions() {
         gtk::init().expect("GTK should initialize under Xvfb");
         let source = "α\nvalor = 2\nimprima(valor)";
-        assert_incremental_edit_matches_full_highlighting(source, 4, 4, "ç");
-        assert_incremental_edit_matches_full_highlighting(source, 3, 4, "");
+        for language in Language::ALL {
+            assert_incremental_edit_matches_full_highlighting(language, source, 4, 4, "ç");
+            assert_incremental_edit_matches_full_highlighting(language, source, 3, 4, "");
+            let indented = "inicio\n  valor = 2\nfim";
+            assert_incremental_edit_matches_full_highlighting(language, indented, 7, 7, " ");
+            assert_incremental_edit_matches_full_highlighting(language, indented, 8, 8, "\t");
+            assert_incremental_edit_matches_full_highlighting(language, indented, 7, 9, "");
+        }
+    }
+
+    #[test]
+    fn large_buffer_highlight_measurements() {
+        if std::env::var_os("POTOO_MEASURE_LARGE").is_none() {
+            return;
+        }
+        gtk::init().expect("GTK should initialize under Xvfb");
+        let line = "    escreva(\"teste\")\n";
+        for bytes in [100_000, 1_000_000, 5_000_000] {
+            let source = format!(
+                "programa {{\n  funcao inicio() {{\n{}  }}\n}}\n",
+                line.repeat(bytes / line.len())
+            );
+            let buffer = gtk::TextBuffer::new(None);
+            buffer.set_text(&source);
+            let tags = make_syntax_tags(&buffer);
+            let start = std::time::Instant::now();
+            let delimiters = highlight_buffer(&buffer, Language::Portugol, &tags);
+            let elapsed = start.elapsed();
+            eprintln!(
+                "bytes={} full_highlight={elapsed:?} delimiters={}",
+                source.len(),
+                delimiters.len()
+            );
+            assert!(!delimiters.is_empty());
+        }
     }
 
     #[test]

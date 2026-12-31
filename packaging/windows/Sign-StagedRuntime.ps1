@@ -12,15 +12,8 @@ function Write-GitHubOutput([string]$Name, [string]$Value) {
 
 $certificateBase64 = $env:WINDOWS_CODESIGN_PFX_BASE64
 $certificatePassword = $env:WINDOWS_CODESIGN_PFX_PASSWORD
-if (-not $certificateBase64 -and -not $certificatePassword) {
-    Write-GitHubOutput "signed" "false"
-    Write-GitHubOutput "thumbprint" ""
-    Write-Host "Windows signing credentials are not configured; building unsigned installers."
-    exit 0
-}
-
-if (-not $certificateBase64 -or -not $certificatePassword) {
-    throw "Configure both WINDOWS_CODESIGN_PFX_BASE64 and WINDOWS_CODESIGN_PFX_PASSWORD."
+if (-not $certificateBase64 -or -not $certificatePassword -or -not $env:EXPECTED_WINDOWS_THUMBPRINT) {
+    throw "Windows signing credentials and expected thumbprint are required."
 }
 
 $pfxPath = Join-Path $env:RUNNER_TEMP "potoo-windows-codesign.pfx"
@@ -42,6 +35,10 @@ try {
     }
 
     $thumbprint = $certificate.Thumbprint
+    $expected = ($env:EXPECTED_WINDOWS_THUMBPRINT -replace '\s', '').ToUpperInvariant()
+    if ($expected -notmatch '^[A-F0-9]{40}$' -or $thumbprint.ToUpperInvariant() -ne $expected) {
+        throw "Windows signing certificate does not match the configured thumbprint."
+    }
     Write-GitHubOutput "signed" "true"
     Write-GitHubOutput "thumbprint" $thumbprint
 

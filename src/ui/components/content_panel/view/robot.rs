@@ -8,6 +8,7 @@ pub(super) struct RobotSimulatorUi {
     pub(super) world: Rc<Cell<RobotWorld>>,
     pub(super) position_label: gtk::Label,
     pub(super) reset_button: gtk::Button,
+    pub(super) configure_button: gtk::Button,
 }
 
 pub(super) fn build_robot_simulator(
@@ -38,7 +39,7 @@ pub(super) fn build_robot_simulator(
     separator.set_margin_end(18);
     panel.append(&separator);
 
-    let grid_title = gtk::Label::new(Some(tr(language, "Grade 5 × 5")));
+    let grid_title = gtk::Label::new(Some(tr(language, "dimensões")));
     grid_title.set_xalign(0.0);
     grid_title.add_css_class("potoo-robot-simulator-section-title");
     grid_title.set_margin_start(18);
@@ -72,11 +73,20 @@ pub(super) fn build_robot_simulator(
     reset_button.add_css_class("potoo-debugger-start");
     reset_button.set_margin_start(18);
     reset_button.set_margin_end(18);
-    let sender_for_reset = sender;
+    let sender_for_reset = sender.clone();
     reset_button.connect_clicked(move |_| {
         sender_for_reset.input(MainWindowMsg::ResetRobotWorld);
     });
     panel.append(&reset_button);
+
+    let configure_button = gtk::Button::with_label(tr(language, "Configurações"));
+    configure_button.set_margin_start(18);
+    configure_button.set_margin_end(18);
+    let world_for_configure = world.clone();
+    configure_button.connect_clicked(move |button| {
+        show_robot_configuration(button, language, world_for_configure.get(), sender.clone());
+    });
+    panel.append(&configure_button);
 
     let position_label =
         gtk::Label::new(Some(&robot_position_text(language, RobotWorld::default())));
@@ -121,7 +131,163 @@ pub(super) fn build_robot_simulator(
         world,
         position_label,
         reset_button,
+        configure_button,
     }
+}
+
+fn show_robot_configuration(
+    button: &gtk::Button,
+    language: UiLanguage,
+    world: RobotWorld,
+    sender: ComponentSender<MainWindow>,
+) {
+    let dialog = gtk::Window::builder()
+        .title(tr(language, "Configurações"))
+        .modal(true)
+        .build();
+    if let Some(parent) = button.root().and_downcast::<gtk::Window>() {
+        dialog.set_transient_for(Some(&parent));
+    }
+    let content = gtk::Box::new(gtk::Orientation::Vertical, 8);
+    dialog.set_child(Some(&content));
+    content.set_spacing(8);
+    content.set_margin_top(12);
+    content.set_margin_bottom(12);
+    content.set_margin_start(12);
+    content.set_margin_end(12);
+    let grid = gtk::Grid::new();
+    grid.set_row_spacing(6);
+    grid.set_column_spacing(12);
+    content.append(&grid);
+    let (rows, columns) = world.dimensions();
+    let (initial_row, initial_column) = world.initial_position();
+    let spin = |value: usize| {
+        let field =
+            gtk::SpinButton::with_range(1.0, crate::features::robot::MAX_GRID_SIZE as f64, 1.0);
+        field.set_value(value as f64);
+        field
+    };
+    let rows_field = spin(rows);
+    let columns_field = spin(columns);
+    let row_field = spin(initial_row + 1);
+    let column_field = spin(initial_column + 1);
+    for (index, (label, field)) in [
+        ("Linha", &rows_field),
+        ("Coluna", &columns_field),
+        ("Linha", &row_field),
+        ("Coluna", &column_field),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let label = gtk::Label::new(Some(tr(language, label)));
+        label.set_xalign(0.0);
+        let row = [1, 2, 4, 5][index];
+        grid.attach(&label, 0, row, 1, 1);
+        grid.attach(field, 1, row, 1, 1);
+    }
+    // Separate the grid dimensions from the starting coordinates.
+    let heading = gtk::Label::new(Some(tr(language, "Posição inicial")));
+    heading.set_xalign(0.0);
+    grid.attach(&heading, 0, 3, 2, 1);
+    let dimensions = gtk::Label::new(Some(tr(language, "dimensões")));
+    dimensions.set_xalign(0.0);
+    grid.attach(&dimensions, 0, 0, 2, 1);
+    let direction_label = gtk::Label::new(Some(tr(language, "Direção")));
+    direction_label.set_xalign(0.0);
+    let directions = gtk::DropDown::from_strings(&[
+        tr(language, "Norte"),
+        tr(language, "Leste"),
+        tr(language, "Sul"),
+        tr(language, "Oeste"),
+    ]);
+    directions.set_selected(match world.initial_facing() {
+        RobotFacing::North => 0,
+        RobotFacing::East => 1,
+        RobotFacing::South => 2,
+        RobotFacing::West => 3,
+    });
+    grid.attach(&direction_label, 0, 6, 1, 1);
+    grid.attach(&directions, 1, 6, 1, 1);
+    let obstacles_label = gtk::Label::new(Some(tr(
+        language,
+        "Obstáculos (linha,coluna separados por espaços)",
+    )));
+    obstacles_label.set_xalign(0.0);
+    content.append(&obstacles_label);
+    let obstacles = gtk::Entry::new();
+    let mut coordinates = Vec::new();
+    for row in 0..rows {
+        for column in 0..columns {
+            if world.is_obstacle(row, column) {
+                coordinates.push(format!("{},{}", row + 1, column + 1));
+            }
+        }
+    }
+    obstacles.set_text(&coordinates.join(" "));
+    content.append(&obstacles);
+    let error = gtk::Label::new(None);
+    error.set_wrap(true);
+    error.set_xalign(0.0);
+    content.append(&error);
+    let actions = gtk::Box::new(gtk::Orientation::Horizontal, 8);
+    actions.set_halign(gtk::Align::End);
+    let cancel = gtk::Button::with_label(tr(language, "Cancelar"));
+    let apply = gtk::Button::with_label(tr(language, "Aplicar"));
+    actions.append(&cancel);
+    actions.append(&apply);
+    content.append(&actions);
+    let weak_dialog = dialog.downgrade();
+    cancel.connect_clicked(move |_| {
+        if let Some(dialog) = weak_dialog.upgrade() {
+            dialog.close();
+        }
+    });
+    let weak_dialog = dialog.downgrade();
+    apply.connect_clicked(move |_| {
+        let parsed = parse_obstacles(obstacles.text().as_str()).and_then(|obstacles| {
+            RobotWorld::new(
+                rows_field.value_as_int() as usize,
+                columns_field.value_as_int() as usize,
+                row_field.value_as_int() as usize - 1,
+                column_field.value_as_int() as usize - 1,
+                match directions.selected() {
+                    0 => RobotFacing::North,
+                    1 => RobotFacing::East,
+                    2 => RobotFacing::South,
+                    3 => RobotFacing::West,
+                    _ => return None,
+                },
+                &obstacles,
+            )
+            .ok()
+        });
+        if let Some(world) = parsed {
+            sender.input(MainWindowMsg::ConfigureRobotWorld(world));
+        } else {
+            error.set_text(tr(
+                language,
+                "Confira as dimensões e as posições dos obstáculos.",
+            ));
+            return;
+        }
+        if let Some(dialog) = weak_dialog.upgrade() {
+            dialog.close();
+        }
+    });
+    dialog.present();
+}
+
+fn parse_obstacles(text: &str) -> Option<Vec<(usize, usize)>> {
+    text.split_whitespace()
+        .map(|pair| {
+            let (row, column) = pair.split_once(',')?;
+            Some((
+                row.parse::<usize>().ok()?.checked_sub(1)?,
+                column.parse::<usize>().ok()?.checked_sub(1)?,
+            ))
+        })
+        .collect()
 }
 
 pub(crate) fn robot_position_text(language: UiLanguage, world: RobotWorld) -> String {
@@ -135,8 +301,9 @@ pub(crate) fn robot_position_text(language: UiLanguage, world: RobotWorld) -> St
             RobotFacing::West => "Oeste",
         },
     );
+    let (rows, columns) = world.dimensions();
     format!(
-        "{} {row} · {} {column} · {} {facing}",
+        "{rows} × {columns} · {} {row} · {} {column} · {} {facing}",
         tr(language, "Linha"),
         tr(language, "Coluna"),
         tr(language, "Direção")
@@ -154,9 +321,10 @@ fn draw_robot_world(
     if side <= 0.0 {
         return;
     }
-    let cell = side / 5.0;
-    let left = (f64::from(width) - side) / 2.0;
-    let top = (f64::from(height) - side) / 2.0;
+    let (rows, columns) = world.dimensions();
+    let cell = side / rows.max(columns) as f64;
+    let left = (f64::from(width) - cell * columns as f64) / 2.0;
+    let top = (f64::from(height) - cell * rows as f64) / 2.0;
     let foreground = area.color();
     let (red, green, blue) = (
         f64::from(foreground.red()),
@@ -164,9 +332,9 @@ fn draw_robot_world(
         f64::from(foreground.blue()),
     );
 
-    for row in 0..5 {
-        for column in 0..5 {
-            if RobotWorld::is_obstacle(row, column) {
+    for row in 0..rows {
+        for column in 0..columns {
+            if world.is_obstacle(row, column) {
                 let x = left + column as f64 * cell;
                 let y = top + row as f64 * cell;
                 context.set_source_rgba(red, green, blue, 0.36);
@@ -177,23 +345,29 @@ fn draw_robot_world(
     }
 
     context.set_source_rgb(0.08, 0.64, 0.40);
-    context.arc(
-        left + 4.5 * cell,
-        top + 0.5 * cell,
-        (cell * 0.16).max(3.0),
-        0.0,
-        std::f64::consts::TAU,
-    );
-    let _ = context.fill();
+    let (goal_row, goal_column) = world.goal();
+    {
+        context.arc(
+            left + (goal_column as f64 + 0.5) * cell,
+            top + (goal_row as f64 + 0.5) * cell,
+            (cell * 0.16).max(3.0),
+            0.0,
+            std::f64::consts::TAU,
+        );
+        let _ = context.fill();
+    }
 
     context.set_source_rgba(red, green, blue, 0.26);
     context.set_line_width(1.0);
-    for index in 0..=5 {
+    for index in 0..=columns {
         let offset = index as f64 * cell;
         context.move_to(left + offset, top);
-        context.line_to(left + offset, top + side);
+        context.line_to(left + offset, top + rows as f64 * cell);
+    }
+    for index in 0..=rows {
+        let offset = index as f64 * cell;
         context.move_to(left, top + offset);
-        context.line_to(left + side, top + offset);
+        context.line_to(left + columns as f64 * cell, top + offset);
     }
     let _ = context.stroke();
 
@@ -221,4 +395,18 @@ fn draw_robot_world(
     context.close_path();
     context.set_source_rgb(1.0, 1.0, 1.0);
     let _ = context.fill();
+}
+
+#[cfg(test)]
+mod tests {
+    use super::parse_obstacles;
+
+    #[test]
+    fn robot_configuration_coordinates_are_one_based() {
+        assert_eq!(parse_obstacles(""), Some(vec![]));
+        assert_eq!(parse_obstacles("1,2  3,4"), Some(vec![(0, 1), (2, 3)]));
+        for invalid in ["0,1", "1,0", "1", "1,2,3", "x,2"] {
+            assert_eq!(parse_obstacles(invalid), None);
+        }
+    }
 }

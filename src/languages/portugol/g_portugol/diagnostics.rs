@@ -1,7 +1,7 @@
 use crate::languages::model::{SourceDiagnostic, SourceDiagnosticKind};
 
 pub(crate) fn analyze(source: &str) -> Vec<SourceDiagnostic> {
-    let errors = match potoo_gportugol_interpreter::parse(source) {
+    let errors = match potoo_gportugol_interpreter::parse_for_editor(source) {
         Ok(program) => potoo_gportugol_interpreter::check(&program)
             .err()
             .unwrap_or_default(),

@@ -29,7 +29,7 @@ fn line_of(source: &str, prefix: &str) -> usize {
 
 #[test]
 fn analyzes_calango_program_main_routines_and_nested_statements() {
-    let source = "algoritmo aula;\nprocedimento mostrar(texto nome)\nescreval(nome);\nfimProcedimento\nfuncao inteiro dobrar(inteiro valor)\nretorna valor * 2;\nfimFuncao\nprincipal\ninteiro total;\ntotal = leia();\nescreva(total);\nse (total > 0) entao\ntotal = total + 1;\nfimSe\npara (total de 1 ate 2 passo 1) faca\nescreval(total);\nfimPara\nfaca\ntotal = total - 1;\nenquanto total > 0;\nfimPrincipal";
+    let source = "algoritmo aula;\nprocedimento mostrar(texto nome)\nescreval(nome);\nfimProcedimento\nfuncao inteiro dobrar(inteiro valor)\nretorna valor * 2;\nfimFuncao\nprincipal\ninteiro total;\nleia(total);\nescreva(total);\nse (total > 0) entao\ntotal = total + 1;\nfimSe\npara (total de 1 ate 2 passo 1) faca\nescreval(total);\nfimPara\nfaca\ntotal = total - 1;\nenquanto total > 0;\nfimPrincipal";
 
     let program = analyze_source_line(source, line_of(source, "algoritmo"))
         .expect("program header should have a construct");
@@ -53,7 +53,7 @@ fn analyzes_calango_program_main_routines_and_nested_statements() {
 
     for (prefix, expected, name) in [
         ("inteiro total", SourceConstruct::VariableDeclaration, None),
-        ("total = leia", SourceConstruct::Input, Some("leia")),
+        ("leia(total)", SourceConstruct::Input, Some("leia")),
         ("escreva(total)", SourceConstruct::Output, Some("escreva")),
         ("se (", SourceConstruct::Decision, Some("se")),
         ("para (", SourceConstruct::Loop, Some("para")),

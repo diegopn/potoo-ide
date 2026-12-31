@@ -10,6 +10,13 @@ pub(super) fn init(
     root.set_default_size(980, 700);
     root.add_css_class("potoo-window");
     let preferences = load_preferences();
+    let direction = if preferences.ui_language == UiLanguage::Arabic {
+        gtk::TextDirection::Rtl
+    } else {
+        gtk::TextDirection::Ltr
+    };
+    gtk::Widget::set_default_direction(direction);
+    root.set_direction(direction);
     let saved_session = load_session();
     let unreadable_session = session_file().exists() && saved_session.is_none();
     let recovering_session = saved_session
@@ -110,6 +117,7 @@ pub(super) fn init(
         project_files,
         project_generation: 0,
         project_scan_generation: 0,
+        project_scan_worker: Default::default(),
         source_buffer_revision: 0,
         last_syntax_edit: Cell::new(None),
         pending_project: None,
@@ -134,6 +142,8 @@ pub(super) fn init(
         word_wrap: preferences.word_wrap,
         indent_width: preferences.indent_width,
         recovery_generation: 0,
+        recovery_debounce: Default::default(),
+        session_writer: SessionWriter::new(),
         settings_visible: false,
         output_text: tr(
             preferences.ui_language,
@@ -158,7 +168,7 @@ pub(super) fn init(
         },
         problem_text: tr(preferences.ui_language, "Nenhum problema detectado").to_string(),
         game_preview_active: false,
-        robot_world: crate::features::robot::RobotWorld::default(),
+        robot_world: preferences.robot_world,
         next_execution_id: 1,
         active_execution_id: None,
         debugging_active: false,

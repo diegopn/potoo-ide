@@ -84,42 +84,8 @@ impl GraphicsHost {
                 };
                 Ok(Some(HostValue::Integer(i64::from(dimension))))
             }
-            "entrar_modo_tela_cheia" => {
-                let window = self.state.borrow().window.clone();
-                if let Some(window) = window {
-                    if self.state.borrow().fullscreen_restore.is_none() {
-                        let dimensions = gtk::prelude::WidgetExt::display(&window)
-                            .monitors()
-                            .item(0)
-                            .and_downcast::<gtk::gdk::Monitor>()
-                            .map(|monitor| {
-                                let geometry = monitor.geometry();
-                                (geometry.width(), geometry.height())
-                            });
-                        {
-                            let mut state = self.state.borrow_mut();
-                            state.fullscreen_restore = Some((state.width, state.height));
-                        }
-                        if let Some((width, height)) = dimensions {
-                            self.resize(width, height)?;
-                        }
-                    }
-                    window.fullscreen();
-                    self.queue_draw();
-                }
-                Ok(Some(HostValue::Null))
-            }
-            "sair_modo_tela_cheia" => {
-                let window = self.state.borrow().window.clone();
-                if let Some(window) = window {
-                    window.unfullscreen();
-                    let restore = self.state.borrow_mut().fullscreen_restore.take();
-                    if let Some((width, height)) = restore {
-                        self.resize(width, height)?;
-                    }
-                }
-                Ok(Some(HostValue::Null))
-            }
+            "entrar_modo_tela_cheia" => self.enter_fullscreen_mode(),
+            "sair_modo_tela_cheia" => self.leave_fullscreen_mode(),
             "definir_icone_janela" => {
                 let handle = integer_argument(arguments, 0)?;
                 let pixbuf = self.image_pixbuf(handle)?;
@@ -132,6 +98,43 @@ impl GraphicsHost {
             }
             _ => Ok(None),
         }
+    }
+    fn enter_fullscreen_mode(&self) -> Result<Option<HostValue>, String> {
+        let window = self.state.borrow().window.clone();
+        if let Some(window) = window {
+            if self.state.borrow().fullscreen_restore.is_none() {
+                let dimensions = gtk::prelude::WidgetExt::display(&window)
+                    .monitors()
+                    .item(0)
+                    .and_downcast::<gtk::gdk::Monitor>()
+                    .map(|monitor| {
+                        let geometry = monitor.geometry();
+                        (geometry.width(), geometry.height())
+                    });
+                {
+                    let mut state = self.state.borrow_mut();
+                    state.fullscreen_restore = Some((state.width, state.height));
+                }
+                if let Some((width, height)) = dimensions {
+                    self.resize(width, height)?;
+                }
+            }
+            window.fullscreen();
+            self.queue_draw();
+        }
+        Ok(Some(HostValue::Null))
+    }
+
+    fn leave_fullscreen_mode(&self) -> Result<Option<HostValue>, String> {
+        let window = self.state.borrow().window.clone();
+        if let Some(window) = window {
+            window.unfullscreen();
+            let restore = self.state.borrow_mut().fullscreen_restore.take();
+            if let Some((width, height)) = restore {
+                self.resize(width, height)?;
+            }
+        }
+        Ok(Some(HostValue::Null))
     }
 }
 

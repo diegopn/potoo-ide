@@ -1,101 +1,245 @@
 name: Build installers
 
 on:
-  pull_request:
-    branches:
-      - main
-    types:
-      - closed
   push:
-    tags:
-      - "v*"
+    branches: [main]
+    tags: ["v*"]
   workflow_dispatch:
+    inputs:
+      verify_linux_signing:
+        description: Verify the configured Linux signing key without publishing
+        type: boolean
+        default: false
 
 permissions:
   contents: read
 
+env:
+  POTOO_VALIDATION_ONLY: ${{ github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/develop' }}
+
+concurrency:
+  group: potoo-ide-installers-${{ github.ref }}
+  cancel-in-progress: false
+
 jobs:
-  linux-flatpak:
-    if: github.event_name != 'pull_request' || github.event.pull_request.merged == true
-    name: Linux ${{ matrix.arch }} Flatpak
-    runs-on: ${{ matrix.runner }}
+  release-plan:
+    name: Check release version and configuration
+    runs-on: ubuntu-24.04
     outputs:
-      signed: ${{ steps.linux_signing.outputs.signed }}
-      fingerprint: ${{ steps.linux_signing.outputs.fingerprint }}
+      build: ${{ steps.plan.outputs.build }}
+    steps:
+      - uses: actions/checkout@v7
+      - name: Determine whether installers are needed
+        id: plan
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          version=$(python3 -c 'import tomllib; print(tomllib.load(open("Cargo.toml", "rb"))["package"]["version"])')
+          [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "Invalid release version" >&2; exit 1; }
+          if [[ "$GITHUB_EVENT_NAME" == push && "$GITHUB_REF" == refs/tags/* ]]; then
+            [[ "$GITHUB_REF_NAME" == "v$version" ]] || { echo "Tag does not match Cargo.toml" >&2; exit 1; }
+          fi
+          if [[ "$GITHUB_EVENT_NAME" == push && "$GITHUB_REF" == refs/heads/main ]]; then
+            error=$(mktemp)
+            trap 'rm -f "$error"' EXIT
+            if latest=$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name 2>"$error"); then
+              comparison=$(python3 - "$version" "$latest" <<'PYTHON'
+          import re, sys
+          current, latest = sys.argv[1:]
+          if not re.fullmatch(r"v[0-9]+\.[0-9]+\.[0-9]+", latest):
+              raise SystemExit("Unexpected latest release tag")
+          a, b = (tuple(map(int, value.split("."))) for value in (current, latest[1:]))
+          if a < b:
+              raise SystemExit("Version is older than the latest published release")
+          print("same" if a == b else "new")
+          PYTHON
+              )
+              if [[ "$comparison" == same ]]; then
+                echo "Version $version is already published."
+                echo 'build=false' >> "$GITHUB_OUTPUT"
+                exit 0
+              fi
+            elif ! grep -q 'HTTP 404' "$error"; then
+              cat "$error" >&2
+              exit 1
+            fi
+            if gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/v$version" >/dev/null 2>"$error"; then
+              echo "Tag v$version already exists without the latest release. Inspect it before publishing." >&2
+              exit 1
+            elif ! grep -q 'HTTP 404' "$error"; then
+              cat "$error" >&2
+              exit 1
+            fi
+          fi
+          echo 'build=true' >> "$GITHUB_OUTPUT"
+      - name: Check release credentials
+        if: github.event_name == 'push' && steps.plan.outputs.build == 'true'
+        env:
+          LINUX_KEY: ${{ secrets.LINUX_FLATPAK_GPG_PRIVATE_KEY_BASE64 }}
+          LINUX_FINGERPRINT: ${{ vars.LINUX_FLATPAK_GPG_FINGERPRINT }}
+          WINDOWS_KEY: ${{ secrets.WINDOWS_CODESIGN_PFX_BASE64 }}
+          WINDOWS_PASSWORD: ${{ secrets.WINDOWS_CODESIGN_PFX_PASSWORD }}
+          WINDOWS_THUMBPRINT: ${{ vars.WINDOWS_CODESIGN_THUMBPRINT }}
+          SNAP_CREDENTIALS: ${{ secrets.SNAPCRAFT_STORE_CREDENTIALS }}
+        run: |
+          set -euo pipefail
+          missing=0
+          for name in LINUX_KEY LINUX_FINGERPRINT WINDOWS_KEY WINDOWS_PASSWORD WINDOWS_THUMBPRINT SNAP_CREDENTIALS; do
+            if [[ -z "${!name}" ]]; then
+              echo "::error::Missing release setting: $name"
+              missing=1
+            fi
+          done
+          exit "$missing"
+      - name: Report optional store setup
+        if: github.event_name == 'push' && steps.plan.outputs.build == 'true' && vars.MICROSOFT_STORE_PRODUCT_ID == ''
+        run: echo '::warning::Microsoft Store is not configured. Complete the initial Partner Center listing and configure its product ID to enable submissions.'
+
+  verify-linux-signing:
+    name: Verify Linux signing configuration
+    if: github.event_name == 'workflow_dispatch' && inputs.verify_linux_signing
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+      - name: Prepare signing key
+        env:
+          LINUX_FLATPAK_GPG_PRIVATE_KEY_BASE64: ${{ secrets.LINUX_FLATPAK_GPG_PRIVATE_KEY_BASE64 }}
+          EXPECTED_LINUX_GPG_FINGERPRINT: ${{ vars.LINUX_FLATPAK_GPG_FINGERPRINT }}
+        run: packaging/linux/prepare-signing.sh
+      - name: Verify a temporary signature
+        run: |
+          set -euo pipefail
+          package=$(mktemp --suffix=.deb)
+          trap 'rm -f "$package" "$package.asc"' EXIT
+          printf 'Potoo IDE signing check\n' > "$package"
+          packaging/linux/sign-package.sh "$package"
+      - name: Remove signing key
+        if: always()
+        run: packaging/linux/cleanup-signing.sh
+
+  linux-native:
+    needs: release-plan
+    if: needs.release-plan.outputs.build == 'true'
+    name: Linux ${{ matrix.arch }} ${{ matrix.format }}
+    runs-on: ${{ matrix.runner }}
+    container: ${{ matrix.image }}
+    defaults:
+      run:
+        shell: bash
     strategy:
       fail-fast: false
       matrix:
         include:
-          - arch: x86_64
-            runner: ubuntu-24.04
-          - arch: aarch64
-            runner: ubuntu-24.04-arm
-    env:
-      FLATPAK_ARCH: ${{ matrix.arch }}
+          - {format: deb, image: "ubuntu:26.04", arch: x86_64, runner: ubuntu-24.04}
+          - {format: rpm, image: "fedora:44", arch: x86_64, runner: ubuntu-24.04}
+          - {format: deb, image: "ubuntu:26.04", arch: aarch64, runner: ubuntu-24.04-arm}
+          - {format: rpm, image: "fedora:44", arch: aarch64, runner: ubuntu-24.04-arm}
     steps:
+      - name: Install Debian build tools
+        if: matrix.format == 'deb'
+        run: |
+          apt-get update
+          apt-get install --yes ca-certificates curl git build-essential pkg-config python3 \
+            libgtk-4-dev libgtksourceview-5-dev libfontconfig1-dev dpkg-dev gnupg
+      - name: Install RPM build tools
+        if: matrix.format == 'rpm'
+        run: |
+          dnf install -y ca-certificates curl git gcc gcc-c++ pkgconf-pkg-config python3 \
+            gtk4-devel gtksourceview5-devel fontconfig-devel rpm-build rpm-sign redhat-rpm-config gnupg2
       - uses: actions/checkout@v7
-      - name: Install Flatpak tooling
-        run: |
-          set -euo pipefail
-          apt_with_retry() {
-            local mirror_list=/etc/apt/apt-mirrors.txt
-            local attempt=1
-            while (( attempt <= 3 )); do
-              if sudo timeout --kill-after=10 180 apt-get -o Acquire::Retries=3 "$@"; then
-                return 0
-              fi
-              echo "apt-get attempt ${attempt}/3 failed: $*" >&2
-              if (( attempt < 3 )) && [[ -s "$mirror_list" ]]; then
-                local first_mirror
-                first_mirror="$(head -n 1 "$mirror_list")"
-                {
-                  tail -n +2 "$mirror_list"
-                  printf '%s\n' "$first_mirror"
-                } | sudo tee "$mirror_list" >/dev/null
-              fi
-              ((attempt += 1))
-            done
-            return 1
-          }
-          apt_with_retry update
-          apt_with_retry install --yes flatpak flatpak-builder
-      - name: Install GNOME runtime and SDK
-        run: |
-          flatpak remote-add --user --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo
-          flatpak install --user --assumeyes --noninteractive flathub \
-            org.gnome.Platform//51 \
-            org.gnome.Sdk//51 \
-            org.freedesktop.Sdk.Extension.rust-stable//26.08
-      - name: Prepare Linux Flatpak signing
-        id: linux_signing
-        if: >-
-          (github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')) ||
-          (github.event_name == 'pull_request' &&
-           github.event.pull_request.merged == true &&
-           startsWith(github.event.pull_request.title, 'Release v')) ||
-          github.event_name == 'workflow_dispatch'
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          toolchain: 1.93.0
+      - name: Build application
+        run: cargo build --locked --release
+      - name: Prepare signing key
+        if: github.event_name != 'workflow_dispatch' || github.ref != 'refs/heads/develop'
         env:
           LINUX_FLATPAK_GPG_PRIVATE_KEY_BASE64: ${{ secrets.LINUX_FLATPAK_GPG_PRIVATE_KEY_BASE64 }}
+          EXPECTED_LINUX_GPG_FINGERPRINT: ${{ vars.LINUX_FLATPAK_GPG_FINGERPRINT }}
         run: packaging/linux/prepare-signing.sh
-      - name: Build and smoke-check Flatpak bundle
+      - name: Build native package
+        env:
+          POTOO_NATIVE_BINARY: target/release/potoo-ide
         run: |
-          packaging/linux/build-flatpak.sh
-          bundle="target/packages/linux-${FLATPAK_ARCH}/Potoo-IDE-$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -n1)-linux-${FLATPAK_ARCH}.flatpak"
-          flatpak --user install --assumeyes --noninteractive --bundle "$bundle"
-          app_location="$(flatpak --user info --show-location io.github.diegopn.potooide)"
-          test -x "$app_location/files/bin/potoo-ide"
-      - name: Remove Linux Flatpak signing key
+          set -euo pipefail
+          if [[ "$POTOO_VALIDATION_ONLY" != true ]]; then
+            export POTOO_REPOSITORY_KEY="${POTOO_FLATPAK_GPG_PUBLIC_KEY:?}"
+          fi
+          packaging/linux/build-native.sh "${{ matrix.format }}"
+      - name: Sign and verify package
+        if: github.event_name != 'workflow_dispatch' || github.ref != 'refs/heads/develop'
+        run: |
+          set -euo pipefail
+          packages=(target/packages/linux/*.${{ matrix.format }})
+          [[ ${#packages[@]} == 1 ]]
+          packaging/linux/sign-package.sh "${packages[0]}"
+      - name: Remove signing key
         if: always()
         run: packaging/linux/cleanup-signing.sh
       - uses: actions/upload-artifact@v7
+        if: github.event_name != 'workflow_dispatch' || github.ref != 'refs/heads/develop'
         with:
-          name: package-linux-${{ matrix.arch }}
-          path: target/packages/linux-${{ matrix.arch }}/Potoo-IDE-*-linux-${{ matrix.arch }}.flatpak
+          name: package-linux-${{ matrix.format }}-${{ matrix.arch }}
+          path: target/packages/linux/*
+          if-no-files-found: error
+          retention-days: 14
+
+  linux-snap:
+    needs: release-plan
+    if: needs.release-plan.outputs.build == 'true'
+    name: Linux ${{ matrix.arch }} Snap
+    runs-on: ${{ matrix.runner }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {arch: x86_64, runner: ubuntu-24.04}
+          - {arch: aarch64, runner: ubuntu-24.04-arm}
+    steps:
+      - uses: actions/checkout@v7
+      - name: Check store metadata
+        run: python3 packaging/linux/sync-metadata.py --check
+      - uses: canonical/craft-actions/snapcraft/pack@v1
+        id: snap
+      - name: Name Snap for release
+        env:
+          SNAPS: ${{ steps.snap.outputs.snaps }}
+        run: |
+          set -euo pipefail
+          read -ra snaps <<< "$SNAPS"
+          [[ ${#snaps[@]} == 1 && -s "${snaps[0]}" ]]
+          version="$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -n1)"
+          mkdir -p target/packages/linux
+          mv "${snaps[0]}" "target/packages/linux/Potoo-IDE-$version-linux-${{ matrix.arch }}.snap"
+      - name: Prepare signing key
+        if: github.event_name != 'workflow_dispatch' || github.ref != 'refs/heads/develop'
+        env:
+          LINUX_FLATPAK_GPG_PRIVATE_KEY_BASE64: ${{ secrets.LINUX_FLATPAK_GPG_PRIVATE_KEY_BASE64 }}
+          EXPECTED_LINUX_GPG_FINGERPRINT: ${{ vars.LINUX_FLATPAK_GPG_FINGERPRINT }}
+        run: packaging/linux/prepare-signing.sh
+      - name: Sign and verify Snap
+        if: github.event_name != 'workflow_dispatch' || github.ref != 'refs/heads/develop'
+        run: |
+          set -euo pipefail
+          packages=(target/packages/linux/*.snap)
+          [[ ${#packages[@]} == 1 ]]
+          packaging/linux/sign-package.sh "${packages[0]}"
+      - name: Remove signing key
+        if: always()
+        run: packaging/linux/cleanup-signing.sh
+      - uses: actions/upload-artifact@v7
+        if: github.event_name != 'workflow_dispatch' || github.ref != 'refs/heads/develop'
+        with:
+          name: package-linux-snap-${{ matrix.arch }}
+          path: target/packages/linux/*
           if-no-files-found: error
           retention-days: 14
 
   windows-installer:
-    if: github.event_name != 'pull_request' || github.event.pull_request.merged == true
+    needs: release-plan
+    if: needs.release-plan.outputs.build == 'true'
     name: Windows x64 installer
     runs-on: windows-2025
     outputs:
@@ -141,6 +285,7 @@ jobs:
           printf 'Found GDK-Pixbuf loader helper: %s\n' "$(cygpath -aw "$helper")"
       - uses: dtolnay/rust-toolchain@stable
         with:
+          toolchain: 1.93.0
           targets: x86_64-pc-windows-gnu
       - name: Check and build application
         shell: msys2 {0}
@@ -180,16 +325,19 @@ jobs:
       - name: Install Inno Setup
         run: choco install innosetup --yes --no-progress
       - name: Sign staged Windows runtime
+        if: github.event_name != 'workflow_dispatch' || github.ref != 'refs/heads/develop'
         id: windows_signing
         shell: pwsh
         env:
           WINDOWS_CODESIGN_PFX_BASE64: ${{ secrets.WINDOWS_CODESIGN_PFX_BASE64 }}
           WINDOWS_CODESIGN_PFX_PASSWORD: ${{ secrets.WINDOWS_CODESIGN_PFX_PASSWORD }}
+          EXPECTED_WINDOWS_THUMBPRINT: ${{ vars.WINDOWS_CODESIGN_THUMBPRINT }}
           WINDOWS_CODESIGN_TIMESTAMP_URL: ${{ vars.WINDOWS_CODESIGN_TIMESTAMP_URL }}
         run: ./packaging/windows/Sign-StagedRuntime.ps1 -StagePath "target/packages/windows/stage"
       - name: Build Windows installer
         shell: pwsh
         env:
+          EXPECTED_WINDOWS_THUMBPRINT: ${{ vars.WINDOWS_CODESIGN_THUMBPRINT }}
           WINDOWS_CODESIGN_SIGNED: ${{ steps.windows_signing.outputs.signed }}
           WINDOWS_CODESIGN_THUMBPRINT: ${{ steps.windows_signing.outputs.thumbprint }}
           WINDOWS_CODESIGN_TIMESTAMP_URL: ${{ vars.WINDOWS_CODESIGN_TIMESTAMP_URL }}
@@ -197,6 +345,7 @@ jobs:
           $version = (Select-String -Path Cargo.toml -Pattern '^version = "([^"]+)"').Matches[0].Groups[1].Value
           $iscc = "C:\Program Files (x86)\Inno Setup 6\ISCC.exe"
           $arguments = @("/DAppVersion=$version")
+          if ($env:POTOO_VALIDATION_ONLY -ne "true" -and $env:WINDOWS_CODESIGN_SIGNED -ne "true") { throw "Verified signing credentials are required." }
           if ($env:WINDOWS_CODESIGN_SIGNED -eq "true") {
             $timestampUrl = $env:WINDOWS_CODESIGN_TIMESTAMP_URL
             if (-not $timestampUrl) { $timestampUrl = "http://timestamp.digicert.com" }
@@ -206,11 +355,17 @@ jobs:
           }
           & $iscc @arguments "packaging\windows\PotooIDE.iss"
           if ($LASTEXITCODE -ne 0) { throw "Inno Setup failed." }
+          Get-Item "target\packages\windows\Potoo-IDE-$version-windows-x64-setup.exe" -ErrorAction Stop | Out-Null
+          if ($env:POTOO_VALIDATION_ONLY -ne "true" -and $env:WINDOWS_CODESIGN_SIGNED -ne "true") { throw "Verified signing credentials are required." }
           if ($env:WINDOWS_CODESIGN_SIGNED -eq "true") {
             $installer = Get-ChildItem "target\packages\windows\Potoo-IDE-$version-windows-x64-setup.exe" -ErrorAction Stop
             $signTool = Get-Command signtool.exe -ErrorAction Stop
             & $signTool.Source verify /pa /v $installer.FullName
             if ($LASTEXITCODE -ne 0) { throw "The Windows x64 installer signature did not verify." }
+            $signature = Get-AuthenticodeSignature -FilePath $installer.FullName
+            if ($signature.Status -ne "Valid" -or $signature.SignerCertificate.Thumbprint -ne $env:EXPECTED_WINDOWS_THUMBPRINT) {
+              throw "The Windows x64 installer signing identity did not verify."
+            }
           }
       - name: Remove Windows signing certificate
         if: always() && steps.windows_signing.outputs.thumbprint != ''
@@ -219,6 +374,7 @@ jobs:
           WINDOWS_CODESIGN_THUMBPRINT: ${{ steps.windows_signing.outputs.thumbprint }}
         run: Remove-Item -LiteralPath "Cert:\CurrentUser\My\$env:WINDOWS_CODESIGN_THUMBPRINT" -Force -ErrorAction SilentlyContinue
       - uses: actions/upload-artifact@v7
+        if: github.event_name != 'workflow_dispatch' || github.ref != 'refs/heads/develop'
         with:
           name: package-windows-x64
           path: target/packages/windows/Potoo-IDE-*-windows-x64-setup.exe
@@ -226,7 +382,8 @@ jobs:
           retention-days: 14
 
   windows-arm64-installer:
-    if: github.event_name != 'pull_request' || github.event.pull_request.merged == true
+    needs: release-plan
+    if: needs.release-plan.outputs.build == 'true'
     name: Windows ARM64 installer
     runs-on: windows-11-vs2026-arm
     outputs:
@@ -272,6 +429,7 @@ jobs:
           }
       - uses: dtolnay/rust-toolchain@stable
         with:
+          toolchain: 1.93.0
           targets: aarch64-pc-windows-gnullvm
       - name: Check and build application
         shell: msys2 {0}
@@ -317,16 +475,19 @@ jobs:
       - name: Install Inno Setup
         run: choco install innosetup --yes --no-progress
       - name: Sign staged Windows runtime
+        if: github.event_name != 'workflow_dispatch' || github.ref != 'refs/heads/develop'
         id: windows_signing
         shell: pwsh
         env:
           WINDOWS_CODESIGN_PFX_BASE64: ${{ secrets.WINDOWS_CODESIGN_PFX_BASE64 }}
           WINDOWS_CODESIGN_PFX_PASSWORD: ${{ secrets.WINDOWS_CODESIGN_PFX_PASSWORD }}
+          EXPECTED_WINDOWS_THUMBPRINT: ${{ vars.WINDOWS_CODESIGN_THUMBPRINT }}
           WINDOWS_CODESIGN_TIMESTAMP_URL: ${{ vars.WINDOWS_CODESIGN_TIMESTAMP_URL }}
         run: ./packaging/windows/Sign-StagedRuntime.ps1 -StagePath "target/packages/windows/stage"
       - name: Build Windows ARM64 installer
         shell: pwsh
         env:
+          EXPECTED_WINDOWS_THUMBPRINT: ${{ vars.WINDOWS_CODESIGN_THUMBPRINT }}
           WINDOWS_CODESIGN_SIGNED: ${{ steps.windows_signing.outputs.signed }}
           WINDOWS_CODESIGN_THUMBPRINT: ${{ steps.windows_signing.outputs.thumbprint }}
           WINDOWS_CODESIGN_TIMESTAMP_URL: ${{ vars.WINDOWS_CODESIGN_TIMESTAMP_URL }}
@@ -334,6 +495,7 @@ jobs:
           $version = (Select-String -Path Cargo.toml -Pattern '^version = "([^"]+)"').Matches[0].Groups[1].Value
           $iscc = "C:\Program Files (x86)\Inno Setup 6\ISCC.exe"
           $arguments = @("/DAppVersion=$version", "/DAppArchitecture=arm64", "/DAppAllowedArchitecture=arm64", "/DAppInstallArchitecture=arm64")
+          if ($env:POTOO_VALIDATION_ONLY -ne "true" -and $env:WINDOWS_CODESIGN_SIGNED -ne "true") { throw "Verified signing credentials are required." }
           if ($env:WINDOWS_CODESIGN_SIGNED -eq "true") {
             $timestampUrl = $env:WINDOWS_CODESIGN_TIMESTAMP_URL
             if (-not $timestampUrl) { $timestampUrl = "http://timestamp.digicert.com" }
@@ -343,11 +505,17 @@ jobs:
           }
           & $iscc @arguments "packaging\windows\PotooIDE.iss"
           if ($LASTEXITCODE -ne 0) { throw "Inno Setup failed for Windows ARM64." }
+          Get-Item "target\packages\windows\Potoo-IDE-$version-windows-arm64-setup.exe" -ErrorAction Stop | Out-Null
+          if ($env:POTOO_VALIDATION_ONLY -ne "true" -and $env:WINDOWS_CODESIGN_SIGNED -ne "true") { throw "Verified signing credentials are required." }
           if ($env:WINDOWS_CODESIGN_SIGNED -eq "true") {
             $installer = Get-ChildItem "target\packages\windows\Potoo-IDE-$version-windows-arm64-setup.exe" -ErrorAction Stop
             $signTool = Get-Command signtool.exe -ErrorAction Stop
             & $signTool.Source verify /pa /v $installer.FullName
             if ($LASTEXITCODE -ne 0) { throw "The Windows ARM64 installer signature did not verify." }
+            $signature = Get-AuthenticodeSignature -FilePath $installer.FullName
+            if ($signature.Status -ne "Valid" -or $signature.SignerCertificate.Thumbprint -ne $env:EXPECTED_WINDOWS_THUMBPRINT) {
+              throw "The Windows ARM64 installer signing identity did not verify."
+            }
           }
       - name: Remove Windows signing certificate
         if: always() && steps.windows_signing.outputs.thumbprint != ''
@@ -356,278 +524,89 @@ jobs:
           WINDOWS_CODESIGN_THUMBPRINT: ${{ steps.windows_signing.outputs.thumbprint }}
         run: Remove-Item -LiteralPath "Cert:\CurrentUser\My\$env:WINDOWS_CODESIGN_THUMBPRINT" -Force -ErrorAction SilentlyContinue
       - uses: actions/upload-artifact@v7
+        if: github.event_name != 'workflow_dispatch' || github.ref != 'refs/heads/develop'
         with:
           name: package-windows-arm64
           path: target/packages/windows/Potoo-IDE-*-windows-arm64-setup.exe
           if-no-files-found: error
           retention-days: 14
 
-  macos-arm64-installer:
-    if: github.event_name != 'pull_request' || github.event.pull_request.merged == true
-    name: macOS Apple Silicon installer
-    runs-on: macos-15
-    outputs:
-      signed: ${{ steps.apple_signing.outputs.signed }}
-      notarized: ${{ steps.apple_signing.outputs.notarized }}
-    env:
-      MACOS_ARCH: arm64
-    steps:
-      - uses: actions/checkout@v7
-      - uses: melusina-org/setup-macports@v1
-        with:
-          parameters: .github/parameters/setup-macports.yaml
-      - name: Install GTK and media runtimes
-        run: sudo port install gtk4 gtksourceview5 adwaita-icon-theme gstreamer1 gstreamer1-gst-plugins-base gstreamer1-gst-plugins-good gstreamer1-gst-libav
-      - uses: dtolnay/rust-toolchain@stable
-        with:
-          targets: aarch64-apple-darwin
-      - name: Check application
-        env:
-          MACOSX_DEPLOYMENT_TARGET: "13.0"
-          GTK_PREFIX: /opt/local
-        run: |
-          cargo check --locked --target aarch64-apple-darwin
-      - name: Stage Apple Silicon application bundle
-        env:
-          MACOSX_DEPLOYMENT_TARGET: "13.0"
-          GTK_PREFIX: /opt/local
-        run: packaging/macos/stage-runtime.sh
-      - name: Prepare Apple signing credentials
-        id: apple_signing
-        env:
-          APPLE_DEVELOPER_ID_P12_BASE64: ${{ secrets.APPLE_DEVELOPER_ID_P12_BASE64 }}
-          APPLE_DEVELOPER_ID_P12_PASSWORD: ${{ secrets.APPLE_DEVELOPER_ID_P12_PASSWORD }}
-          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
-          APPLE_NOTARY_API_KEY_ID: ${{ secrets.APPLE_NOTARY_API_KEY_ID }}
-          APPLE_NOTARY_API_ISSUER_ID: ${{ secrets.APPLE_NOTARY_API_ISSUER_ID }}
-          APPLE_NOTARY_API_PRIVATE_KEY_BASE64: ${{ secrets.APPLE_NOTARY_API_PRIVATE_KEY_BASE64 }}
-        run: packaging/macos/prepare-signing.sh
-      - name: Sign Apple Silicon application bundle
-        if: steps.apple_signing.outputs.signed == 'true'
-        run: packaging/macos/sign-app.sh "target/packages/macos-arm64/stage/Potoo IDE.app"
-      - name: Build Apple Silicon DMG
-        env:
-          POTOO_MACOS_SIGNED: ${{ steps.apple_signing.outputs.signed }}
-          POTOO_SKIP_STAGING: "true"
-        run: packaging/macos/build-dmg.sh
-      - name: Sign and notarize Apple Silicon DMG
-        if: steps.apple_signing.outputs.notarized == 'true'
-        run: |
-          version="$(sed -n 's/^version = \"\(.*\)\"/\1/p' Cargo.toml | head -n1)"
-          packaging/macos/notarize-dmg.sh "target/packages/macos-arm64/Potoo-IDE-${version}-macos-arm64.dmg"
-      - name: Validate Apple Silicon app bundle
-        env:
-          POTOO_MACOS_SIGNED: ${{ steps.apple_signing.outputs.signed }}
-        run: |
-          app="target/packages/macos-arm64/stage/Potoo IDE.app"
-          contents="$app/Contents"
-          frameworks="$contents/Frameworks"
-          resources="$contents/Resources"
-          executable="$contents/MacOS/PotooIDE"
-          plutil -lint "$contents/Info.plist"
-          test "$(lipo -archs "$executable")" = "arm64"
-          otool -l "$executable" | grep -Fq 'path @executable_path/../Frameworks '
-          while IFS= read -r -d '' binary; do
-            file "$binary" | grep -q 'Mach-O' || continue
-            test "$(lipo -archs "$binary")" = "arm64" || {
-              echo "Bundled macOS binary is not arm64: $binary" >&2
-              exit 1
-            }
-            own_install_name=""
-            if [[ "$binary" == *.dylib ]]; then
-              own_install_name="@rpath/$(basename "$binary")"
-            fi
-            while IFS= read -r dependency; do
-              [[ -n "$own_install_name" && "$dependency" == "$own_install_name" ]] && continue
-              case "$dependency" in
-                /System/Library/*|/usr/lib/*|/Library/Apple/System/*) ;;
-                @rpath/*)
-                  library="${dependency#@rpath/}"
-                  test -f "$frameworks/$library" || {
-                    echo "Bundled macOS dependency not found: $dependency (from $binary)" >&2
-                    exit 1
-                  }
-                  ;;
-                *)
-                  echo "Non-relocatable macOS dependency: $dependency (from $binary)" >&2
-                  exit 1
-                  ;;
-              esac
-            done < <(otool -L "$binary" | tail -n +2 | awk '{print $1}')
-          done < <(find "$contents" -type f -print0)
-          shopt -s nullglob
-          loaders=("$resources/lib/gdk-pixbuf-2.0/2.10.0/loaders/"*.so)
-          test "${#loaders[@]}" -gt 0
-          DYLD_LIBRARY_PATH="$frameworks${DYLD_LIBRARY_PATH:+:$DYLD_LIBRARY_PATH}" \
-            "$contents/MacOS/gdk-pixbuf-query-loaders" "${loaders[@]}" >/dev/null
-          dmg=(target/packages/macos-arm64/Potoo-IDE-*-macos-arm64.dmg)
-          hdiutil verify "${dmg[0]}"
-          test -x "$contents/MacOS/PotooIDE"
-          if [[ "$POTOO_MACOS_SIGNED" == "true" ]]; then
-            codesign --verify --deep --strict --verbose=2 "$app"
-            xcrun stapler validate "${dmg[0]}"
-          fi
-      - name: Remove Apple signing credentials
-        if: always()
-        run: packaging/macos/cleanup-signing.sh
-      - uses: actions/upload-artifact@v7
-        with:
-          name: package-macos-arm64
-          path: target/packages/macos-arm64/Potoo-IDE-*-macos-arm64.dmg
-          if-no-files-found: error
-          retention-days: 14
-
   assemble:
-    if: always() && needs.linux-flatpak.result == 'success' && needs.windows-installer.result == 'success' && needs.windows-arm64-installer.result == 'success' && needs.macos-arm64-installer.result == 'success'
+    if: github.event_name != 'workflow_dispatch' || github.ref != 'refs/heads/develop'
     name: Assemble release archive
-    needs:
-      - linux-flatpak
-      - windows-installer
-      - windows-arm64-installer
-      - macos-arm64-installer
+    needs: [linux-native, linux-snap, windows-installer, windows-arm64-installer]
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v7
+      - name: Install Linux repository tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install --yes apt-utils dpkg-dev rpm createrepo-c
       - uses: actions/download-artifact@v8
         with:
           pattern: package-*
           path: package-files
           merge-multiple: true
-      - name: Prepare Linux release signature
-        id: release_signing
-        if: >-
-          (github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')) ||
-          (github.event_name == 'pull_request' &&
-           github.event.pull_request.merged == true &&
-           startsWith(github.event.pull_request.title, 'Release v')) ||
-          github.event_name == 'workflow_dispatch'
+      - name: Prepare release signing key
         env:
           LINUX_FLATPAK_GPG_PRIVATE_KEY_BASE64: ${{ secrets.LINUX_FLATPAK_GPG_PRIVATE_KEY_BASE64 }}
+          EXPECTED_LINUX_GPG_FINGERPRINT: ${{ vars.LINUX_FLATPAK_GPG_FINGERPRINT }}
         run: packaging/linux/prepare-signing.sh
-      - name: Build Figshare archive and release checksums
-        env:
-          LINUX_SIGNED: ${{ needs.linux-flatpak.outputs.signed }}
-          LINUX_GPG_FINGERPRINT: ${{ needs.linux-flatpak.outputs.fingerprint }}
-          MACOS_SIGNED: ${{ needs['macos-arm64-installer'].outputs.signed }}
-          MACOS_NOTARIZED: ${{ needs['macos-arm64-installer'].outputs.notarized }}
-          WINDOWS_X64_SIGNED: ${{ needs.windows-installer.outputs.signed }}
-          WINDOWS_ARM64_SIGNED: ${{ needs['windows-arm64-installer'].outputs.signed }}
+      - name: Verify packages and create signed checksums
         run: |
           set -euo pipefail
           version="$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -n1)"
-          platforms=()
-          macos_note=""
-          windows_note=""
-          linux_note=""
-          has_macos_package=false
-          for package in package-files/Potoo-IDE-*; do
-            case "$package" in
-              *-windows-x64-setup.exe) platforms+=("Windows x64") ;;
-              *-windows-arm64-setup.exe) platforms+=("Windows ARM64") ;;
-              *-macos-arm64.dmg)
-                platforms+=("Apple Silicon macOS")
-                has_macos_package=true
-                ;;
-              *-linux-x86_64.flatpak) platforms+=("Linux x86_64 (Flatpak)") ;;
-              *-linux-aarch64.flatpak) platforms+=("Linux ARM64 (Flatpak)") ;;
-            esac
+          for suffix in linux-{x86_64,aarch64}.{deb,rpm,snap} windows-x64-setup.exe windows-arm64-setup.exe; do
+            test -s "package-files/Potoo-IDE-$version-$suffix"
           done
-          if [[ "$has_macos_package" == true ]]; then
-            if [[ "$MACOS_SIGNED" == "true" && "$MACOS_NOTARIZED" == "true" ]]; then
-              macos_note="The macOS Apple Silicon app is signed with Developer ID and notarized."
-            elif [[ "$MACOS_SIGNED" == "true" ]]; then
-              macos_note="The macOS Apple Silicon app is signed with Developer ID but is not notarized."
-            else
-              macos_note="The macOS Apple Silicon installer is not signed or notarized."
-            fi
-          fi
-          if [[ "$WINDOWS_X64_SIGNED" == "true" && "$WINDOWS_ARM64_SIGNED" == "true" ]]; then
-            windows_note="The Windows x64 and ARM64 installers are code-signed."
-          elif [[ "$WINDOWS_X64_SIGNED" == "true" ]]; then
-            windows_note="The Windows x64 installer is code-signed; the Windows ARM64 installer is not."
-          elif [[ "$WINDOWS_ARM64_SIGNED" == "true" ]]; then
-            windows_note="The Windows ARM64 installer is code-signed; the Windows x64 installer is not."
-          else
-            windows_note="The Windows installers are not code-signed."
-          fi
-          if [[ "$LINUX_SIGNED" == "true" ]]; then
-            linux_note="The Linux Flatpak bundles and SHA256SUMS are GPG-signed. Key fingerprint: ${LINUX_GPG_FINGERPRINT}."
-            checksum_note="Import Potoo-IDE-release-signing-key.asc, compare its fingerprint with this release note, run gpg --verify SHA256SUMS.asc SHA256SUMS, then verify the download hashes."
-          else
-            linux_note="The Linux Flatpak bundles are not GPG-signed."
-            checksum_note="This build has no GPG checksum signature; use SHA256SUMS to verify download hashes."
-          fi
-          if ((${#platforms[@]} == 0)); then
-            echo "No installer packages were downloaded." >&2
-            exit 1
-          fi
-          platform_list="$(printf '%s, ' "${platforms[@]}")"
-          platform_list="${platform_list%, }"
-          archive_root="figshare-package"
-          release_root="release-assets"
-          mkdir -p "$archive_root" "$release_root"
-          cp package-files/Potoo-IDE-* "$archive_root/"
-          cp README.md LICENSE "$archive_root/"
-          write_signed_checksums() {
-            local directory="$1"
-            (
-              cd "$directory"
-              if [[ "$LINUX_SIGNED" == "true" ]]; then
-                gpg --homedir "$POTOO_FLATPAK_GPG_HOME" --batch --armor \
-                  --export "$LINUX_GPG_FINGERPRINT" > Potoo-IDE-release-signing-key.asc
-              fi
-              sha256sum Potoo-IDE-* > SHA256SUMS
-              if [[ "$LINUX_SIGNED" == "true" ]]; then
-                gpg --homedir "$POTOO_FLATPAK_GPG_HOME" --batch --armor \
-                  --detach-sign --local-user "$LINUX_GPG_FINGERPRINT" \
-                  --output SHA256SUMS.asc SHA256SUMS
-                gpg --homedir "$POTOO_FLATPAK_GPG_HOME" --batch \
-                  --verify SHA256SUMS.asc SHA256SUMS
-              fi
-            )
-          }
-          write_signed_checksums "$archive_root"
-          (cd "$archive_root" && zip -9 -r "../Potoo-IDE-${version}-installers.zip" .)
-          cp package-files/Potoo-IDE-* "$release_root/"
-          cp "Potoo-IDE-${version}-installers.zip" "$release_root/"
-          cp README.md LICENSE "$release_root/"
-          write_signed_checksums "$release_root"
-          (
-            cd "$release_root"
-            cat > RELEASE_NOTES.md <<EOF
-          Potoo IDE ${version} installers for ${platform_list}.
-
-          ${macos_note}
-          ${windows_note}
-          ${linux_note}
-          The Flatpak single-file bundle downloads its GNOME 51 runtime from Flathub if it is not already installed.
-
-          See README.md in this release for installation steps. ${checksum_note}
-          EOF
-          )
-      - name: Remove Linux release signing key
+          for arch in x86_64 aarch64; do
+          for extension in deb rpm snap; do
+            package="package-files/Potoo-IDE-$version-linux-$arch.$extension"
+            status="$(gpg --homedir "$POTOO_FLATPAK_GPG_HOME" --batch --status-fd 1 --verify "$package.asc" "$package")"
+            printf '%s\n' "$status" | awk -v expected="$POTOO_FLATPAK_GPG_FINGERPRINT" '$2 == "VALIDSIG" && ($3 == expected || $NF == expected) { valid = 1 } END { exit !valid }'
+          done
+          done
+          packaging/linux/build-repositories.sh package-files linux-repository "$version"
+          mkdir release-assets
+          cp package-files/Potoo-IDE-* release-assets/
+          cp README.md LICENSE release-assets/
+          cd release-assets
+          gpg --homedir "$POTOO_FLATPAK_GPG_HOME" --batch --armor --export "$POTOO_FLATPAK_GPG_FINGERPRINT" > Potoo-IDE-release-signing-key.asc
+          sha256sum Potoo-IDE-* > SHA256SUMS
+          gpg --homedir "$POTOO_FLATPAK_GPG_HOME" --batch --armor --detach-sign --local-user "$POTOO_FLATPAK_GPG_FINGERPRINT" --output SHA256SUMS.asc SHA256SUMS
+          gpg --homedir "$POTOO_FLATPAK_GPG_HOME" --batch --verify SHA256SUMS.asc SHA256SUMS
+          printf 'Potoo IDE %s installers for Linux x86_64 and ARM64 and Windows x64 and ARM64.\n\nLinux packages and SHA256SUMS have detached GPG signatures. Verify the key fingerprint through a trusted channel: %s. Windows installers are Authenticode-signed.\n' "$version" "$POTOO_FLATPAK_GPG_FINGERPRINT" > RELEASE_NOTES.md
+      - name: Remove signing key
         if: always()
         run: packaging/linux/cleanup-signing.sh
       - uses: actions/upload-artifact@v7
+        if: github.event_name != 'workflow_dispatch' || github.ref != 'refs/heads/develop'
         with:
           name: release-assets
           path: release-assets/*
           if-no-files-found: error
           retention-days: 30
+      - uses: actions/upload-pages-artifact@v3
+        if: >-
+          github.event_name == 'push' &&
+          (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v'))
+        with:
+          path: linux-repository
 
   publish:
     name: Publish GitHub release
     if: >-
       always() &&
       needs.assemble.result == 'success' &&
-      (
-        (github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')) ||
-        (github.event_name == 'pull_request' &&
-         github.event.pull_request.merged == true &&
-         startsWith(github.event.pull_request.title, 'Release v'))
-      )
+      github.event_name == 'push' &&
+      (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v'))
     needs: assemble
     runs-on: ubuntu-24.04
+    concurrency:
+      group: potoo-ide-release-publication
+      cancel-in-progress: false
+    outputs:
+      tag: ${{ steps.release.outputs.tag }}
     permissions:
       contents: write
     steps:
@@ -637,15 +616,15 @@ jobs:
           name: release-assets
           path: release-assets
       - name: Create GitHub release
+        id: release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          PR_MERGE_SHA: ${{ github.event.pull_request.merge_commit_sha }}
         run: |
           set -euo pipefail
           version="$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -n1)"
-          if [[ "$GITHUB_EVENT_NAME" == "pull_request" ]]; then
+          if [[ "$GITHUB_REF" == "refs/heads/main" ]]; then
             tag="v$version"
-            target="$PR_MERGE_SHA"
+            target="$GITHUB_SHA"
           else
             tag="$GITHUB_REF_NAME"
             target="$GITHUB_SHA"
@@ -654,13 +633,50 @@ jobs:
             echo "Release tag $tag does not match Cargo.toml version $version." >&2
             exit 1
           fi
+          error=$(mktemp)
+          trap 'rm -f "$error"' EXIT
+          if latest=$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name 2>"$error"); then
+            python3 - "$tag" "$latest" <<'PYTHON'
+          import re, sys
+          def version(tag):
+              if not re.fullmatch(r"v[0-9]+\.[0-9]+\.[0-9]+", tag):
+                  raise SystemExit(f"Unexpected release tag: {tag}")
+              return tuple(map(int, tag[1:].split(".")))
+          if version(sys.argv[1]) < version(sys.argv[2]):
+              raise SystemExit("Refusing to publish an older release")
+          PYTHON
+          elif ! grep -q 'HTTP 404' "$error"; then
+            cat "$error" >&2
+            exit 1
+          fi
           if gh release view "$tag" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
-            gh release upload "$tag" release-assets/* --repo "$GITHUB_REPOSITORY" --clobber
+            metadata=$(mktemp)
+            trap 'rm -f "$error" "$metadata"' EXIT
+            gh api "repos/$GITHUB_REPOSITORY/releases/tags/$tag" > "$metadata"
+            python3 - "$metadata" <<'PYTHON'
+          import hashlib, json, re, sys
+          from pathlib import Path
+
+          assets = json.loads(Path(sys.argv[1]).read_text())["assets"]
+          local = {path.name: path for path in Path("release-assets").iterdir() if path.is_file()}
+          remote = {asset["name"]: asset for asset in assets}
+          if not local or len(remote) != len(assets) or local.keys() != remote.keys():
+              raise SystemExit("Release asset names differ. Refusing to reuse the release.")
+          for name, path in local.items():
+              digest = re.fullmatch(r"sha256:([0-9a-fA-F]{64})", remote[name].get("digest") or "")
+              if not digest or remote[name].get("state") != "uploaded":
+                  raise SystemExit(f"Missing digest or incomplete release asset: {name}")
+              with path.open("rb") as asset:
+                  actual = hashlib.file_digest(asset, "sha256").hexdigest()
+              if actual != digest[1].lower():
+                  raise SystemExit(f"Release asset digest differs: {name}")
+          print("Existing release assets match the published SHA-256 digests.")
+          PYTHON
             gh release edit "$tag" --repo "$GITHUB_REPOSITORY" \
               --title "Potoo IDE $tag" \
               --notes-file release-assets/RELEASE_NOTES.md
           else
-            if [[ "$GITHUB_EVENT_NAME" == "pull_request" ]]; then
+            if [[ "$GITHUB_REF" == "refs/heads/main" ]]; then
               gh release create "$tag" release-assets/* \
                 --repo "$GITHUB_REPOSITORY" \
                 --title "Potoo IDE $tag" \
@@ -674,3 +690,146 @@ jobs:
                 --verify-tag
             fi
           fi
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+
+  publish-linux-repository:
+    name: Publish Linux package repositories
+    needs: publish
+    runs-on: ubuntu-24.04
+    concurrency:
+      group: potoo-ide-linux-repository-pages
+      cancel-in-progress: false
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - name: Check release is still current
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.publish.outputs.tag }}
+        run: test "$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name)" = "$TAG"
+      - name: Deploy signed repositories
+        id: deploy
+        uses: actions/deploy-pages@v4
+
+  publish-snap:
+    name: Publish Snap Store release
+    needs: publish
+    if: needs.publish.result == 'success'
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        arch: [x86_64, aarch64]
+    concurrency:
+      group: potoo-ide-snap-${{ matrix.arch }}
+      cancel-in-progress: false
+    steps:
+      - name: Check release is still current
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.publish.outputs.tag }}
+        run: test "$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name)" = "$TAG"
+      - uses: actions/download-artifact@v8
+        with:
+          name: release-assets
+          path: release-assets
+      - name: Verify release signature
+        id: verified_snap
+        env:
+          EXPECTED_FINGERPRINT: ${{ vars.LINUX_FLATPAK_GPG_FINGERPRINT }}
+        run: |
+          set -euo pipefail
+          : "${EXPECTED_FINGERPRINT:?}"
+          gpg --batch --import release-assets/Potoo-IDE-release-signing-key.asc
+          actual="$(gpg --with-colons --show-keys release-assets/Potoo-IDE-release-signing-key.asc | awk -F: '$1 == "fpr" {print $10; exit}')"
+          [[ "$actual" == "$EXPECTED_FINGERPRINT" ]]
+          snaps=(release-assets/*-linux-${{ matrix.arch }}.snap)
+          [[ ${#snaps[@]} == 1 ]]
+          status="$(gpg --batch --status-fd 1 --verify "${snaps[0]}.asc" "${snaps[0]}")"
+          printf '%s\n' "$status" | awk -v expected="$EXPECTED_FINGERPRINT" '$2 == "VALIDSIG" && ($3 == expected || $NF == expected) {valid=1} END {exit !valid}'
+          echo "path=${snaps[0]}" >> "$GITHUB_OUTPUT"
+      - uses: snapcore/action-publish@v1
+        env:
+          SNAPCRAFT_STORE_CREDENTIALS: ${{ secrets.SNAPCRAFT_STORE_CREDENTIALS }}
+        with:
+          snap: ${{ steps.verified_snap.outputs.path }}
+          release: stable
+
+  publish-snap-listing:
+    name: Synchronize Snap Store listing
+    needs: [publish, publish-snap]
+    if: needs.publish.result == 'success' && needs.publish-snap.result == 'success'
+    runs-on: ubuntu-24.04
+    concurrency:
+      group: potoo-ide-snap-listing
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+      - name: Install Store authentication dependencies
+        run: python -m pip install -r packaging/stores/requirements.txt
+      - name: Check release is still current
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.publish.outputs.tag }}
+        run: test "$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name)" = "$TAG"
+      - name: Synchronize shared text and screenshots
+        env:
+          SNAPCRAFT_STORE_CREDENTIALS: ${{ secrets.SNAPCRAFT_STORE_CREDENTIALS }}
+        run: python packaging/stores/publish_snap_listing.py
+
+  publish-microsoft-store:
+    name: Submit to Microsoft Store
+    needs: publish
+    if: needs.publish.result == 'success' && vars.MICROSOFT_STORE_PRODUCT_ID != ''
+    runs-on: ubuntu-24.04
+    concurrency:
+      group: potoo-ide-microsoft-store
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v7
+      - name: Check release is still current
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.publish.outputs.tag }}
+        run: test "$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name)" = "$TAG"
+      - name: Submit signed Windows installers
+        env:
+          RELEASE_TAG: ${{ needs.publish.outputs.tag }}
+          STORE_PRODUCT_ID: ${{ vars.MICROSOFT_STORE_PRODUCT_ID }}
+          STORE_TENANT_ID: ${{ secrets.MICROSOFT_STORE_TENANT_ID }}
+          STORE_CLIENT_ID: ${{ secrets.MICROSOFT_STORE_CLIENT_ID }}
+          STORE_CLIENT_SECRET: ${{ secrets.MICROSOFT_STORE_CLIENT_SECRET }}
+          STORE_SELLER_ID: ${{ secrets.MICROSOFT_STORE_SELLER_ID }}
+        run: python3 packaging/windows/publish_store.py
+
+  notify-flatpark:
+    name: Publish to FlatPark
+    needs: publish
+    runs-on: ubuntu-24.04
+    concurrency:
+      group: potoo-ide-flatpark
+      cancel-in-progress: false
+    steps:
+      - name: Check release is still current
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.publish.outputs.tag }}
+        run: test "$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name)" = "$TAG"
+      - name: Notify FlatPark
+        id: flatpark
+        continue-on-error: true
+        uses: flatpark/publish-action@v1
+        with:
+          app-id: io.github.diegopn.potooide
+          tag: ${{ needs.publish.outputs.tag }}
+      - name: Report notification failure
+        if: steps.flatpark.outcome == 'failure'
+        run: echo '::warning::FlatPark notification failed. Check the initial listing and retry this job after it is accepted.'

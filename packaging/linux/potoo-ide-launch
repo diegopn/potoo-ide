@@ -1,0 +1,9 @@
+#!/bin/sh
+set -eu
+for directory in "$SNAP"/usr/lib/*/gstreamer-1.0 "$SNAP"/usr/lib/gstreamer-1.0; do
+    if [ -d "$directory" ]; then
+        GST_PLUGIN_PATH_1_0="$directory${GST_PLUGIN_PATH_1_0:+:$GST_PLUGIN_PATH_1_0}"
+    fi
+done
+export GST_PLUGIN_PATH_1_0
+exec "$SNAP/usr/bin/potoo-ide" "$@"

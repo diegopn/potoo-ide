@@ -1,0 +1,66 @@
+import os
+from pathlib import Path
+import subprocess
+import tempfile
+import textwrap
+import unittest
+
+
+WORKFLOW = (Path(__file__).resolve().parents[2] /
+            ".github/workflows/release-installers.yml").read_text()
+PLAN = textwrap.dedent(WORKFLOW.split("        id: plan\n", 1)[1]
+                       .split("        run: |\n", 1)[1]
+                       .split("      - name: Check release credentials", 1)[0])
+
+
+class ReleasePlanTests(unittest.TestCase):
+    def plan(self, version="0.5.0", event="push", ref="refs/heads/main",
+             latest="v0.4.0", tag_exists=False):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / "Cargo.toml").write_text(f'[package]\nversion = "{version}"\n')
+            gh = root / "gh"
+            gh.write_text('''#!/bin/sh
+case "$2" in
+  */releases/latest)
+    if [ -n "$LATEST" ]; then echo "$LATEST"; else echo 'HTTP 404' >&2; exit 1; fi ;;
+  */git/ref/tags/*)
+    if [ "$TAG_EXISTS" = true ]; then echo '{}'; else echo 'HTTP 404' >&2; exit 1; fi ;;
+  *) exit 1 ;;
+esac
+''')
+            gh.chmod(0o755)
+            output = root / "output"
+            env = dict(os.environ, PATH=f"{root}:{os.environ['PATH']}",
+                       GITHUB_EVENT_NAME=event, GITHUB_REF=ref,
+                       GITHUB_REF_NAME=ref.rsplit("/", 1)[-1],
+                       GITHUB_REPOSITORY="owner/repo", GITHUB_OUTPUT=str(output),
+                       LATEST=latest, TAG_EXISTS=str(tag_exists).lower())
+            result = subprocess.run(["bash", "-c", PLAN], cwd=root, env=env,
+                                    capture_output=True, text=True)
+            return result, output.read_text() if output.exists() else ""
+
+    def test_main_builds_only_a_new_version(self):
+        result, output = self.plan()
+        self.assertEqual((result.returncode, output), (0, "build=true\n"))
+        result, output = self.plan(latest="v0.5.0")
+        self.assertEqual((result.returncode, output), (0, "build=false\n"))
+
+    def test_main_rejects_downgrades_and_existing_tags(self):
+        for options in ({"latest": "v0.6.0"}, {"tag_exists": True}):
+            result, output = self.plan(**options)
+            self.assertNotEqual(result.returncode, 0)
+            self.assertEqual(output, "")
+
+    def test_tag_must_match_and_develop_can_validate(self):
+        result, output = self.plan(ref="refs/tags/v0.5.0")
+        self.assertEqual((result.returncode, output), (0, "build=true\n"))
+        result, output = self.plan(ref="refs/tags/v0.6.0")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertEqual(output, "")
+        result, output = self.plan(event="workflow_dispatch", ref="refs/heads/develop")
+        self.assertEqual((result.returncode, output), (0, "build=true\n"))
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -34,75 +34,30 @@ pub(in crate::app::window) fn show_open_project_dialog(
     );
 }
 
-struct ProjectTemplateLabels {
-    name: &'static str,
-    detail: &'static str,
-    selector: &'static str,
-}
-
-fn project_template_labels(template: ProjectTemplate) -> ProjectTemplateLabels {
-    match template {
-        ProjectTemplate::GPortugol => ProjectTemplateLabels {
-            name: "G-Portugol",
-            detail: ".gpt",
-            selector: "G-Portugol (.gpt)",
-        },
-        ProjectTemplate::Visualg => ProjectTemplateLabels {
-            name: "VisuAlg",
-            detail: ".alg",
-            selector: "VisuAlg (.alg)",
-        },
-        ProjectTemplate::Portugol20 => ProjectTemplateLabels {
-            name: "Portugol Studio 2.0",
-            detail: ".por",
-            selector: "Portugol Studio 2.0 (.por)",
-        },
-        ProjectTemplate::Mapler => ProjectTemplateLabels {
-            name: "Mapler",
-            detail: ".mapler",
-            selector: "Mapler (.mapler)",
-        },
-        ProjectTemplate::PotigolClassic => ProjectTemplateLabels {
-            name: "Potigol Clássico",
-            detail: ".poti",
-            selector: "Potigol Clássico",
-        },
-        ProjectTemplate::PotigolJerimum => ProjectTemplateLabels {
-            name: "Potigol Jerimum (Jogo 2D)",
-            detail: ".poti",
-            selector: "Potigol Jerimum (Jogo 2D)",
-        },
-        ProjectTemplate::Calango => ProjectTemplateLabels {
-            name: "Calango",
-            detail: ".clg",
-            selector: "Calango (.clg)",
-        },
-        ProjectTemplate::PseInt => ProjectTemplateLabels {
-            name: "PSeInt",
-            detail: ".psc",
-            selector: "PSeInt (.psc)",
-        },
-        ProjectTemplate::Sl => ProjectTemplateLabels {
-            name: "SL (SLE)",
-            detail: ".sl",
-            selector: "SL (SLE) (.sl)",
-        },
-        ProjectTemplate::ApCsp => ProjectTemplateLabels {
-            name: "Pseudocódigo AP CSP",
-            detail: ".apcsp",
-            selector: "Pseudocódigo AP CSP (.apcsp)",
-        },
-    }
+fn project_template_selector(template: ProjectTemplate) -> String {
+    template.selector_label()
 }
 
 #[cfg(test)]
 pub(in crate::app::window) fn project_template_variant_labels(
     group: ProjectTemplateGroup,
-) -> Vec<&'static str> {
-    ProjectTemplate::in_group(group)
+) -> Vec<String> {
+    ordered_templates(group, UiLanguage::Portuguese)
         .into_iter()
-        .map(|template| project_template_labels(template).selector)
+        .map(project_template_selector)
         .collect()
+}
+
+fn ordered_groups() -> Vec<ProjectTemplateGroup> {
+    let mut groups = ProjectTemplateGroup::ALL.to_vec();
+    groups.sort_by_cached_key(|group| project_template_group_name(*group).to_lowercase());
+    groups
+}
+
+fn ordered_templates(group: ProjectTemplateGroup, language: UiLanguage) -> Vec<ProjectTemplate> {
+    let mut templates = ProjectTemplate::in_group(group);
+    templates.sort_by_cached_key(|template| tr(language, template.profile().name).to_lowercase());
+    templates
 }
 
 fn project_template_group_name(group: ProjectTemplateGroup) -> &'static str {
@@ -146,7 +101,7 @@ fn update_project_template_details(
     summary_title.set_text(project_template_group_name(group));
     summary_detail.set_text(&format!(
         "{}  ·  .{}",
-        tr(ui_language, project_template_labels(template).name),
+        tr(ui_language, template.profile().name),
         template.language().extension()
     ));
     let has_variants = variant_rows
@@ -411,7 +366,7 @@ pub(in crate::app::window) fn build_new_project_wizard(
     empty_language_state.set_visible(false);
     language_page.append(&empty_language_state);
 
-    let language_groups = ProjectTemplateGroup::ALL
+    let language_groups = ordered_groups()
         .into_iter()
         .filter_map(|group| {
             let templates = ProjectTemplate::in_group(group);
@@ -442,12 +397,12 @@ pub(in crate::app::window) fn build_new_project_wizard(
         let variants = ProjectTemplate::in_group(group)
             .into_iter()
             .flat_map(|template| {
-                let labels = project_template_labels(template);
+                let labels = template.profile();
                 [
                     labels.name.to_string(),
                     tr(ui_language, labels.name).to_string(),
-                    labels.detail.to_string(),
-                    labels.selector.to_string(),
+                    format!(".{}", labels.language.extension()),
+                    project_template_selector(template),
                 ]
             })
             .collect::<Vec<_>>()
@@ -530,14 +485,14 @@ pub(in crate::app::window) fn build_new_project_wizard(
     variant_field.append(&variant_label);
     let mut variant_rows = Vec::new();
     let mut variant_choices = Vec::new();
-    for group in ProjectTemplateGroup::ALL {
-        let templates = ProjectTemplate::in_group(group);
+    for group in ordered_groups() {
+        let templates = ordered_templates(group, ui_language);
         if templates.len() > 1 {
             let row = gtk::Box::new(gtk::Orientation::Horizontal, 8);
             row.set_homogeneous(true);
             row.set_hexpand(true);
             for template in templates {
-                let labels = project_template_labels(template);
+                let labels = template.profile();
                 let detail = format!(".{}", template.language().extension());
                 let button = language_option_button(tr(ui_language, labels.name), &detail);
                 button.add_css_class("potoo-project-variant-choice");
@@ -561,7 +516,7 @@ pub(in crate::app::window) fn build_new_project_wizard(
     name.set_text(&format!(
         "{} {}",
         tr(ui_language, "Meu Projeto"),
-        tr(ui_language, project_template_labels(default_template).name)
+        tr(ui_language, default_template.profile().name)
     ));
     name.add_css_class("potoo-project-name-entry");
     name_field.append(&name_label);
@@ -661,7 +616,7 @@ pub(in crate::app::window) fn build_new_project_wizard(
                 name.set_text(&format!(
                     "{} {}",
                     tr(ui_language, "Meu Projeto"),
-                    tr(ui_language, project_template_labels(template).name)
+                    tr(ui_language, template.profile().name)
                 ));
                 applying_default_name.set(false);
             }
@@ -913,23 +868,44 @@ pub(in crate::app::window) fn project_directory_options(
 
 #[cfg(test)]
 mod template_selector_tests {
-    use super::project_template_variant_labels;
+    use super::{ordered_groups, ordered_templates, project_template_variant_labels, tr};
     use crate::languages::project_templates::ProjectTemplateGroup;
+    use crate::localization::UiLanguage;
 
     #[test]
-    fn variant_labels_follow_the_catalog_order() {
+    fn variant_labels_are_alphabetical() {
         assert_eq!(
             project_template_variant_labels(ProjectTemplateGroup::Portugol),
             [
                 "G-Portugol (.gpt)",
-                "VisuAlg (.alg)",
-                "Portugol Studio 2.0 (.por)",
                 "Mapler (.mapler)",
+                "Portugol Studio 2.0 (.por)",
+                "VisuAlg (.alg)",
             ]
         );
         assert_eq!(
             project_template_variant_labels(ProjectTemplateGroup::Potigol),
             ["Potigol Clássico", "Potigol Jerimum (Jogo 2D)"]
         );
+    }
+
+    #[test]
+    fn groups_and_visible_variants_are_alphabetical_in_every_interface_language() {
+        let groups = ordered_groups();
+        let names: Vec<_> = groups
+            .iter()
+            .map(|group| group.display_name().to_lowercase())
+            .collect();
+        assert!(names.windows(2).all(|pair| pair[0] <= pair[1]));
+        assert_eq!(groups.len(), ProjectTemplateGroup::ALL.len());
+        for language in UiLanguage::ALL {
+            for group in &groups {
+                let names: Vec<_> = ordered_templates(*group, language)
+                    .into_iter()
+                    .map(|template| tr(language, template.profile().name).to_lowercase())
+                    .collect();
+                assert!(names.windows(2).all(|pair| pair[0] <= pair[1]));
+            }
+        }
     }
 }

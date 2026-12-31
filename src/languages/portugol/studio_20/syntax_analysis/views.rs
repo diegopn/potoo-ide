@@ -1,4 +1,5 @@
 use super::structure;
+use crate::features::source::prefix_through_line;
 
 pub(crate) fn mask_diagnostic_statement(
     source: &str,
@@ -9,22 +10,51 @@ pub(crate) fn mask_diagnostic_statement(
 }
 
 pub(crate) fn source_line_code(source: &str, line: usize) -> String {
-    super::lexer::line_without_comments(source, line)
+    let Some(source) = prefix_through_line(source, line) else {
+        return String::new();
+    };
+    (crate::languages::editor::native_source_line!(potoo_portugol_interpreter, Universal))(
+        source, line,
+    )
 }
 
+#[cfg(test)]
 pub(crate) fn without_literals_and_comments(source: &str) -> String {
-    super::lexer::without_literals_and_comments(source)
+    (crate::languages::editor::native_masked_source!(potoo_portugol_interpreter))(source)
 }
 
-pub(crate) fn is_blank_or_line_comment(source: &str, line_number: usize) -> bool {
-    let line = source
-        .lines()
-        .nth(line_number.saturating_sub(1))
-        .unwrap_or("")
-        .trim_start();
-    line.is_empty() || line.starts_with("//")
+pub(crate) fn is_blank_or_line_comment(source: &str, line: usize) -> bool {
+    !potoo_portugol_interpreter::editor_unclosed_block_comment_on_line(source, line)
+        && source_line_code(source, line).trim().is_empty()
 }
 
-pub(crate) fn debugger_prefix(source: &str, line: usize, column: usize) -> Option<String> {
-    structure::debugger_prefix(source, line, column)
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::features::source::SourceIndex;
+
+    #[test]
+    fn line_views_match_the_full_interpreter_regions() {
+        for source in [
+            "programa {\n funcao inicio() {\n  escreva(\"ação // literal\") // comentário\r\n }\n}",
+            "/* comentário\n continua */ escreva(1)\n// fim",
+            "escreva(\"texto\n// dentro\nfim\") /* fora */\n",
+            "// comentário\r\nescreva(1)\r// fim",
+            "/* comentário sem fechamento\ncontinua",
+            "",
+        ] {
+            let index = SourceIndex::new(source);
+            for line in 0..=index.line_count() + 1 {
+                let full = (crate::languages::editor::native_source_line!(
+                    potoo_portugol_interpreter,
+                    Universal
+                ))(source, line);
+                assert_eq!(
+                    source_line_code(source, line),
+                    full,
+                    "{source:?}, line {line}"
+                );
+            }
+        }
+    }
 }

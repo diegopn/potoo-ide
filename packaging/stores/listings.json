@@ -1,0 +1,203 @@
+{
+  "name": "Potoo IDE",
+  "locales": {
+    "en-us": {
+      "summary": "Programming and pseudocode IDE for learning algorithms",
+      "description": "Potoo IDE is a desktop programming environment for students and teachers learning algorithms, pseudocode and introductory programming. Write and run programs, inspect their output and use contextual explanations while working through exercises.\n\nWhat you can do\n\n- Create a project by choosing a language profile, then organize its source files.\n- Write code with syntax highlighting and use completion where the profile supports it.\n- Run programs in the workspace and read diagnostics and learning guidance alongside the code.\n- Step through execution and inspect values in profiles that support debugging.\n- Explore visual exercises with the AP CSP robot simulator, AlgoBox plots or supported Potigol graphics.\n\nProfiles include Portugol Studio 2.0, VisuAlg, G-Portugol, Portugol Mapler, Calango, Potigol, PSeInt, SL/SLE, AP CSP pseudocode, Glossa, Cambridge pseudocode, AlgoBox and LSE. AP CSP and Cambridge are educational pseudocode notations.\n\nThe interface is available in English, Brazilian Portuguese, Spanish, French, Russian, Arabic, German and Greek. Potoo IDE is distributed under GPL-3.0-or-later.",
+      "keywords": [
+        "programming",
+        "algorithms",
+        "pseudocode",
+        "education",
+        "IDE",
+        "Portugol",
+        "debugging",
+        "VisuAlg",
+        "Potigol",
+        "PSeInt",
+        "Calango",
+        "SL/SLE",
+        "AP CSP"
+      ]
+    },
+    "pt-br": {
+      "summary": "IDE de programação e pseudocódigo para aprender algoritmos",
+      "description": "O Potoo IDE é um ambiente de programação para estudantes e professores que aprendem e ensinam algoritmos, pseudocódigo e fundamentos de programação. Escreva e execute programas, examine a saída e consulte explicações durante os exercícios.\n\nO que você pode fazer\n\n- Crie um projeto escolhendo um perfil de linguagem e organize seus arquivos de código.\n- Escreva código com realce de sintaxe e use a conclusão de código nos perfis compatíveis.\n- Execute programas no ambiente e leia os diagnósticos e as orientações de aprendizagem junto ao código.\n- Acompanhe a execução passo a passo e examine valores nos perfis que oferecem depuração.\n- Explore exercícios visuais com o simulador de robô AP CSP, os gráficos do AlgoBox ou os recursos gráficos compatíveis do Potigol.\n\nOs perfis incluem Portugol Studio 2.0, VisuAlg, G-Portugol, Portugol Mapler, Calango, Potigol, PSeInt, SL/SLE, pseudocódigo AP CSP, Glossa, pseudocódigo Cambridge, AlgoBox e LSE. AP CSP e Cambridge são notações de pseudocódigo educacionais.\n\nA interface está disponível em inglês, português brasileiro, espanhol, francês, russo, árabe, alemão e grego. O Potoo IDE é distribuído sob a licença GPL-3.0-or-later.",
+      "keywords": [
+        "programação",
+        "algoritmos",
+        "pseudocódigo",
+        "educação",
+        "IDE",
+        "Portugol",
+        "depuração",
+        "VisuAlg",
+        "Potigol",
+        "PSeInt"
+      ]
+    },
+    "es-es": {
+      "summary": "IDE de programación y pseudocódigo para aprender algoritmos",
+      "description": "Potoo IDE es un entorno de programación de escritorio para estudiantes y docentes que aprenden y enseñan algoritmos, pseudocódigo y fundamentos de programación. Escribe y ejecuta programas, examina la salida y consulta explicaciones durante los ejercicios.\n\nQué puedes hacer\n\n- Crea un proyecto eligiendo un perfil de lenguaje y organiza sus archivos de código.\n- Escribe código con resaltado de sintaxis y usa el autocompletado en los perfiles compatibles.\n- Ejecuta programas en el entorno y consulta los diagnósticos y las orientaciones de aprendizaje junto al código.\n- Sigue la ejecución paso a paso y examina valores en los perfiles que ofrecen depuración.\n- Explora ejercicios visuales con el simulador de robot AP CSP, las gráficas de AlgoBox o los recursos gráficos compatibles de Potigol.\n\nLos perfiles incluyen Portugol Studio 2.0, VisuAlg, G-Portugol, Portugol Mapler, Calango, Potigol, PSeInt, SL/SLE, pseudocódigo AP CSP, Glossa, pseudocódigo Cambridge, AlgoBox y LSE. AP CSP y Cambridge son notaciones de pseudocódigo educativas.\n\nLa interfaz está disponible en inglés, portugués brasileño, español, francés, ruso, árabe, alemán y griego. Potoo IDE se distribuye bajo GPL-3.0-or-later.",
+      "keywords": [
+        "programación",
+        "algoritmos",
+        "pseudocódigo",
+        "educación",
+        "IDE",
+        "Portugol",
+        "depuración",
+        "VisuAlg",
+        "Potigol",
+        "PSeInt"
+      ]
+    },
+    "ar-sa": {
+      "summary": "بيئة لتعلم البرمجة والشيفرة الزائفة والخوارزميات",
+      "description": "Potoo IDE بيئة برمجة لسطح المكتب للطلاب والمعلمين الذين يتعلمون الخوارزميات والشيفرة الزائفة وأساسيات البرمجة. اكتب البرامج وشغّلها، وافحص مخرجاتها، واستعن بالشرح السياقي أثناء حل التمارين.\n\nما الذي يمكنك فعله\n\n- أنشئ مشروعًا باختيار ملف تعريفي للغة، ثم نظّم ملفات الشيفرة المصدرية.\n- اكتب الشيفرة مع تمييز بناء الجملة واستخدم الإكمال في الملفات التعريفية التي تدعمه.\n- شغّل البرامج في مساحة العمل واقرأ التشخيصات وإرشادات التعلم بجانب الشيفرة.\n- تابع التنفيذ خطوة بخطوة وافحص القيم في الملفات التعريفية التي تدعم تصحيح الأخطاء.\n- استكشف التمارين المرئية باستخدام محاكي الروبوت AP CSP أو مخططات AlgoBox أو رسومات Potigol المدعومة.\n\nتشمل الملفات التعريفية Portugol Studio 2.0 وVisuAlg وG-Portugol وPortugol Mapler وCalango وPotigol وPSeInt وSL/SLE والشيفرة الزائفة AP CSP وGlossa والشيفرة الزائفة Cambridge وAlgoBox وLSE. تُعد AP CSP وCambridge من صيغ الشيفرة الزائفة التعليمية.\n\nتتوفر الواجهة بالإنجليزية والبرتغالية البرازيلية والإسبانية والفرنسية والروسية والعربية والألمانية واليونانية. يُوزّع Potoo IDE بموجب GPL-3.0-or-later.",
+      "keywords": [
+        "برمجة",
+        "خوارزميات",
+        "شيفرة زائفة",
+        "تعليم",
+        "IDE",
+        "Portugol",
+        "تصحيح الأخطاء",
+        "VisuAlg",
+        "Potigol"
+      ]
+    },
+    "de-de": {
+      "summary": "IDE für Programmierung, Pseudocode und das Lernen von Algorithmen",
+      "description": "Potoo IDE ist eine Programmierumgebung für den Desktop. Sie richtet sich an Lernende und Lehrkräfte, die Algorithmen, Pseudocode und Programmiergrundlagen vermitteln oder erarbeiten. Programme lassen sich schreiben und ausführen, ihre Ausgaben prüfen und Übungen mit kontextbezogenen Erklärungen begleiten.\n\nDas können Sie tun\n\n- Erstellen Sie ein Projekt mit einem Sprachprofil und organisieren Sie die Quelldateien.\n- Schreiben Sie Code mit Syntaxhervorhebung und nutzen Sie die Vervollständigung in unterstützten Profilen.\n- Führen Sie Programme im Arbeitsbereich aus und lesen Sie Diagnosen und Lernhinweise neben dem Code.\n- Verfolgen Sie die Ausführung Schritt für Schritt und prüfen Sie Werte in Profilen mit Debugging.\n- Erkunden Sie visuelle Übungen mit dem AP-CSP-Robotersimulator, AlgoBox-Diagrammen oder unterstützter Potigol-Grafik.\n\nZu den Profilen gehören Portugol Studio 2.0, VisuAlg, G-Portugol, Portugol Mapler, Calango, Potigol, PSeInt, SL/SLE, AP-CSP-Pseudocode, Glossa, Cambridge-Pseudocode, AlgoBox und LSE. AP CSP und Cambridge sind Pseudocode-Notationen für den Unterricht.\n\nDie Oberfläche ist auf Englisch, brasilianischem Portugiesisch, Spanisch, Französisch, Russisch, Arabisch, Deutsch und Griechisch verfügbar. Potoo IDE wird unter GPL-3.0-or-later veröffentlicht.",
+      "keywords": [
+        "Programmierung",
+        "Algorithmen",
+        "Pseudocode",
+        "Bildung",
+        "IDE",
+        "Portugol",
+        "Fehlersuche",
+        "VisuAlg",
+        "Potigol"
+      ]
+    },
+    "el-gr": {
+      "summary": "Περιβάλλον εκμάθησης προγραμματισμού, ψευδοκώδικα και αλγορίθμων",
+      "description": "Το Potoo IDE είναι ένα περιβάλλον προγραμματισμού για επιτραπέζιους υπολογιστές, για μαθητές και εκπαιδευτικούς που μαθαίνουν ή διδάσκουν αλγορίθμους, ψευδοκώδικα και βασικές αρχές προγραμματισμού. Γράψτε και εκτελέστε προγράμματα, εξετάστε την έξοδό τους και συμβουλευτείτε επεξηγήσεις κατά την άσκηση.\n\nΤι μπορείτε να κάνετε\n\n- Δημιουργήστε ένα έργο επιλέγοντας προφίλ γλώσσας και οργανώστε τα αρχεία πηγαίου κώδικα.\n- Γράψτε κώδικα με επισήμανση σύνταξης και χρησιμοποιήστε τη συμπλήρωση στα προφίλ που την υποστηρίζουν.\n- Εκτελέστε προγράμματα στον χώρο εργασίας και διαβάστε τις διαγνωστικές πληροφορίες και τις οδηγίες μάθησης δίπλα στον κώδικα.\n- Παρακολουθήστε την εκτέλεση βήμα προς βήμα και εξετάστε τιμές στα προφίλ που υποστηρίζουν αποσφαλμάτωση.\n- Εξερευνήστε οπτικές ασκήσεις με τον προσομοιωτή ρομπότ AP CSP, τα διαγράμματα AlgoBox ή τα υποστηριζόμενα γραφικά Potigol.\n\nΤα προφίλ περιλαμβάνουν Portugol Studio 2.0, VisuAlg, G-Portugol, Portugol Mapler, Calango, Potigol, PSeInt, SL/SLE, ψευδοκώδικα AP CSP, Glossa, ψευδοκώδικα Cambridge, AlgoBox και LSE. Τα AP CSP και Cambridge είναι εκπαιδευτικές σημειογραφίες ψευδοκώδικα.\n\nΤο περιβάλλον διατίθεται στα αγγλικά, πορτογαλικά Βραζιλίας, ισπανικά, γαλλικά, ρωσικά, αραβικά, γερμανικά και ελληνικά. Το Potoo IDE διανέμεται με την άδεια GPL-3.0-or-later.",
+      "keywords": [
+        "προγραμματισμός",
+        "αλγόριθμοι",
+        "ψευδοκώδικας",
+        "εκπαίδευση",
+        "IDE",
+        "Portugol",
+        "εκσφαλμάτωση",
+        "VisuAlg",
+        "Potigol"
+      ]
+    },
+    "fr-fr": {
+      "summary": "Programmation et pseudocode pour apprendre les algorithmes",
+      "description": "Potoo IDE est un environnement de programmation de bureau destiné aux élèves et aux enseignants qui apprennent ou enseignent les algorithmes, le pseudocode et les bases de la programmation. Écrivez et exécutez des programmes, examinez leurs résultats et consultez des explications pendant les exercices.\n\nCe que vous pouvez faire\n\n- Créez un projet en choisissant un profil de langage, puis organisez ses fichiers sources.\n- Écrivez du code avec la coloration syntaxique et utilisez la complétion dans les profils compatibles.\n- Exécutez des programmes dans l’espace de travail et consultez les diagnostics et les conseils d’apprentissage près du code.\n- Suivez l’exécution pas à pas et examinez les valeurs dans les profils qui prennent en charge le débogage.\n- Explorez des exercices visuels avec le simulateur de robot AP CSP, les graphiques AlgoBox ou les fonctions graphiques prises en charge de Potigol.\n\nLes profils comprennent Portugol Studio 2.0, VisuAlg, G-Portugol, Portugol Mapler, Calango, Potigol, PSeInt, SL/SLE, le pseudocode AP CSP, Glossa, le pseudocode Cambridge, AlgoBox et LSE. AP CSP et Cambridge sont des notations de pseudocode éducatives.\n\nL’interface est disponible en anglais, portugais du Brésil, espagnol, français, russe, arabe, allemand et grec. Potoo IDE est distribué sous GPL-3.0-or-later.",
+      "keywords": [
+        "programmation",
+        "algorithmes",
+        "pseudocode",
+        "éducation",
+        "IDE",
+        "Portugol",
+        "débogage",
+        "VisuAlg",
+        "Potigol"
+      ]
+    },
+    "ru-ru": {
+      "summary": "Среда для изучения программирования, псевдокода и алгоритмов",
+      "description": "Potoo IDE — настольная среда программирования для учащихся и преподавателей, изучающих и объясняющих алгоритмы, псевдокод и основы программирования. Пишите и запускайте программы, изучайте их вывод и пользуйтесь пояснениями по ходу выполнения упражнений.\n\nЧто можно делать\n\n- Создайте проект, выбрав языковой профиль, и упорядочите его исходные файлы.\n- Пишите код с подсветкой синтаксиса и используйте автодополнение в поддерживаемых профилях.\n- Запускайте программы в рабочей области и читайте диагностические сообщения и учебные подсказки рядом с кодом.\n- Отслеживайте выполнение по шагам и проверяйте значения в профилях с поддержкой отладки.\n- Изучайте визуальные упражнения с симулятором робота AP CSP, графиками AlgoBox или поддерживаемой графикой Potigol.\n\nДоступны профили Portugol Studio 2.0, VisuAlg, G-Portugol, Portugol Mapler, Calango, Potigol, PSeInt, SL/SLE, псевдокод AP CSP, Glossa, псевдокод Cambridge, AlgoBox и LSE. AP CSP и Cambridge — учебные нотации псевдокода.\n\nИнтерфейс доступен на английском, бразильском португальском, испанском, французском, русском, арабском, немецком и греческом языках. Potoo IDE распространяется по лицензии GPL-3.0-or-later.",
+      "keywords": [
+        "программирование",
+        "алгоритмы",
+        "псевдокод",
+        "образование",
+        "IDE",
+        "Portugol",
+        "отладка",
+        "VisuAlg",
+        "Potigol"
+      ]
+    }
+  },
+  "screenshots": [
+    {
+      "path": "data/screenshots/welcome.png",
+      "url": "https://raw.githubusercontent.com/diegopn/potoo-ide/main/data/screenshots/welcome.png",
+      "captions": {
+        "en-us": "Start a project or return to recent work",
+        "pt-br": "Inicie um projeto ou retome um trabalho recente",
+        "es-es": "Inicia un proyecto o retoma un trabajo reciente",
+        "ar-sa": "ابدأ مشروعًا أو ارجع إلى عمل حديث",
+        "de-de": "Ein Projekt starten oder zuletzt bearbeitete Projekte öffnen",
+        "el-gr": "Ξεκινήστε ένα έργο ή επιστρέψτε σε πρόσφατη εργασία",
+        "fr-fr": "Commencez un projet ou retrouvez un travail récent",
+        "ru-ru": "Начните проект или вернитесь к недавней работе"
+      }
+    },
+    {
+      "path": "data/screenshots/learning.png",
+      "url": "https://raw.githubusercontent.com/diegopn/potoo-ide/main/data/screenshots/learning.png",
+      "captions": {
+        "en-us": "Explore code with contextual learning guidance",
+        "pt-br": "Explore o código com orientações de aprendizagem contextualizadas",
+        "es-es": "Explora el código con orientaciones de aprendizaje contextualizadas",
+        "ar-sa": "استكشف الشيفرة مع إرشادات تعلم سياقية",
+        "de-de": "Code mit kontextbezogenen Lernhinweisen erkunden",
+        "el-gr": "Εξερευνήστε τον κώδικα με οδηγίες μάθησης στο πλαίσιο",
+        "fr-fr": "Explorez le code avec des conseils d’apprentissage contextuels",
+        "ru-ru": "Изучайте код с контекстными учебными подсказками"
+      }
+    },
+    {
+      "path": "data/screenshots/robot.png",
+      "url": "https://raw.githubusercontent.com/diegopn/potoo-ide/main/data/screenshots/robot.png",
+      "captions": {
+        "en-us": "Follow a robot program in the simulator",
+        "pt-br": "Acompanhe um programa de robô no simulador",
+        "es-es": "Sigue un programa de robot en el simulador",
+        "ar-sa": "تابع برنامج روبوت في المحاكي",
+        "de-de": "Ein Roboterprogramm im Simulator verfolgen",
+        "el-gr": "Παρακολουθήστε ένα πρόγραμμα ρομπότ στον προσομοιωτή",
+        "fr-fr": "Suivez un programme de robot dans le simulateur",
+        "ru-ru": "Наблюдайте за программой робота в симуляторе"
+      }
+    },
+    {
+      "path": "data/screenshots/game-preview.png",
+      "url": "https://raw.githubusercontent.com/diegopn/potoo-ide/main/data/screenshots/game-preview.png",
+      "captions": {
+        "en-us": "Run a Potigol program with the game preview",
+        "pt-br": "Execute um programa Potigol com a prévia de jogo",
+        "es-es": "Ejecuta un programa Potigol con la vista previa del juego",
+        "ar-sa": "شغّل برنامج Potigol مع معاينة اللعبة",
+        "de-de": "Ein Potigol-Programm mit der Spielvorschau ausführen",
+        "el-gr": "Εκτελέστε πρόγραμμα Potigol με προεπισκόπηση παιχνιδιού",
+        "fr-fr": "Exécutez un programme Potigol avec l’aperçu du jeu",
+        "ru-ru": "Запустите программу Potigol с просмотром игры"
+      }
+    },
+    {
+      "path": "data/screenshots/project-wizard.png",
+      "url": "https://raw.githubusercontent.com/diegopn/potoo-ide/main/data/screenshots/project-wizard.png",
+      "captions": {
+        "en-us": "Choose a language when creating a project",
+        "pt-br": "Escolha uma linguagem ao criar um projeto",
+        "es-es": "Elige un lenguaje al crear un proyecto",
+        "ar-sa": "اختر لغة عند إنشاء مشروع",
+        "de-de": "Beim Erstellen eines Projekts eine Sprache wählen",
+        "el-gr": "Επιλέξτε γλώσσα κατά τη δημιουργία έργου",
+        "fr-fr": "Choisissez un langage lors de la création d’un projet",
+        "ru-ru": "Выберите язык при создании проекта"
+      }
+    }
+  ]
+}

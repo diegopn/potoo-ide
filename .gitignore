@@ -5,5 +5,7 @@
 /.flatpak-build/
 /.flatpak-builder/
 /docs/
+/tests/performance/
 *.swp
 *~
+__pycache__/

@@ -40,10 +40,7 @@ use crate::features::diagnostics::{self, AnalysisIdentity, EditorDiagnostic};
 use crate::features::execution::{
     self, ControlAction, DebuggerSnapshot, ExecutionEvent, InputPrompt,
 };
-use crate::features::learning::{
-    LearningHint, LearningSymbol, LearningTopic, assignment_operator, catalog,
-    learning_hint_with_runtime_cancellable,
-};
+use crate::features::learning::{LearningHint, LearningTopic, learning_hint_with_adapter};
 use crate::features::robot::RobotWorld;
 use crate::languages::model::{Language, ProjectTemplate};
 use crate::ui::{
@@ -87,6 +84,7 @@ pub(crate) struct MainWindow {
     project_files: Arc<[ProjectFile]>,
     project_generation: u64,
     project_scan_generation: u64,
+    project_scan_worker: project_files::ProjectScanWorker,
     source_buffer_revision: u64,
     last_syntax_edit: Cell<Option<content_panel::SyntaxEdit>>,
     pending_project: Option<PathBuf>,
@@ -111,6 +109,8 @@ pub(crate) struct MainWindow {
     word_wrap: bool,
     indent_width: u32,
     recovery_generation: u64,
+    recovery_debounce: analysis::DebounceTimer,
+    session_writer: SessionWriter,
     settings_visible: bool,
     output_text: String,
     output_revision: u64,
@@ -132,7 +132,7 @@ pub(crate) struct MainWindow {
     file_selection_cancellable: Option<(u64, gtk::gio::Cancellable)>,
     input_requested: bool,
     input_prompt: Option<InputPrompt>,
-    debugger_snapshot: Option<DebuggerSnapshot>,
+    debugger_snapshot: Option<Arc<DebuggerSnapshot>>,
     debugger_learning_hint: Option<LearningHint>,
     execution_diagnostics: Arc<[execution::ExecutionDiagnostic]>,
     execution_diagnostics_document_id: Option<u64>,

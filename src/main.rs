@@ -2,7 +2,9 @@
 
 mod app;
 mod features;
+mod language_api;
 mod languages;
+mod localization;
 mod ui;
 
 use gtk::prelude::*;
@@ -280,10 +282,8 @@ fn register_app_fonts() {
             return;
         }
 
-        let config = std::ptr::null_mut();
-        if FcConfigAppFontAddDir(config, directory.as_ptr().cast()) != 0 {
-            FcConfigBuildFonts(config);
-        }
+        // FcInit builds the system set. Adding app fonts updates the application set.
+        FcConfigAppFontAddDir(std::ptr::null_mut(), directory.as_ptr().cast());
     }
 }
 
@@ -479,6 +479,10 @@ pub(crate) fn restart_application() -> Result<(), String> {
 }
 
 fn main() {
+    if std::env::args_os().nth(1).as_deref() == Some(std::ffi::OsStr::new("--glossa-worker")) {
+        languages::glossa::runtime::worker_main();
+        return;
+    }
     configure_bundled_runtime();
     register_app_fonts();
 

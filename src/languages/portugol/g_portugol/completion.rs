@@ -1,75 +1,13 @@
-use crate::languages::completion::{
-    CompletionAdapter, CompletionCatalog, CompletionSnippet, CompletionSyntax,
-    CursorLexicalContext, cursor_lexical_context_for, identifier_at_start,
-};
+use crate::languages::completion::{CompletionAdapter, CompletionCatalog, CompletionSnippet};
+use crate::languages::source_cache::SourceCache;
 
-pub(crate) const LANGUAGE_KEYWORDS: &[&str] = &[
-    "algoritmo",
-    "variáveis",
-    "fim-variáveis",
-    "início",
-    "fim",
-    "função",
-    "retorne",
-    "se",
-    "então",
-    "senão",
-    "fim-se",
-    "enquanto",
-    "faça",
-    "fim-enquanto",
-    "repita",
-    "até",
-    "para",
-    "de",
-    "passo",
-    "imprima",
-    "leia",
-    "inteiro",
-    "reais",
-    "caractere",
-    "literais",
-    "lógico",
-    "verdadeiro",
-    "falso",
-];
+pub(crate) const LANGUAGE_KEYWORDS: &[&str] = potoo_gportugol_interpreter::LANGUAGE_KEYWORDS;
 
-pub(crate) fn catalog() -> CompletionCatalog {
-    let (keywords, functions, snippets) = (
-        &[
-            "variaveis",
-            "variáveis",
-            "fim-variaveis",
-            "fim-variáveis",
-            "início",
-            "fim",
-            "função",
-            "inteiro",
-            "reais",
-            "caractere",
-            "literais",
-            "lógico",
-            "enquanto",
-            "repita",
-            "até",
-            "para",
-            "de",
-            "passo",
-        ],
-        &[
-            "imprima",
-            "leia",
-            "absoluto",
-            "arredonda",
-            "potencia",
-            "raiz_quadrada",
-        ],
-        GPORTUGOL_SNIPPETS,
-    );
+fn catalog() -> CompletionCatalog {
     CompletionCatalog {
-        keywords,
-        functions,
-        snippets,
+        keywords: potoo_gportugol_interpreter::LANGUAGE_KEYWORDS,
+        functions: potoo_gportugol_interpreter::BUILTIN_FUNCTIONS,
+        snippets: GPORTUGOL_SNIPPETS,
     }
 }
 
@@ -92,65 +30,24 @@ const GPORTUGOL_SNIPPETS: &[CompletionSnippet] = &[
     },
 ];
 
-pub(crate) fn cursor_lexical_context(source: &str, cursor: usize) -> CursorLexicalContext {
-    cursor_lexical_context_for(
-        source,
-        cursor,
-        CompletionSyntax {
-            block_comments: true,
-            hash_comments: false,
-            brace_comments: false,
-        },
-    )
+pub(crate) fn declared_identifiers(source: &str, _: usize) -> Vec<String> {
+    cancellable_identifiers(source, 0, &|| false).unwrap_or_default()
 }
 
-pub(crate) fn declared_identifiers(source: &str) -> Vec<String> {
-    let types = &[
-        "inteiro",
-        "reais",
-        "caractere",
-        "literais",
-        "lógico",
-        "logico",
-    ][..];
-    let mut names = Vec::new();
-    for line in source.lines() {
-        let line = line
-            .split("//")
-            .next()
-            .unwrap_or_default()
-            .split('#')
-            .next()
-            .unwrap_or_default()
-            .trim();
-        if line.is_empty() {
-            continue;
-        }
-        let mut parts = line.split_whitespace();
-        let first = parts.next().unwrap_or_default();
-        let declaration = if first == "funcao" || first == "função" {
-            parts.next()
-        } else if types.contains(&first) {
-            parts.next()
-        } else {
-            None
-        };
-        let Some(declaration) = declaration else {
-            continue;
-        };
-        let name = identifier_at_start(declaration);
-        if !name.is_empty() && !names.iter().any(|existing| existing == name) {
-            names.push(name.to_owned());
-        }
-    }
-    names
+fn cancellable_identifiers(
+    source: &str,
+    _: usize,
+    cancelled: &dyn Fn() -> bool,
+) -> Option<Vec<String>> {
+    static CACHE: SourceCache<(), Vec<String>> = SourceCache::new();
+    CACHE.get_or_compute((), source, cancelled, || {
+        Some(potoo_gportugol_interpreter::editor_declared_identifiers(
+            source,
+        ))
+    })
 }
 
 pub(crate) static ADAPTER: CompletionAdapter = CompletionAdapter {
-    catalog,
-    cursor_lexical_context,
-    library_import_context: None,
-    libraries: None,
-    library_members: None,
-    declared_identifiers,
+    cancellable_identifiers: Some(cancellable_identifiers),
+    ..CompletionAdapter::new(catalog, declared_identifiers)
 };

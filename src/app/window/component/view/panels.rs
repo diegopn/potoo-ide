@@ -22,6 +22,9 @@ impl MainWindow {
         ui.workspace_ui()
             .robot_reset_button
             .set_sensitive(self.active_execution_id.is_none());
+        ui.workspace_ui()
+            .robot_configure_button
+            .set_sensitive(self.active_execution_id.is_none());
         if ui.workspace_ui().robot_world.get() != self.robot_world {
             ui.workspace_ui().robot_world.set(self.robot_world);
             ui.workspace_ui().robot_drawing_area.queue_draw();
@@ -182,6 +185,7 @@ impl MainWindow {
                     &ui.workspace_ui().learning_problem_empty,
                     &hint.problems,
                     self.ui_language,
+                    Some(hint.language),
                     &ui.workspace_ui().code_buffer,
                     ui.workspace_ui().code_view.upcast_ref(),
                 );
@@ -226,6 +230,7 @@ impl MainWindow {
                     &ui.workspace_ui().learning_problem_empty,
                     &[],
                     self.ui_language,
+                    None,
                     &ui.workspace_ui().code_buffer,
                     ui.workspace_ui().code_view.upcast_ref(),
                 );

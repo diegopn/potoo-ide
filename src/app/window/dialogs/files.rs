@@ -35,7 +35,7 @@ pub(in crate::app::window) fn show_open_file_dialog(
     );
 }
 
-pub(in crate::app::window) fn show_portugol_file_selection_dialog(
+pub(in crate::app::window) fn show_program_file_selection_dialog(
     parent: &gtk::ApplicationWindow,
     language: UiLanguage,
     execution_id: u64,
@@ -67,9 +67,7 @@ pub(in crate::app::window) fn show_portugol_file_selection_dialog(
         let filter = gtk::FileFilter::new();
         filter.set_name(Some(label));
         if let Some(normalized_suffixes) =
-            crate::languages::portugol::studio_20::files::normalize_file_selection_suffixes(
-                suffixes,
-            )
+            crate::features::project_paths::normalize_file_selection_suffixes(suffixes)
         {
             for normalized_suffix in normalized_suffixes {
                 filter.add_suffix(&normalized_suffix);
@@ -513,21 +511,15 @@ pub(in crate::app::window) fn show_save_dialog(
     let dialog = gtk::FileDialog::new();
     dialog.set_title(tr(language, "Salvar arquivo"));
     dialog.set_modal(true);
-    let initial_name = match document.path.as_deref() {
-        Some(path)
-            if document.language == Language::Mapler
-                && path
-                    .extension()
-                    .and_then(|extension| extension.to_str())
-                    .is_some_and(|extension| extension.eq_ignore_ascii_case("txt")) =>
-        {
-            path.with_extension("mapler")
-                .file_name()
-                .map(|name| name.to_string_lossy().into_owned())
-                .unwrap_or_else(|| document.name.clone())
-        }
-        _ => document.name.clone(),
-    };
+    let initial_name = document
+        .path
+        .as_deref()
+        .and_then(|path| {
+            crate::languages::integration::for_language(document.language)
+                .suggested_name
+                .and_then(|suggest| suggest(path))
+        })
+        .unwrap_or_else(|| document.name.clone());
     dialog.set_initial_name(Some(&initial_name));
     if let Some(folder) = document
         .path

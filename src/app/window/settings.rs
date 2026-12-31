@@ -134,7 +134,16 @@ pub(super) fn build_settings_window(
 
     let interface = settings_section(tr(language, "Interface"));
     interface.add_css_class("potoo-settings-section-separated");
-    let ui_language_picker = gtk::DropDown::from_strings(&["Português", "English", "Español"]);
+    let ui_language_picker = gtk::DropDown::from_strings(&[
+        "Português",
+        "English",
+        "Español",
+        "Français",
+        "Русский",
+        "العربية",
+        "Deutsch",
+        "Ελληνικά",
+    ]);
     ui_language_picker.add_css_class("potoo-settings-picker");
     ui_language_picker.set_selected(preferences.ui_language.selected_index());
     interface.append(&settings_row(

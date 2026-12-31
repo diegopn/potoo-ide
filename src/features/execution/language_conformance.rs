@@ -49,7 +49,65 @@ fn run_through_ide(source: &str, language: Language, inputs: &[&str]) -> String 
     output
 }
 
+#[test]
+fn new_pseudolanguage_starters_run_through_the_ide() {
+    let cases: [(Language, &[&str], &str); 4] = [
+        (Language::Glossa, &["2", "8", "12"], "Μέσος όρος: 10"),
+        (Language::Cambridge, &["8", "6", "-1"], "Média: 7"),
+        (Language::AlgoBox, &["5"], "15"),
+        (Language::Lse, &["8", "12", "6", "-1"], "Moyenne : 7"),
+    ];
+    for (language, inputs, expected) in cases {
+        let output = run_through_ide(language.sample(), language, inputs);
+        assert!(output.contains(expected), "{language:?}: {output:?}");
+    }
+}
+
 struct TestProject(PathBuf);
+
+#[test]
+fn new_pseudolanguage_files_stay_within_the_project() {
+    let project = TestProject::new("new-pseudolanguage-files");
+    let cambridge = r#"OPENFILE "notes.txt" FOR WRITE
+WRITEFILE "notes.txt", "hello"
+CLOSEFILE "notes.txt"
+OPENFILE "notes.txt" FOR READ
+DECLARE line : STRING
+READFILE "notes.txt", line
+CLOSEFILE "notes.txt"
+OUTPUT line
+"#;
+    let (output, _, _, _, _, result) = run_language_with_project(
+        cambridge,
+        Language::Cambridge,
+        Some(project.0.clone()),
+        &[],
+        true,
+    );
+    result.expect("Cambridge text files should work");
+    assert_eq!(output.trim(), "hello");
+
+    let lse = "10 X <- 42\n20 GARER X, 1, 'records.dat', S\n30 CHARGER Y, 1, 'records.dat', S\n40 AFFICHER Y\n50 TERMINER";
+    let (output, _, _, _, _, result) =
+        run_language_with_project(lse, Language::Lse, Some(project.0.clone()), &[], true);
+    result.expect("LSE records should work");
+    assert!(output.contains("42"));
+
+    for (language, source) in [
+        (Language::Cambridge, "OPENFILE \"../outside.txt\" FOR WRITE"),
+        (
+            Language::Lse,
+            "10 X <- 42\n20 GARER X, 1, '../outside.dat', S",
+        ),
+    ] {
+        let (_, _, _, _, _, result) =
+            run_language_with_project(source, language, Some(project.0.clone()), &[], true);
+        assert!(
+            result.is_err(),
+            "{language:?} should reject paths outside the project"
+        );
+    }
+}
 
 impl TestProject {
     fn new(label: &str) -> Self {
@@ -79,7 +137,30 @@ fn run_ide_with_project(
     bool,
     Result<(), Vec<ExecutionDiagnostic>>,
 ) {
-    let program = start(source.to_owned(), Language::Sl, None, project_root, false);
+    run_language_with_project(
+        source,
+        Language::Sl,
+        project_root,
+        inputs,
+        send_empty_when_missing,
+    )
+}
+
+fn run_language_with_project(
+    source: &str,
+    language: Language,
+    project_root: Option<PathBuf>,
+    inputs: &[&str],
+    send_empty_when_missing: bool,
+) -> (
+    String,
+    Vec<String>,
+    Vec<InputPrompt>,
+    bool,
+    bool,
+    Result<(), Vec<ExecutionDiagnostic>>,
+) {
+    let program = start(source.to_owned(), language, None, project_root, false);
     let mut output = String::new();
     let mut output_snapshots = Vec::new();
     let mut prompts = Vec::new();
@@ -362,7 +443,7 @@ inicio
 fim.
 
 modulo verificar;
-    se inteiro = -2 entao
+    se inteiro = (-2) entao
         escrever "module";
     senao
         escrever "module error";
@@ -547,7 +628,7 @@ opened[1] = 1
 opened[2] = 2
 fixed = {1, 2, 3}
 name = "grammar"
-flag = (not false) and ((-1 < +2) and (2 <= 2) and (3 > 2) and (3 >= 3) and (1 != 2)) or false
+flag = (not FALSE) and (((-1) < (+2)) and (2 <= 2) and (3 > 2) and (3 >= 3) and (1 <> 2)) or FALSE
 si flag {
 total = matrix[1][2] + p.x
 }
@@ -555,9 +636,9 @@ sino {
 total = 99
 }
 eval {
-caso total = 7
+caso total == 7
 total = total + 1
-caso false
+caso FALSE
 total = 99
 sino
 total = 99
@@ -578,7 +659,7 @@ imprimir(name, p.x, matrix[1][2], opened[2], fixed[3], -inputValue, +inputValue,
 imprimir(dobro(total))
 incrementar(total)
 imprimir(total)
-imprimir(ifval(false, "no", "yes"), ifval(true, "yes", "no"))
+imprimir(ifval(FALSE, "no", "yes"), ifval(TRUE, "yes", "no"))
 fin
 subrutina dobro(value: numerico) retorna numerico
 inicio
@@ -1025,6 +1106,43 @@ DISPLAY(CAN_MOVE("forward"))"#;
 }
 
 #[test]
+fn ap_csp_robot_example_reaches_the_goal() {
+    let source = crate::languages::ap_csp::examples::SAMPLE;
+    let program = start(source.to_owned(), Language::ApCsp, None, None, false);
+    let mut world = RobotWorld::default();
+    let mut output = String::new();
+    let mut choices = [
+        "9", "2", "1", "3", "3", "1", "1", "1", "1", "2", "1", "1", "1", "1",
+    ]
+    .into_iter();
+    loop {
+        match program
+            .events
+            .recv_timeout(Duration::from_secs(5))
+            .expect("robot example should finish")
+        {
+            ExecutionEvent::RobotWorldChanged(updated) => world = updated,
+            ExecutionEvent::Output(text) => output.push_str(&text),
+            ExecutionEvent::ReplaceOutput(text) => output = text,
+            ExecutionEvent::Finished { result, .. } => {
+                result.expect("robot example should run");
+                break;
+            }
+            ExecutionEvent::InputRequested(_) => program
+                .input
+                .send(choices.next().expect("unexpected input request").to_owned())
+                .unwrap(),
+            _ => {}
+        }
+    }
+    assert_eq!((world.row(), world.column()), (0, 4));
+    assert!(output.contains("Caminho bloqueado!"), "{output}");
+    assert!(output.contains("Opção inválida."), "{output}");
+    assert!(output.contains("Você venceu!"), "{output}");
+    assert!(choices.next().is_none());
+}
+
+#[test]
 fn ap_csp_robot_world_tracks_each_debug_step() {
     let source = "MOVE_FORWARD()\nROTATE_RIGHT()\nMOVE_FORWARD()";
     let program = start(source.to_owned(), Language::ApCsp, None, None, true);
@@ -1212,7 +1330,6 @@ impl sl::Host for SlConformanceHost {
         self.environment_calls
             .push((operation.to_owned(), arguments.to_vec()));
         let response = match operation {
-            "eof" => Some(sl::Value::Boolean(false)),
             "get_color" => {
                 return Ok(sl::HostResponse {
                     value: None,
@@ -1285,7 +1402,7 @@ imprimir(val("23.5"))
 values[1] = 2
 values[2] = 5
 imprimir(alen(values))
-imprimir(ifval(true, "yes", "no"))
+imprimir(ifval(TRUE, "yes", "no"))
 value = 3
 first = 5
 second = 9
@@ -1351,7 +1468,6 @@ fin
 
     let host = interpreter.host();
     let expected_host_operations = [
-        "eof",
         "beep",
         "cls",
         "get_color",
@@ -1449,45 +1565,17 @@ fin
 
 #[test]
 fn sl_runcmd_reports_that_external_commands_are_not_available_in_the_ide() {
-    let program = start(
-        "programa terminal\ninicio\nruncmd(\"echo fora\")\nfin\n".to_owned(),
-        Language::Sl,
-        None,
-        None,
-        false,
+    let source = "programa terminal\nvar\nstatus: numerico\ninicio\nstatus = runcmd(\"echo fora\")\nimprimir(status)\nimprimir(\"continua\")\nfin\n";
+    let (output, _, _, _, _, result) = run_ide_with_project(source, None, &[], false);
+    result.expect("an unavailable command should not stop the program");
+    assert!(
+        output.contains("runcmd") && output.contains("não está disponível"),
+        "{output}"
     );
-    loop {
-        match program
-            .events
-            .recv_timeout(Duration::from_secs(2))
-            .expect("SL terminal operation should finish")
-        {
-            ExecutionEvent::Finished { result, .. } => {
-                let diagnostics = result.expect_err("external commands are disabled in the IDE");
-                assert!(
-                    diagnostics[0].message.contains("runcmd")
-                        && diagnostics[0].message.contains("não está disponível"),
-                    "{}",
-                    diagnostics[0].message
-                );
-                break;
-            }
-            ExecutionEvent::InputRequested(_) => program.input.send(String::new()).unwrap(),
-            ExecutionEvent::Debugger(_) => program.control.send(ControlAction::Continue).unwrap(),
-            ExecutionEvent::FileSelectionRequested { .. }
-            | ExecutionEvent::HostRequest { .. }
-            | ExecutionEvent::AudioRequest { .. }
-            | ExecutionEvent::SystemBeep
-            | ExecutionEvent::RobotWorldChanged(_)
-            | ExecutionEvent::InputPromptCancelled
-            | ExecutionEvent::ReplaceOutput(_)
-            | ExecutionEvent::LineChanged(_)
-            | ExecutionEvent::Output(_)
-            | ExecutionEvent::ClearOutput => {
-                panic!("unexpected event in the SL host limitation check")
-            }
-        }
-    }
+    assert!(
+        output.contains("127") && output.contains("continua"),
+        "{output}"
+    );
 }
 
 #[test]
@@ -1620,5 +1708,125 @@ fimalgoritmo
     assert_eq!(
         run_through_ide(source, Language::Visualg, &[]).trim(),
         "4| 4| 8"
+    );
+}
+
+#[test]
+fn glossa_runs_recursive_functions_arrays_procedures_and_control_flow() {
+    let source = r#"ΠΡΟΓΡΑΜΜΑ Test
+ΣΤΑΘΕΡΕΣ
+N = 3
+ΜΕΤΑΒΛΗΤΕΣ
+ΑΚΕΡΑΙΕΣ: a[N], m[2, 2], i, total
+ΑΡΧΗ
+ΓΙΑ i ΑΠΟ 1 ΜΕΧΡΙ N ΕΠΑΝΑΛΑΒΕ
+  a[i] <- fact(i)
+ΤΕΛΟΣ_ΕΠΑΝΑΛΗΨΗΣ
+m[1, 2] <- a[3]
+total <- 0
+ΚΑΛΕΣΕ add(a, total)
+ΑΡΧΗ_ΕΠΑΝΑΛΗΨΗΣ
+  total <- total + 1
+ΜΕΧΡΙΣ_ΟΤΟΥ total >= 12
+ΟΣΟ total < 14 ΕΠΑΝΑΛΑΒΕ
+  total <- total + 1
+ΤΕΛΟΣ_ΕΠΑΝΑΛΗΨΗΣ
+ΕΠΙΛΕΞΕ total
+ΠΕΡΙΠΤΩΣΗ ΑΠΟ 13 ΜΕΧΡΙ 15
+  ΓΡΑΨΕ total, m[1, 2]
+ΠΕΡΙΠΤΩΣΗ ΑΛΛΙΩΣ
+  ΓΡΑΨΕ 0
+ΤΕΛΟΣ_ΕΠΙΛΟΓΩΝ
+ΤΕΛΟΣ_ΠΡΟΓΡΑΜΜΑΤΟΣ
+ΣΥΝΑΡΤΗΣΗ fact(n): ΑΚΕΡΑΙΑ
+ΜΕΤΑΒΛΗΤΕΣ
+ΑΚΕΡΑΙΕΣ: n
+ΑΡΧΗ
+ΑΝ n <= 1 ΤΟΤΕ
+  fact <- 1
+ΑΛΛΙΩΣ
+  fact <- n * fact(n - 1)
+ΤΕΛΟΣ_ΑΝ
+ΤΕΛΟΣ_ΣΥΝΑΡΤΗΣΗΣ
+ΔΙΑΔΙΚΑΣΙΑ add(v, s)
+ΜΕΤΑΒΛΗΤΕΣ
+ΑΚΕΡΑΙΕΣ: v[3], s, j
+ΑΡΧΗ
+s <- 0
+ΓΙΑ j ΑΠΟ 1 ΜΕΧΡΙ 3 ΕΠΑΝΑΛΑΒΕ
+  s <- s + v[j]
+ΤΕΛΟΣ_ΕΠΑΝΑΛΗΨΗΣ
+ΤΕΛΟΣ_ΔΙΑΔΙΚΑΣΙΑΣ"#;
+    let (output, _, _, _, _, result) =
+        run_language_with_project(source, Language::Glossa, None, &[], true);
+    result.expect("Glossa program should run through the IDE");
+    assert_eq!(output.trim(), "14 6");
+}
+
+#[test]
+fn glossa_runtime_errors_keep_the_interpreter_location() {
+    for (declarations, statement, message) in [
+        ("", "ΓΡΑΨΕ missing", "unknown variable or constant"),
+        ("ΑΚΕΡΑΙΕΣ: x\n", "ΓΡΑΨΕ x", "uninitialized"),
+        ("ΑΚΕΡΑΙΕΣ: a[2]\n", "ΓΡΑΨΕ a[0]", "outside"),
+        ("", "ΓΡΑΨΕ 1 / 0", "division by zero"),
+        ("ΑΚΕΡΑΙΕΣ: x\n", "x <- 'text'", "cannot be assigned"),
+        ("", "ΚΑΛΕΣΕ missing(1)", "unknown procedure"),
+    ] {
+        let section = if declarations.is_empty() {
+            String::new()
+        } else {
+            format!("ΜΕΤΑΒΛΗΤΕΣ\n{declarations}")
+        };
+        let source = format!("ΠΡΟΓΡΑΜΜΑ P\n{section}ΑΡΧΗ\n{statement}\nΤΕΛΟΣ_ΠΡΟΓΡΑΜΜΑΤΟΣ");
+        let (_, _, _, _, _, result) =
+            run_language_with_project(&source, Language::Glossa, None, &[], true);
+        let errors = result.expect_err(statement);
+        assert!(
+            errors[0].message.contains(message),
+            "{statement}: {errors:?}"
+        );
+        assert_eq!(
+            errors[0].location.expect("expected diagnostic location").0,
+            if declarations.is_empty() { 3 } else { 5 }
+        );
+    }
+}
+
+#[test]
+fn glossa_can_stop_while_waiting_for_input() {
+    let source = "ΠΡΟΓΡΑΜΜΑ P\nΜΕΤΑΒΛΗΤΕΣ\nΑΚΕΡΑΙΕΣ: x\nΑΡΧΗ\nΔΙΑΒΑΣΕ x\nΤΕΛΟΣ_ΠΡΟΓΡΑΜΜΑΤΟΣ";
+    let program = start(source.to_owned(), Language::Glossa, None, None, false);
+    assert!(matches!(
+        program.events.recv_timeout(Duration::from_secs(2)).unwrap(),
+        ExecutionEvent::InputRequested(_)
+    ));
+    program.control.send(ControlAction::Stop).unwrap();
+    match program.events.recv_timeout(Duration::from_secs(2)).unwrap() {
+        ExecutionEvent::Finished { stopped, .. } => assert!(stopped),
+        event => panic!("unexpected event: {event:?}"),
+    }
+}
+
+#[test]
+fn glossa_math_functions_and_argument_errors() {
+    let source = "ΠΡΟΓΡΑΜΜΑ P\nΑΡΧΗ\nΓΡΑΨΕ ΗΜ(0), ΣΥΝ(0), ΕΦ(0), Τ_Ρ(4), ΛΟΓ(1), Ε(0), Α_Μ(-2.8), Α_Τ(-3)\nΤΕΛΟΣ_ΠΡΟΓΡΑΜΜΑΤΟΣ";
+    let (output, _, _, _, _, result) =
+        run_language_with_project(source, Language::Glossa, None, &[], true);
+    result.expect("mathematical functions should run");
+    assert_eq!(output.trim(), "0 1 0 2 0 1 -2 3");
+
+    let source = "ΠΡΟΓΡΑΜΜΑ P\nΑΡΧΗ\nΚΑΛΕΣΕ proc(1, 2)\nΤΕΛΟΣ_ΠΡΟΓΡΑΜΜΑΤΟΣ\nΔΙΑΔΙΚΑΣΙΑ proc(x)\nΜΕΤΑΒΛΗΤΕΣ\nΑΚΕΡΑΙΕΣ: x\nΑΡΧΗ\nΓΡΑΨΕ x\nΤΕΛΟΣ_ΔΙΑΔΙΚΑΣΙΑΣ";
+    let (_, _, _, _, _, result) =
+        run_language_with_project(source, Language::Glossa, None, &[], true);
+    let errors = result.expect_err("incorrect argument count must be reported");
+    assert!(
+        errors[0]
+            .message
+            .contains("expects 1 argument(s), received 2")
+    );
+    assert_eq!(
+        errors[0].location.expect("expected diagnostic location").0,
+        3
     );
 }

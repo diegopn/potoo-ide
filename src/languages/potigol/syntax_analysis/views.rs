@@ -1,40 +1,14 @@
-use super::{lexer, structure};
-use crate::languages::source::SourceIndex;
+use super::structure;
+use crate::features::source::prefix_through_line;
 
+#[cfg(test)]
 pub(crate) fn without_literals_and_comments(source: &str) -> String {
-    lexer::without_literals_and_comments(source)
+    (crate::languages::editor::native_masked_source!(potoo_potigol_interpreter))(source)
 }
 
-pub(crate) fn is_blank_or_line_comment(source: &str, line_number: usize) -> bool {
-    if hash_comment_has_invalid_terminator(source, line_number) {
-        return false;
-    }
-    let line = lexer::source_line_code(source, line_number);
-    line.trim().is_empty()
-}
-
-fn hash_comment_has_invalid_terminator(source: &str, line_number: usize) -> bool {
-    let index = SourceIndex::new(source);
-    let Some(start) = index.line_column_to_byte(line_number, 1) else {
-        return false;
-    };
-    if !index
-        .line_text(line_number)
-        .is_some_and(|line| line.trim_start().starts_with('#'))
-    {
-        return false;
-    }
-
-    let Some(remaining) = source.get(start..) else {
-        return true;
-    };
-    let Some((offset, terminator)) = remaining
-        .char_indices()
-        .find(|(_, character)| matches!(character, '\r' | '\n'))
-    else {
-        return true;
-    };
-    terminator == '\r' && !remaining[offset..].starts_with("\r\n")
+pub(crate) fn is_blank_or_line_comment(source: &str, line: usize) -> bool {
+    !potoo_potigol_interpreter::editor_unterminated_comment_on_line(source, line)
+        && source_line_code(source, line).trim().is_empty()
 }
 
 pub(crate) fn mask_diagnostic_statement(
@@ -46,16 +20,18 @@ pub(crate) fn mask_diagnostic_statement(
 }
 
 pub(crate) fn source_line_code(source: &str, line: usize) -> String {
-    lexer::source_line_code(source, line)
-}
-
-pub(crate) fn debugger_prefix(source: &str, line: usize, column: usize) -> Option<String> {
-    structure::debugger_prefix(source, line, column)
+    let Some(source) = prefix_through_line(source, line) else {
+        return String::new();
+    };
+    (crate::languages::editor::native_source_line!(potoo_potigol_interpreter, Universal))(
+        source, line,
+    )
 }
 
 #[cfg(test)]
 mod tests {
     use super::{is_blank_or_line_comment, source_line_code, without_literals_and_comments};
+    use crate::features::source::SourceIndex;
 
     #[test]
     fn hash_comments_are_hidden_but_block_comment_markers_remain_code() {
@@ -72,5 +48,35 @@ mod tests {
         assert!(is_blank_or_line_comment("# comentário\r\n", 1));
         assert!(!is_blank_or_line_comment("# comentário\r", 1));
         assert!(!is_blank_or_line_comment("# comentário\r@\n", 1));
+    }
+
+    #[test]
+    fn line_views_match_full_source_lexical_regions() {
+        for source in [
+            "escreva \"ação # literal\" # comentário\r\nescreva 2\n",
+            "x = \"texto\n# dentro do texto\nfim\" # comentário\n",
+            r##"x = "{f("# texto")}" # fim"##,
+            "\"\"\" # marcador\r# comentário\r\n# sem quebra",
+            "'#' # comentário\rmais # comentário\n",
+        ] {
+            let index = SourceIndex::new(source);
+            for line in 0..=index.line_count() + 1 {
+                let full = (crate::languages::editor::native_source_line!(
+                    potoo_potigol_interpreter,
+                    Universal
+                ))(source, line);
+                assert_eq!(
+                    source_line_code(source, line),
+                    full,
+                    "{source:?}, line {line}"
+                );
+                assert_eq!(
+                    is_blank_or_line_comment(source, line),
+                    !potoo_potigol_interpreter::editor_unterminated_comment_on_line(source, line)
+                        && full.trim().is_empty(),
+                    "{source:?}, line {line}"
+                );
+            }
+        }
     }
 }

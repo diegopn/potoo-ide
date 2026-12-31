@@ -44,7 +44,20 @@ pub(crate) fn show_diagnostics(
         button.set_hexpand(true);
         button.add_css_class("potoo-problem-row");
         button.add_css_class(severity.2);
-        button.set_tooltip_text(Some(&diagnostic.message));
+        let localized = crate::features::diagnostics::localized_message(
+            diagnostic.language,
+            &diagnostic.message,
+            language,
+        )
+        .or_else(|| {
+            crate::features::learning::translate_interpreter_diagnostic(
+                &diagnostic.message,
+                language,
+                diagnostic.language,
+            )
+        });
+        let display_message = localized.as_deref().unwrap_or(&diagnostic.message);
+        button.set_tooltip_text(Some(display_message));
 
         let content = gtk::Box::new(gtk::Orientation::Vertical, 5);
         content.set_margin_start(8);
@@ -72,12 +85,21 @@ pub(crate) fn show_diagnostics(
         heading.append(&location);
         content.append(&heading);
 
-        let message = gtk::Label::new(Some(&diagnostic.message));
+        let message = gtk::Label::new(Some(display_message));
         message.set_xalign(0.0);
         message.set_wrap(true);
         message.set_selectable(true);
         message.add_css_class("potoo-problem-message");
         content.append(&message);
+        if let Some(suggestion) = crate::features::diagnostics::localized_suggestion(
+            diagnostic.language,
+            &diagnostic.message,
+        ) {
+            let hint = gtk::Label::new(Some(tr(language, suggestion)));
+            hint.set_xalign(0.0);
+            hint.set_wrap(true);
+            content.append(&hint);
+        }
         button.set_child(Some(&content));
 
         let sender = sender.clone();

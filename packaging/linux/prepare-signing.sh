@@ -19,10 +19,9 @@ cleanup_on_exit() {
 }
 trap cleanup_on_exit EXIT
 
-if [[ -z "$key_base64" ]]; then
-    printf 'signed=false\nfingerprint=\n' >> "$output_file"
-    echo "Linux Flatpak signing key is not configured; building unsigned bundles."
-    exit 0
+if [[ -z "$key_base64" || -z "${EXPECTED_LINUX_GPG_FINGERPRINT:-}" ]]; then
+    echo "Linux signing key and expected fingerprint are required." >&2
+    exit 1
 fi
 
 rm -rf "$gnupg_home"
@@ -36,6 +35,12 @@ fingerprint="$(GNUPGHOME="$gnupg_home" gpg --batch --with-colons --list-secret-k
     awk -F: '$1 == "fpr" { print $10; exit }')"
 if [[ -z "$fingerprint" ]]; then
     echo "The Linux Flatpak signing key has no usable secret key." >&2
+    exit 1
+fi
+
+expected="$(printf '%s' "$EXPECTED_LINUX_GPG_FINGERPRINT" | tr '[:lower:]' '[:upper:]' | tr -d '[:space:]')"
+if [[ ! "$expected" =~ ^[A-F0-9]{40}$ || "$fingerprint" != "$expected" ]]; then
+    echo "Linux signing fingerprint does not match the configured identity." >&2
     exit 1
 fi
 
