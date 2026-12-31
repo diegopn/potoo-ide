@@ -1,19 +1,5 @@
 use super::structure;
-use crate::features::source::SourceIndex;
-
-// Include the line ending so a terminating comment has the same lexical status.
-fn through_line(source: &str, line: usize) -> Option<&str> {
-    let end = SourceIndex::new(source).line_range(line)?.end;
-    let remainder = &source[end..];
-    let ending = if remainder.starts_with("\r\n") {
-        2
-    } else if remainder.starts_with(['\r', '\n']) {
-        1
-    } else {
-        0
-    };
-    Some(&source[..end + ending])
-}
+use crate::features::source::prefix_through_line;
 
 #[cfg(test)]
 pub(crate) fn without_literals_and_comments(source: &str) -> String {
@@ -34,7 +20,7 @@ pub(crate) fn mask_diagnostic_statement(
 }
 
 pub(crate) fn source_line_code(source: &str, line: usize) -> String {
-    let Some(source) = through_line(source, line) else {
+    let Some(source) = prefix_through_line(source, line) else {
         return String::new();
     };
     (crate::languages::editor::native_source_line!(potoo_potigol_interpreter, Universal))(

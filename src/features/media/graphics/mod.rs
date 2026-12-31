@@ -83,8 +83,8 @@ struct GraphicsState {
     mouse_x: i64,
     mouse_y: i64,
     cursor_visible: bool,
-    pending_key_reads: Vec<HostReply>,
-    pending_button_reads: Vec<HostReply>,
+    pending_key_read: Option<HostReply>,
+    pending_button_read: Option<HostReply>,
     preview_active: bool,
 }
 
@@ -116,9 +116,30 @@ impl Default for GraphicsState {
             mouse_x: 0,
             mouse_y: 0,
             cursor_visible: true,
-            pending_key_reads: Vec::new(),
-            pending_button_reads: Vec::new(),
+            pending_key_read: None,
+            pending_button_read: None,
             preview_active: false,
+        }
+    }
+}
+
+impl GraphicsState {
+    fn cancel_pending_reads(&mut self) {
+        for response in [
+            self.pending_key_read.take(),
+            self.pending_button_read.take(),
+        ]
+        .into_iter()
+        .flatten()
+        {
+            let _ = response.send(Ok(HostValue::Integer(-1)));
+        }
+    }
+
+    fn replace_pending_read(pending: &mut Option<HostReply>, response: HostReply) {
+        // A cancelled execution can leave its reply behind until the next input request.
+        if let Some(previous) = pending.replace(response) {
+            let _ = previous.send(Ok(HostValue::Integer(-1)));
         }
     }
 }
@@ -162,6 +183,28 @@ mod tests {
     }
 
     #[test]
+    fn pending_graphics_reads_are_bounded_and_cancelled() {
+        let mut state = GraphicsState::default();
+        let (first, first_reply) = std::sync::mpsc::channel();
+        let (second, second_reply) = std::sync::mpsc::channel();
+        let (button, button_reply) = std::sync::mpsc::channel();
+        GraphicsState::replace_pending_read(&mut state.pending_key_read, first);
+        GraphicsState::replace_pending_read(&mut state.pending_key_read, second);
+        GraphicsState::replace_pending_read(&mut state.pending_button_read, button);
+        assert!(matches!(first_reply.recv(), Ok(Ok(HostValue::Integer(-1)))));
+        state.cancel_pending_reads();
+        assert!(matches!(
+            second_reply.recv(),
+            Ok(Ok(HostValue::Integer(-1)))
+        ));
+        assert!(matches!(
+            button_reply.recv(),
+            Ok(Ok(HostValue::Integer(-1)))
+        ));
+        assert!(state.pending_key_read.is_none() && state.pending_button_read.is_none());
+    }
+
+    #[test]
     fn graphics_rotation_expands_bounds_and_chroma_key_makes_color_transparent() {
         let pixbuf = pixbuf_2_by_1();
         let rotated = transform_pixbuf(&pixbuf, false, false, 90, 0).unwrap();
@@ -199,6 +242,25 @@ mod tests {
             pixbuf_pixel_color(&pixbuf, 0, 0).unwrap() as u32,
             0x80ff0000
         );
+    }
+
+    #[test]
+    fn capture_preserves_opaque_transparent_and_padded_pixels() {
+        let surface = transparent_surface(3, 1).unwrap();
+        paint_pixel(&surface, 0.0, 0.0, (0.2, 0.4, 0.6, 1.0));
+        paint_pixel(&surface, 1.0, 0.0, (1.0, 0.0, 0.0, 0.5));
+        let captured = surface_region_to_pixbuf(&surface, 4, 2).unwrap();
+        assert_eq!(
+            pixbuf_pixel_color(&captured, 0, 0).unwrap() as u32,
+            0xff336699
+        );
+        assert_eq!(
+            pixbuf_pixel_color(&captured, 1, 0).unwrap() as u32,
+            0x80ff0000
+        );
+        assert_eq!(pixbuf_pixel_color(&captured, 2, 0).unwrap() as u32, 0);
+        assert_eq!(pixbuf_pixel_color(&captured, 3, 0).unwrap() as u32, 0);
+        assert_eq!(pixbuf_pixel_color(&captured, 0, 1).unwrap() as u32, 0);
     }
 
     #[test]

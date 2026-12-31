@@ -392,7 +392,6 @@ fn highlight_plan(
     pair_delimiters: bool,
     cancelled: impl Fn() -> bool,
 ) -> Option<HighlightPlan> {
-    let chars: Vec<char> = source.chars().collect();
     if cancelled() {
         return None;
     }
@@ -421,6 +420,7 @@ fn highlight_plan(
         return None;
     }
     let delimiters = if pair_delimiters {
+        let chars: Vec<_> = source.chars().collect();
         matching_delimiters(&chars, &regions, &cancelled)?
     } else {
         Vec::new()

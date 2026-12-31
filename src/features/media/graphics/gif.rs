@@ -1,3 +1,5 @@
+const MAX_GIF_FRAMES: usize = 500;
+
 pub(super) fn gif_frame_delays(bytes: &[u8]) -> Result<Vec<i64>, String> {
     if bytes.len() < 13 || !bytes.starts_with(b"GIF87a") && !bytes.starts_with(b"GIF89a") {
         return Err("arquivo GIF inválido".to_owned());
@@ -35,6 +37,9 @@ pub(super) fn gif_frame_delays(bytes: &[u8]) -> Result<Vec<i64>, String> {
                 }
             }
             0x2c => {
+                if delays.len() == MAX_GIF_FRAMES {
+                    return Err("a animação GIF não contém quadros válidos".to_owned());
+                }
                 if offset + 10 > bytes.len() {
                     return Err("descritor de quadro GIF incompleto".to_owned());
                 }
@@ -72,5 +77,23 @@ pub(super) fn skip_gif_sub_blocks(bytes: &[u8], offset: &mut usize) -> Result<()
             .checked_add(size)
             .filter(|end| *end <= bytes.len())
             .ok_or_else(|| "bloco GIF incompleto".to_owned())?;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{MAX_GIF_FRAMES, gif_frame_delays};
+
+    #[test]
+    fn frame_count_is_limited_while_parsing() {
+        let mut gif = b"GIF89a\x01\x00\x01\x00\x00\x00\x00".to_vec();
+        let frame = [0x2c, 0, 0, 0, 0, 1, 0, 1, 0, 0, 2, 2, 0x44, 1, 0];
+        gif.extend(frame.repeat(MAX_GIF_FRAMES));
+        gif.push(0x3b);
+        assert_eq!(gif_frame_delays(&gif).unwrap().len(), MAX_GIF_FRAMES);
+        gif.pop();
+        gif.extend(frame);
+        gif.push(0x3b);
+        assert!(gif_frame_delays(&gif).is_err());
     }
 }

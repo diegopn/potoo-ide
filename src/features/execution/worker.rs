@@ -36,6 +36,8 @@ pub(crate) fn start_shared(
     debugging: bool,
     robot_world: crate::features::robot::RobotWorld,
 ) -> RunningProgram {
+    // Execution parses its own program. Release the editor's cached parse first.
+    crate::languages::integration::release_cached_analysis(language);
     let (event_sender, events) = mpsc::sync_channel(MAX_EVENTS_PER_UI_TICK * 2);
     let (input, input_receiver) = mpsc::channel();
     let (control, control_receiver) = mpsc::channel();

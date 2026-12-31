@@ -132,7 +132,7 @@ pub(crate) struct MainWindow {
     file_selection_cancellable: Option<(u64, gtk::gio::Cancellable)>,
     input_requested: bool,
     input_prompt: Option<InputPrompt>,
-    debugger_snapshot: Option<DebuggerSnapshot>,
+    debugger_snapshot: Option<Arc<DebuggerSnapshot>>,
     debugger_learning_hint: Option<LearningHint>,
     execution_diagnostics: Arc<[execution::ExecutionDiagnostic]>,
     execution_diagnostics_document_id: Option<u64>,

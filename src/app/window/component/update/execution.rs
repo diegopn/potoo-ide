@@ -36,8 +36,11 @@ impl MainWindow {
                 self.send_execution_control(ControlAction::Stop);
                 self.debugger_snapshot = None;
             }
-            MainWindowMsg::ExecutionEvent(execution_id, event) => {
-                self.handle_execution_event(execution_id, event, sender.clone());
+            MainWindowMsg::ExecutionEvents(execution_id, events, handled) => {
+                for event in events {
+                    self.handle_execution_event(execution_id, event, sender.clone());
+                }
+                let _ = handled.send(());
             }
             MainWindowMsg::ExecutionLost(execution_id) => {
                 self.handle_execution_lost(execution_id);

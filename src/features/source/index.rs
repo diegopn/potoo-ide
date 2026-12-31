@@ -4,6 +4,32 @@ pub(crate) enum LineEndingPolicy {
     LfOnly,
 }
 
+/// Returns the universal-line-ending prefix through the requested line.
+pub(crate) fn prefix_through_line(source: &str, line: usize) -> Option<&str> {
+    if line == 0 {
+        return None;
+    }
+    let bytes = source.as_bytes();
+    let (mut current, mut offset) = (1, 0);
+    while offset < bytes.len() {
+        match bytes[offset] {
+            b'\r' | b'\n' => {
+                offset += if bytes[offset] == b'\r' && bytes.get(offset + 1) == Some(&b'\n') {
+                    2
+                } else {
+                    1
+                };
+                if current == line {
+                    return Some(&source[..offset]);
+                }
+                current += 1;
+            }
+            _ => offset += 1,
+        }
+    }
+    (current == line).then_some(source)
+}
+
 #[derive(Clone, Debug)]
 pub(crate) struct SourceIndex<'a> {
     source: &'a str,

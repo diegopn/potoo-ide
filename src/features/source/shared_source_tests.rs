@@ -2,8 +2,34 @@ use std::cell::Cell;
 
 use super::{
     MaskRules, RecoveryStatus, SourceIndex, mask_range_preserving_positions,
-    mask_range_preserving_positions_with_rules, recover_parse,
+    mask_range_preserving_positions_with_rules, prefix_through_line, recover_parse,
 };
+
+#[test]
+fn line_prefixes_match_the_universal_index() {
+    for source in ["", "a\n", "a\r", "é\r\n界\rx\n🙂", "\r\n\r\n"] {
+        let index = SourceIndex::new(source);
+        for line in 0..=index.line_count() + 1 {
+            let expected = index.line_range(line).map(|range| {
+                let remainder = &source[range.end..];
+                let ending = if remainder.starts_with("\r\n") {
+                    2
+                } else if remainder.starts_with(['\r', '\n']) {
+                    1
+                } else {
+                    0
+                };
+                &source[..range.end + ending]
+            });
+            assert_eq!(
+                prefix_through_line(source, line),
+                expected,
+                "{source:?}, line {line}"
+            );
+        }
+    }
+    assert_eq!(prefix_through_line("x", usize::MAX), None);
+}
 
 #[test]
 fn source_index_maps_unicode_tabs_crlf_and_eof_without_accepting_invalid_coordinates() {

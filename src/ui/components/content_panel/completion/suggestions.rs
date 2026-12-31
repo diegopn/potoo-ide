@@ -1,5 +1,6 @@
 use super::*;
 use crate::languages::{completion as language_completion, model::Language};
+use std::sync::OnceLock;
 
 const SNIPPET_CURSOR: &str = "⟪cursor⟫";
 
@@ -136,70 +137,12 @@ pub(super) fn suggestions_cancellable(
         return None;
     }
 
-    let catalog = language_completion::catalog(language);
     let fold = language.profile().completion?.fold;
     let folded_prefix = fold(&prefix);
-    let mut push_matching = |label: &str,
-                             insertion: &str,
-                             kind: CompletionKind,
-                             detail: &str,
-                             cursor_offset: Option<usize>| {
-        if fold(label).starts_with(&folded_prefix) {
-            push_item(
-                &mut candidates,
-                label,
-                insertion,
-                kind,
-                detail,
-                cursor_offset,
-            );
+    for (label, item) in catalog_items(language) {
+        if label.starts_with(&folded_prefix) && candidates.labels.insert(item.label.clone()) {
+            candidates.items.push(item.clone());
         }
-    };
-    for keyword in language.keywords().iter().chain(catalog.keywords.iter()) {
-        if catalog.functions.contains(keyword) {
-            continue;
-        }
-        if catalog
-            .snippets
-            .iter()
-            .any(|snippet| snippet.label.eq_ignore_ascii_case(*keyword))
-        {
-            continue;
-        }
-        let kind = CompletionKind::Keyword;
-        push_matching(keyword, keyword, kind, description_for_kind(kind), None);
-    }
-    for function in catalog.functions {
-        if catalog
-            .snippets
-            .iter()
-            .any(|snippet| snippet.label.eq_ignore_ascii_case(*function))
-        {
-            continue;
-        }
-        push_matching(
-            function,
-            function,
-            CompletionKind::Function,
-            "Função disponível nesta linguagem",
-            None,
-        );
-    }
-    for snippet in catalog.snippets {
-        if !fold(snippet.label).starts_with(&folded_prefix) {
-            continue;
-        }
-        let Some(marker) = snippet.text.find(SNIPPET_CURSOR) else {
-            continue;
-        };
-        let insertion = snippet.text.replace(SNIPPET_CURSOR, "");
-        push_matching(
-            snippet.label,
-            &insertion,
-            CompletionKind::Snippet,
-            "Snippet de código",
-            Some(snippet.text[..marker].chars().count()),
-        );
     }
     if cancelled() {
         return None;
@@ -212,16 +155,90 @@ pub(super) fn suggestions_cancellable(
         return None;
     }
     for identifier in identifiers {
-        push_matching(
-            &identifier,
-            &identifier,
-            CompletionKind::Identifier,
-            "Declarado neste arquivo",
-            None,
-        );
+        if fold(&identifier).starts_with(&folded_prefix) {
+            push_item(
+                &mut candidates,
+                &identifier,
+                &identifier,
+                CompletionKind::Identifier,
+                "Declarado neste arquivo",
+                None,
+            );
+        }
     }
 
     filtered_result(candidates, prefix, replace_range, false, manual, language)
+}
+
+// Derive this index from the active interpreter catalog on first use.
+fn catalog_items(language: Language) -> &'static [(String, CompletionItem)] {
+    static CATALOGS: [OnceLock<Vec<(String, CompletionItem)>>; Language::ALL.len()] =
+        [const { OnceLock::new() }; Language::ALL.len()];
+    let index = Language::ALL
+        .iter()
+        .position(|candidate| *candidate == language)
+        .expect("registered language");
+    CATALOGS[index].get_or_init(|| {
+        let catalog = language_completion::catalog(language);
+        let fold = language
+            .profile()
+            .completion
+            .expect("completion adapter")
+            .fold;
+        let mut candidates = Candidates::default();
+        for keyword in language.keywords().iter().chain(catalog.keywords.iter()) {
+            if !catalog.functions.contains(keyword)
+                && !catalog
+                    .snippets
+                    .iter()
+                    .any(|snippet| snippet.label.eq_ignore_ascii_case(keyword))
+            {
+                let kind = CompletionKind::Keyword;
+                push_item(
+                    &mut candidates,
+                    keyword,
+                    keyword,
+                    kind,
+                    description_for_kind(kind),
+                    None,
+                );
+            }
+        }
+        for function in catalog.functions {
+            if !catalog
+                .snippets
+                .iter()
+                .any(|snippet| snippet.label.eq_ignore_ascii_case(function))
+            {
+                let kind = CompletionKind::Function;
+                push_item(
+                    &mut candidates,
+                    function,
+                    function,
+                    kind,
+                    description_for_kind(kind),
+                    None,
+                );
+            }
+        }
+        for snippet in catalog.snippets {
+            if let Some(marker) = snippet.text.find(SNIPPET_CURSOR) {
+                push_item(
+                    &mut candidates,
+                    snippet.label,
+                    &snippet.text.replace(SNIPPET_CURSOR, ""),
+                    CompletionKind::Snippet,
+                    "Snippet de código",
+                    Some(snippet.text[..marker].chars().count()),
+                );
+            }
+        }
+        candidates
+            .items
+            .into_iter()
+            .map(|item| (fold(&item.label), item))
+            .collect()
+    })
 }
 
 fn filtered_result(
@@ -283,5 +300,70 @@ fn description_for_kind(kind: CompletionKind) -> &'static str {
         CompletionKind::Member => "Membro de biblioteca",
         CompletionKind::Snippet => "Snippet de código",
         CompletionKind::Identifier => "Declarado neste arquivo",
+    }
+}
+
+#[cfg(test)]
+mod catalog_tests {
+    use super::*;
+
+    #[test]
+    fn cached_catalog_preserves_items_and_order_for_every_language() {
+        for language in Language::ALL {
+            let catalog = language_completion::catalog(language);
+            let fold = language.profile().completion.unwrap().fold;
+            let mut expected = Candidates::default();
+            for keyword in language.keywords().iter().chain(catalog.keywords.iter()) {
+                if !catalog.functions.contains(keyword)
+                    && !catalog
+                        .snippets
+                        .iter()
+                        .any(|snippet| snippet.label.eq_ignore_ascii_case(keyword))
+                {
+                    push_item(
+                        &mut expected,
+                        keyword,
+                        keyword,
+                        CompletionKind::Keyword,
+                        "Palavra-chave",
+                        None,
+                    );
+                }
+            }
+            for function in catalog.functions {
+                if !catalog
+                    .snippets
+                    .iter()
+                    .any(|snippet| snippet.label.eq_ignore_ascii_case(function))
+                {
+                    push_item(
+                        &mut expected,
+                        function,
+                        function,
+                        CompletionKind::Function,
+                        "Função disponível nesta linguagem",
+                        None,
+                    );
+                }
+            }
+            for snippet in catalog.snippets {
+                if let Some(marker) = snippet.text.find(SNIPPET_CURSOR) {
+                    push_item(
+                        &mut expected,
+                        snippet.label,
+                        &snippet.text.replace(SNIPPET_CURSOR, ""),
+                        CompletionKind::Snippet,
+                        "Snippet de código",
+                        Some(snippet.text[..marker].chars().count()),
+                    );
+                }
+            }
+            let cached = catalog_items(language);
+            assert_eq!(cached.len(), expected.items.len(), "{language:?}");
+            for ((folded, actual), expected) in cached.iter().zip(expected.items) {
+                assert_eq!(folded, &fold(&expected.label), "{language:?}");
+                assert_eq!(actual, &expected, "{language:?}");
+            }
+        }
     }
 }

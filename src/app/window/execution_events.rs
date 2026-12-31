@@ -1,5 +1,21 @@
 use super::*;
 
+fn execution_batch(
+    first: ExecutionEvent,
+    events: &std::sync::mpsc::Receiver<ExecutionEvent>,
+) -> Vec<ExecutionEvent> {
+    let mut batch = vec![first];
+    while batch.len() < MAX_EXECUTION_EVENTS_PER_TICK
+        && !matches!(batch.last(), Some(ExecutionEvent::Finished { .. }))
+    {
+        let Ok(event) = events.try_recv() else {
+            break;
+        };
+        batch.push(event);
+    }
+    batch
+}
+
 fn debug_source_was_edited(
     debugging: bool,
     debug_document: Option<u64>,
@@ -219,6 +235,10 @@ impl MainWindow {
             self.output_status = self.text("Abra um programa antes de executar.").to_string();
             return;
         };
+        let keep_learning_hint = !debugging
+            && !self.learning_loading
+            && self.learning_hint.is_some()
+            && self.execution_diagnostics_document_id != Some(document.document_id);
 
         self.output_text.clear();
         self.output_revision = self.output_revision.wrapping_add(1);
@@ -245,7 +265,12 @@ impl MainWindow {
             current.runtime_diagnostics = Arc::from([]);
         }
         self.clear_execution_diagnostics();
-        self.schedule_learning_refresh(sender.clone(), Duration::from_millis(20));
+        if keep_learning_hint {
+            // The displayed hint is current. Drop its prepared program before execution.
+            self.release_prepared_learning();
+        } else {
+            self.schedule_learning_refresh(sender.clone(), Duration::from_millis(20));
+        }
         self.execution_source_fingerprint =
             Some(Self::source_fingerprint(document.contents.as_str()));
         self.output_status = self
@@ -281,26 +306,32 @@ impl MainWindow {
         self.execution_control = Some(running.control);
         self.execution_cancellable = Some(running.cancellable);
         let events = running.events;
-        gtk::glib::timeout_add_local(Duration::from_millis(16), move || {
-            for _ in 0..MAX_EXECUTION_EVENTS_PER_TICK {
-                match events.try_recv() {
-                    Ok(event) => {
-                        let finished = matches!(&event, ExecutionEvent::Finished { .. });
-                        sender.input(MainWindowMsg::ExecutionEvent(execution_id, event));
-                        if finished {
-                            return gtk::glib::ControlFlow::Break;
-                        }
-                    }
-                    Err(std::sync::mpsc::TryRecvError::Empty) => {
-                        return gtk::glib::ControlFlow::Continue;
-                    }
-                    Err(std::sync::mpsc::TryRecvError::Disconnected) => {
-                        sender.input(MainWindowMsg::ExecutionLost(execution_id));
-                        return gtk::glib::ControlFlow::Break;
-                    }
+        let sender = sender.input_sender().clone();
+        std::thread::spawn(move || {
+            let mut next_dispatch = std::time::Instant::now();
+            loop {
+                let Ok(first) = events.recv() else {
+                    let _ = sender.send(MainWindowMsg::ExecutionLost(execution_id));
+                    break;
+                };
+                if let Some(delay) = next_dispatch.checked_duration_since(std::time::Instant::now())
+                {
+                    std::thread::sleep(delay);
+                }
+                let batch = execution_batch(first, &events);
+                let finished = matches!(batch.last(), Some(ExecutionEvent::Finished { .. }));
+                // Keep at most one batch in the UI queue and preserve the frame-rate limit.
+                let (handled, wait_for_ui) = std::sync::mpsc::channel();
+                next_dispatch = std::time::Instant::now() + Duration::from_millis(16);
+                if sender
+                    .send(MainWindowMsg::ExecutionEvents(execution_id, batch, handled))
+                    .is_err()
+                    || finished
+                    || wait_for_ui.recv().is_err()
+                {
+                    break;
                 }
             }
-            gtk::glib::ControlFlow::Continue
         });
     }
 
@@ -326,9 +357,44 @@ impl MainWindow {
 mod tests {
     use std::sync::Arc;
 
-    use super::{debug_source_was_edited, execution_snapshot};
+    use super::{
+        ExecutionEvent, MAX_EXECUTION_EVENTS_PER_TICK, debug_source_was_edited, execution_batch,
+        execution_snapshot,
+    };
     use crate::app::window::SourceDocument;
     use crate::languages::model::Language;
+
+    #[test]
+    fn execution_batches_are_bounded_and_stop_at_finished() {
+        let (send, receive) = std::sync::mpsc::channel();
+        for index in 0..=MAX_EXECUTION_EVENTS_PER_TICK {
+            send.send(ExecutionEvent::LineChanged(index)).unwrap();
+        }
+        send.send(ExecutionEvent::Finished {
+            result: Ok(()),
+            stopped: false,
+        })
+        .unwrap();
+        send.send(ExecutionEvent::LineChanged(usize::MAX)).unwrap();
+
+        let first = execution_batch(receive.recv().unwrap(), &receive);
+        assert_eq!(first.len(), MAX_EXECUTION_EVENTS_PER_TICK);
+        for (index, event) in first.into_iter().enumerate() {
+            assert!(matches!(event, ExecutionEvent::LineChanged(line) if line == index));
+        }
+        let second = execution_batch(receive.recv().unwrap(), &receive);
+        assert!(matches!(
+            second.as_slice(),
+            [
+                ExecutionEvent::LineChanged(_),
+                ExecutionEvent::Finished { .. }
+            ]
+        ));
+        assert!(matches!(
+            receive.recv().unwrap(),
+            ExecutionEvent::LineChanged(usize::MAX)
+        ));
+    }
 
     #[test]
     fn editing_only_the_debugged_document_ends_its_session() {

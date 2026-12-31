@@ -26,6 +26,6 @@ impl MainWindow {
         } else {
             self.debugger_learning_hint = None;
         }
-        self.debugger_snapshot = Some(snapshot);
+        self.debugger_snapshot = Some(Arc::new(snapshot));
     }
 }

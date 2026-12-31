@@ -68,6 +68,11 @@ fn initial_editor_source(contents: Option<&str>) -> &str {
     contents.unwrap_or_else(|| Language::Portugol.sample())
 }
 
+fn cursor_line_for_mark(buffer: &gtk::TextBuffer, mark: &gtk::TextMark) -> Option<usize> {
+    (mark == &buffer.get_insert())
+        .then(|| (buffer.iter_at_offset(buffer.cursor_position()).line() + 1) as usize)
+}
+
 fn build_program_input(ui_language: UiLanguage) -> gtk::Entry {
     let input_entry = gtk::Entry::new();
     input_entry.set_hexpand(true);
@@ -256,30 +261,23 @@ pub(super) fn build_workspace_ui(
     editor_output.set_shrink_end_child(false);
     editor_output.set_position(570);
     let window_for_output = ui.window.downgrade();
-    editor_output.connect_map(move |paned| {
-        let paned = paned.downgrade();
-        let window = window_for_output.clone();
-        let mut attempts = 0;
-        gtk::glib::timeout_add_local(Duration::from_millis(32), move || {
-            let (Some(paned), Some(window)) = (paned.upgrade(), window.upgrade()) else {
-                return gtk::glib::ControlFlow::Break;
-            };
-            if !paned.is_mapped() {
-                return gtk::glib::ControlFlow::Break;
-            }
-            attempts += 1;
-            let height = paned.height();
-            let window_height = window.height();
-            if attempts < 32
-                && (height <= 0 || window_height <= 0 || height < window_height.saturating_sub(150))
-            {
-                return gtk::glib::ControlFlow::Continue;
-            }
-            if height > 0 {
-                paned.set_position(height.saturating_sub(218).max(0));
-            }
-            gtk::glib::ControlFlow::Break
-        });
+    let attempts = Cell::new(0);
+    editor_output.add_tick_callback(move |paned, _| {
+        let Some(window) = window_for_output.upgrade() else {
+            return gtk::glib::ControlFlow::Break;
+        };
+        attempts.set(attempts.get() + 1);
+        let height = paned.height();
+        let window_height = window.height();
+        if attempts.get() < 64
+            && (height <= 0 || window_height <= 0 || height < window_height.saturating_sub(150))
+        {
+            return gtk::glib::ControlFlow::Continue;
+        }
+        if height > 0 {
+            paned.set_position(height.saturating_sub(218).max(0));
+        }
+        gtk::glib::ControlFlow::Break
     });
 
     let learning_ui = content_panel::build_learning_panel(ui_language);
@@ -299,16 +297,17 @@ pub(super) fn build_workspace_ui(
     editor_and_tools.set_shrink_start_child(false);
     editor_and_tools.set_shrink_end_child(false);
     editor_and_tools.set_position(820);
-    editor_and_tools.connect_map(|paned| {
-        let paned = paned.clone();
-        gtk::glib::idle_add_local(move || {
-            let width = paned.width();
-            if width <= 0 {
-                return gtk::glib::ControlFlow::Continue;
-            }
+    let attempts = Cell::new(0);
+    editor_and_tools.add_tick_callback(move |paned, _| {
+        let width = paned.width();
+        attempts.set(attempts.get() + 1);
+        if width <= 0 && attempts.get() < 64 {
+            return gtk::glib::ControlFlow::Continue;
+        }
+        if width > 0 {
             paned.set_position(width.saturating_sub(348).max(440));
-            gtk::glib::ControlFlow::Break
-        });
+        }
+        gtk::glib::ControlFlow::Break
     });
     let paned_for_tools = editor_and_tools.clone();
     tools_ui
@@ -433,9 +432,10 @@ pub(super) fn build_workspace_ui(
     });
 
     let sender_for_cursor = sender;
-    code_buffer.connect_mark_set(move |buffer, _, _| {
-        let line = (buffer.iter_at_offset(buffer.cursor_position()).line() + 1) as usize;
-        sender_for_cursor.input(MainWindowMsg::CursorMoved(line));
+    code_buffer.connect_mark_set(move |buffer, _, mark| {
+        if let Some(line) = cursor_line_for_mark(buffer, mark) {
+            sender_for_cursor.input(MainWindowMsg::CursorMoved(line));
+        }
     });
 
     WorkspaceUi {
@@ -516,12 +516,26 @@ pub(super) fn initialize_workspace_if_needed(
 #[cfg(test)]
 mod tests {
     use super::{
-        apply_editor_preferences, build_program_input, initial_editor_source,
+        apply_editor_preferences, build_program_input, cursor_line_for_mark, initial_editor_source,
         should_initialize_workspace,
     };
     use crate::app::window::localization::UiLanguage;
     use crate::languages::model::Language;
     use gtk::prelude::*;
+
+    #[test]
+    #[ignore = "requires a GTK display; run with Xvfb"]
+    fn cursor_notifications_ignore_selection_and_other_marks() {
+        gtk::init().expect("GTK should initialize under a display");
+        let buffer = gtk::TextBuffer::new(None::<&gtk::TextTagTable>);
+        buffer.set_text("first\nsecond");
+        let selection = buffer.selection_bound();
+        let other = buffer.create_mark(None, &buffer.start_iter(), true);
+        assert_eq!(cursor_line_for_mark(&buffer, &selection), None);
+        assert_eq!(cursor_line_for_mark(&buffer, &other), None);
+        buffer.place_cursor(&buffer.end_iter());
+        assert_eq!(cursor_line_for_mark(&buffer, &buffer.get_insert()), Some(2));
+    }
 
     #[test]
     fn workspace_creation_policy_defers_fresh_start() {

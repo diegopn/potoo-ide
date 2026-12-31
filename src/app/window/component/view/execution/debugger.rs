@@ -1,4 +1,19 @@
 use super::*;
+use std::fmt::Write;
+
+fn update_snapshot(
+    displayed: &mut Option<Arc<DebuggerSnapshot>>,
+    current: &Option<Arc<DebuggerSnapshot>>,
+) -> bool {
+    if let (Some(displayed), Some(current)) = (displayed.as_ref(), current.as_ref())
+        && Arc::ptr_eq(displayed, current)
+    {
+        return false;
+    }
+    let changed = displayed.as_deref() != current.as_deref();
+    displayed.clone_from(current);
+    changed
+}
 
 impl MainWindow {
     pub(super) fn sync_debugger_controls(&self, ui: &mut MainUi, debugger_available: bool) {
@@ -41,7 +56,7 @@ impl MainWindow {
         let debugger_error = self.debugger_error
             && self.active_document_id.is_some()
             && self.execution_diagnostics_document_id == self.active_document_id;
-        if ui.displayed_debugger_snapshot != self.debugger_snapshot
+        if update_snapshot(&mut ui.displayed_debugger_snapshot, &self.debugger_snapshot)
             || ui.displayed_debugger_error != debugger_error
         {
             if let Some(snapshot) = &self.debugger_snapshot {
@@ -69,23 +84,24 @@ impl MainWindow {
                         Some(name) => format!("{name} · {position}"),
                         None => position,
                     });
-                let mut variables = if snapshot.variables.is_empty() {
-                    self.text("Nenhuma variável visível.").to_owned()
-                } else {
-                    snapshot
-                        .variables
-                        .iter()
-                        .map(|(name, value)| format!("{name} = {value}"))
-                        .collect::<Vec<_>>()
-                        .join("\n")
-                };
-                if let Some(source) = &snapshot.source {
-                    variables = format!(
-                        "{}\n\n{variables}",
-                        ui.debugger_source_excerpt.excerpt(source, snapshot.line)
-                    );
+                let mut variables = if let Some(source) = &snapshot.source {
+                    let mut excerpt = ui.debugger_source_excerpt.excerpt(source, snapshot.line);
+                    excerpt.push_str("\n\n");
+                    excerpt
                 } else {
                     ui.debugger_source_excerpt.clear();
+                    String::new()
+                };
+                if snapshot.variables.is_empty() {
+                    variables.push_str(self.text("Nenhuma variável visível."));
+                } else {
+                    for (index, (name, value)) in snapshot.variables.iter().enumerate() {
+                        if index != 0 {
+                            variables.push('\n');
+                        }
+                        write!(variables, "{name} = {value}")
+                            .expect("writing to a string cannot fail");
+                    }
                 }
                 ui.workspace_ui().debugger_variables.set_text(&variables);
                 if snapshot.source.is_none()
@@ -116,9 +132,33 @@ impl MainWindow {
                     ),
                 );
             }
-            ui.displayed_debugger_snapshot
-                .clone_from(&self.debugger_snapshot);
             ui.displayed_debugger_error = debugger_error;
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn equal_snapshots_share_storage_without_redrawing() {
+        let snapshot = DebuggerSnapshot {
+            line: 1,
+            column: 1,
+            variables: vec![("x".to_owned(), "1".to_owned())],
+            pause_reason: None,
+            source: None,
+        };
+        let current = Some(Arc::new(snapshot.clone()));
+        let mut displayed = Some(Arc::new(snapshot));
+        assert!(!update_snapshot(&mut displayed, &current));
+        assert!(Arc::ptr_eq(
+            displayed.as_ref().unwrap(),
+            current.as_ref().unwrap()
+        ));
+        assert!(!update_snapshot(&mut displayed, &current));
+        assert!(update_snapshot(&mut displayed, &None));
+        assert!(displayed.is_none());
     }
 }

@@ -64,7 +64,7 @@ pub(crate) enum MainWindowMsg {
     OpenGamePreviewWindow,
     ResetRobotWorld,
     ConfigureRobotWorld(crate::features::robot::RobotWorld),
-    ExecutionEvent(u64, ExecutionEvent),
+    ExecutionEvents(u64, Vec<ExecutionEvent>, Sender<()>),
     ExecutionLost(u64),
     FileSelectionResolved(u64, Result<String, String>),
     SubmitProgramInput(String),

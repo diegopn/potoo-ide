@@ -63,7 +63,7 @@ impl MainWindow {
             | MainWindowMsg::ContinueDebug
             | MainWindowMsg::StepDebug
             | MainWindowMsg::StopDebug
-            | MainWindowMsg::ExecutionEvent(..)
+            | MainWindowMsg::ExecutionEvents(..)
             | MainWindowMsg::ExecutionLost(..)
             | MainWindowMsg::FileSelectionResolved(..)
             | MainWindowMsg::SubmitProgramInput(..)

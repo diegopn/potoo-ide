@@ -33,12 +33,7 @@ impl GraphicsHost {
 
     pub(crate) fn finish(&mut self) {
         let mut state = self.state.borrow_mut();
-        for response in state.pending_key_reads.drain(..) {
-            let _ = response.send(Ok(HostValue::Integer(-1)));
-        }
-        for response in state.pending_button_reads.drain(..) {
-            let _ = response.send(Ok(HostValue::Integer(-1)));
-        }
+        state.cancel_pending_reads();
         let window = state.window.take();
         *state = GraphicsState::default();
         let area = self.preview_area.borrow().clone();
@@ -113,12 +108,7 @@ impl GraphicsHost {
             let mut state = state_for_close.borrow_mut();
             state.pressed_keys.clear();
             state.pressed_buttons.clear();
-            for response in state.pending_key_reads.drain(..) {
-                let _ = response.send(Ok(HostValue::Integer(-1)));
-            }
-            for response in state.pending_button_reads.drain(..) {
-                let _ = response.send(Ok(HostValue::Integer(-1)));
-            }
+            state.cancel_pending_reads();
             window.set_visible(false);
             on_close();
             gtk::glib::Propagation::Stop

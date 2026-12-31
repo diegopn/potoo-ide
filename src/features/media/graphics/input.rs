@@ -30,9 +30,9 @@ pub(super) fn install_input_controllers(
         if let Some(code) = java_key_code(key) {
             let mut state = key_state.borrow_mut();
             let code = state.pressed_keys.remove(&hardware_keycode).unwrap_or(code);
-            let reads = std::mem::take(&mut state.pending_key_reads);
+            let read = state.pending_key_read.take();
             drop(state);
-            for response in reads {
+            if let Some(response) = read {
                 let _ = response.send(Ok(HostValue::Integer(code)));
             }
         }
@@ -74,9 +74,9 @@ pub(super) fn install_input_controllers(
             state.pressed_buttons.remove(&button);
             state.mouse_x = x;
             state.mouse_y = y;
-            let reads = std::mem::take(&mut state.pending_button_reads);
+            let read = state.pending_button_read.take();
             drop(state);
-            for response in reads {
+            if let Some(response) = read {
                 let _ = response.send(Ok(HostValue::Integer(button)));
             }
         }
@@ -89,12 +89,7 @@ pub(super) fn install_input_controllers(
         let mut state = focus_state.borrow_mut();
         state.pressed_keys.clear();
         state.pressed_buttons.clear();
-        for response in state.pending_key_reads.drain(..) {
-            let _ = response.send(Ok(HostValue::Integer(-1)));
-        }
-        for response in state.pending_button_reads.drain(..) {
-            let _ = response.send(Ok(HostValue::Integer(-1)));
-        }
+        state.cancel_pending_reads();
     });
     area.add_controller(focus);
 

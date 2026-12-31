@@ -630,6 +630,14 @@ impl Drop for DebounceTimer {
 }
 
 impl MainWindow {
+    pub(super) fn release_prepared_learning(&mut self) {
+        self.learning_debounce.cancel();
+        self.learning_generation = self.learning_generation.wrapping_add(1).max(1);
+        self.learning_worker
+            .invalidate(self.learning_generation, None);
+        self.learning_loading = false;
+    }
+
     pub(super) fn schedule_learning_refresh(
         &mut self,
         sender: ComponentSender<Self>,
