@@ -54,12 +54,17 @@ for arch in amd64 arm64; do
     gzip -n -c "$directory/Packages" > "$directory/Packages.gz"
 done
 cd dists/ubuntu-26.04
+release=$(mktemp ../../.release-XXXXXX)
+trap 'rm -f "$release"' EXIT
 apt-ftparchive -o APT::FTPArchive::Release::Origin="Potoo IDE" \
     -o APT::FTPArchive::Release::Label="Potoo IDE" \
     -o APT::FTPArchive::Release::Suite=ubuntu-26.04 \
     -o APT::FTPArchive::Release::Codename=ubuntu-26.04 \
     -o APT::FTPArchive::Release::Architectures="amd64 arm64" \
-    -o APT::FTPArchive::Release::Components=main release . > Release
+    -o APT::FTPArchive::Release::Components=main release . > "$release"
+chmod 644 "$release"
+mv "$release" Release
+trap - EXIT
 gpg --batch --yes --local-user "$POTOO_FLATPAK_GPG_FINGERPRINT" --clearsign --output InRelease Release
 gpg --batch --yes --armor --local-user "$POTOO_FLATPAK_GPG_FINGERPRINT" --detach-sign --output Release.gpg Release
 verify_signature Release.gpg Release

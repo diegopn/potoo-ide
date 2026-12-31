@@ -67,6 +67,27 @@ SPEC
 done
 
 packaging/linux/build-repositories.sh "$work/assets" "$work/site" "$version"
+python3 - "$work/site/apt/dists/ubuntu-26.04" <<'PY'
+import hashlib
+from pathlib import Path
+import sys
+
+root = Path(sys.argv[1])
+entries = {}
+in_sha256 = False
+for line in (root / "Release").read_text().splitlines():
+    if not line.startswith(" "):
+        in_sha256 = line == "SHA256:"
+    elif in_sha256:
+        digest, size, name = line.split()
+        entries[name] = (digest, int(size))
+assert "Release" not in entries
+for arch in ("amd64", "arm64"):
+    for filename in ("Packages", "Packages.gz"):
+        name = f"main/binary-{arch}/{filename}"
+        data = (root / name).read_bytes()
+        assert entries[name] == (hashlib.sha256(data).hexdigest(), len(data)), name
+PY
 for arch in amd64 arm64; do
     grep -Fxq "Architecture: $arch" "$work/site/apt/dists/ubuntu-26.04/main/binary-$arch/Packages"
 done

@@ -2,6 +2,7 @@
 
 import json
 import os
+from pathlib import Path
 import re
 import sys
 import time
@@ -11,6 +12,7 @@ import urllib.request
 import uuid
 
 API = "https://api.store.microsoft.com"
+ROOT = Path(__file__).resolve().parents[2]
 
 
 class NoRedirect(urllib.request.HTTPRedirectHandler):
@@ -34,6 +36,62 @@ def required(name):
     if not value:
         raise ValueError(f"Missing {name}")
     return value
+
+
+def upload_asset(asset, content):
+    url = urllib.parse.urlsplit(asset["primaryAssetUploadUrl"])
+    if (asset.get("httpMethod") != "PUT" or url.scheme != "https"
+            or not (url.hostname or "").endswith(".blob.core.windows.net")
+            or url.username or url.password or url.port not in (None, 443)):
+        raise ValueError("Invalid Store asset upload target")
+    headers = {key: value for key, value in asset.get("httpHeaders", {}).items() if value}
+    headers.setdefault("Content-Type", "image/png")
+    headers.setdefault("x-ms-blob-type", "BlockBlob")
+    req = urllib.request.Request(url.geturl(), data=content, headers=headers, method="PUT")
+    try:
+        with urllib.request.build_opener(NoRedirect).open(req, timeout=60):
+            pass
+    except urllib.error.HTTPError as error:
+        raise RuntimeError(f"Store asset upload failed with HTTP {error.code}") from None
+    except (urllib.error.URLError, TimeoutError):
+        raise RuntimeError("Store asset upload failed") from None
+
+
+def sync_listings(call, base, catalog, upload=upload_asset):
+    locales = catalog["locales"]
+    listings = call("GET", base + "/metadata/listings")["listings"]
+    if {listing["language"].lower() for listing in listings} != set(locales):
+        raise ValueError("Create exactly the shared listing languages in Partner Center first")
+    query = urllib.parse.urlencode({"languages": ",".join(locales)})
+    assets = call("GET", base + "/listings/assets?" + query)["listingAssets"]
+    logos = {}
+    for item in assets:
+        language = item["language"].lower()
+        logos[language] = [{"id": logo["id"], "assetUrl": logo["assetUrl"]}
+                           for logo in item.get("storeLogos", [])]
+    if any(not logos.get(language) for language in locales):
+        raise ValueError("Add Store logos for each listing language in Partner Center first")
+    images = [(ROOT / shot["path"]).read_bytes() for shot in catalog["screenshots"]]
+    if not 1 <= len(images) <= 10:
+        raise ValueError("Invalid Store screenshot count")
+    for language, listing in locales.items():
+        call("PATCH", base + "/metadata", {"listings": {
+            "language": language, "description": listing["description"],
+            "shortDescription": listing["summary"], "searchTerms": listing["keywords"][:7],
+        }})
+        result = call("POST", base + "/listings/assets/create", {
+            "language": language, "createAssetRequest": {"Screenshot": len(images), "Logo": 0},
+        })["listingAssets"]
+        screenshots = result["screenshots"]
+        if result["language"].lower() != language or len(screenshots) != len(images):
+            raise ValueError("Store returned unexpected screenshot uploads")
+        for asset, content in zip(screenshots, images):
+            upload(asset, content)
+        call("PUT", base + "/listings/assets/commit", {"listingAssets": {
+            "language": language, "storeLogos": logos[language],
+            "screenshots": [{"id": asset["id"], "assetUrl": asset["primaryAssetUploadUrl"]}
+                            for asset in screenshots],
+        }})
 
 
 def package_updates(packages, repository, tag):
@@ -70,13 +128,15 @@ def package_updates(packages, repository, tag):
     return updates
 
 
-def publish(call, product, repository, tag, sleep=time.sleep):
+def publish(call, product, repository, tag, sleep=time.sleep, catalog=None, upload=upload_asset):
     base = f"/submission/v1/product/{product}"
     status = call("GET", base + "/status")
     if status.get("ongoingSubmissionId") or not status.get("isReady"):
         raise RuntimeError("Store has an active submission or an unready draft")
     packages = call("GET", base + "/packages")["packages"]
     updates = package_updates(packages, repository, tag)
+    if catalog is not None:
+        sync_listings(call, base, catalog, upload)
     for package_id, url in updates.values():
         call("PATCH", base + "/packages/" + package_id, {
             "packageUrl": url,
@@ -133,7 +193,8 @@ def main():
             raise RuntimeError(f"Store {method} failed: {codes}")
         return result["responseData"]
 
-    publish(call, product, repository, tag)
+    catalog = json.loads((ROOT / "packaging/stores/listings.json").read_text())
+    publish(call, product, repository, tag, catalog=catalog)
 
 
 if __name__ == "__main__":

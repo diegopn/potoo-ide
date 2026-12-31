@@ -6,7 +6,9 @@
 
 <h1 align="center">Potoo IDE</h1>
 
-<p align="center">Potoo IDE helps students and teachers practice programming logic by writing and running algorithms in Portugol dialects, pseudolanguages, and educational languages.</p>
+<!-- BEGIN STORE SUMMARY -->
+<p align="center">Programming and pseudocode IDE for learning algorithms</p>
+<!-- END STORE SUMMARY -->
 
 <p align="center">
   <a href="https://github.com/diegopn/potoo-ide/releases/latest">Download</a> ·
@@ -20,12 +22,43 @@
   <a href="https://relm4.org/"><img alt="Relm4" src="https://img.shields.io/badge/Relm4-6A4C93?style=for-the-badge"></a>
 </p>
 
-- Create projects and organize programs across multiple source files.
-- Edit with syntax highlighting and code completion where supported.
-- Run programs and inspect output in the same workspace.
-- Review diagnostics and learning guidance alongside the code, where available.
-- Step through execution for languages that support debugging.
-- Use the interface in Portuguese, English, Spanish, French, Russian, Arabic, German, or Greek.
+<!-- BEGIN STORE DESCRIPTION -->
+Potoo IDE is a desktop programming environment for students and teachers learning algorithms, pseudocode and introductory programming. Write and run programs, inspect their output and use contextual explanations while working through exercises.
+
+What you can do
+
+- Create a project by choosing a language profile, then organize its source files.
+- Write code with syntax highlighting and use completion where the profile supports it.
+- Run programs in the workspace and read diagnostics and learning guidance alongside the code.
+- Step through execution and inspect values in profiles that support debugging.
+- Explore visual exercises with the AP CSP robot simulator, AlgoBox plots or supported Potigol graphics.
+
+Profiles include Portugol Studio 2.0, VisuAlg, G-Portugol, Portugol Mapler, Calango, Potigol, PSeInt, SL/SLE, AP CSP pseudocode, Glossa, Cambridge pseudocode, AlgoBox and LSE. AP CSP and Cambridge are educational pseudocode notations.
+
+The interface is available in English, Brazilian Portuguese, Spanish, French, Russian, Arabic, German and Greek. Potoo IDE is distributed under GPL-3.0-or-later.
+
+<details>
+<summary>Application screenshots</summary>
+
+<p><img src="data/screenshots/welcome.png" alt="Start a project or return to recent work" width="640"></p>
+<p>Start a project or return to recent work</p>
+
+<p><img src="data/screenshots/learning.png" alt="Explore code with contextual learning guidance" width="640"></p>
+<p>Explore code with contextual learning guidance</p>
+
+<p><img src="data/screenshots/robot.png" alt="Follow a robot program in the simulator" width="640"></p>
+<p>Follow a robot program in the simulator</p>
+
+<p><img src="data/screenshots/game-preview.png" alt="Run a Potigol program with the game preview" width="640"></p>
+<p>Run a Potigol program with the game preview</p>
+
+<p><img src="data/screenshots/project-wizard.png" alt="Choose a language when creating a project" width="640"></p>
+<p>Choose a language when creating a project</p>
+
+</details>
+<!-- END STORE DESCRIPTION -->
+
+Read the [store descriptions in all eight interface languages](packaging/stores/LISTINGS.md).
 
 ## Supported languages
 
@@ -112,7 +145,7 @@ These extension choices record the current naming plan for possible integrations
 
 ## Install
 
-Download the [latest release](https://github.com/diegopn/potoo-ide/releases/latest). The 0.5.0 release workflow prepares these packages.
+Download the [latest release](https://github.com/diegopn/potoo-ide/releases/latest). The 0.5.0 release workflow prepares these packages for x86_64 and ARM64.
 
 | Platform | Package |
 | --- | --- |
@@ -123,7 +156,7 @@ Download the [latest release](https://github.com/diegopn/potoo-ide/releases/late
 
 Linux packages require GTK 4.20 or newer when installed natively. Verify the signed checksums using the instructions in [release signing](.github/RELEASE_SIGNING.md).
 
-On Ubuntu 26.04 and Fedora 44, the new DEB and RPM installers configure the Potoo IDE package repository. After installation, updates appear in the system package manager. Verify the release signature before installing the first package:
+On Ubuntu 26.04 and Fedora 44, the new DEB and RPM installers configure the Potoo IDE package repository. After installation, updates appear in the system package manager. Verify the release signature before installing the first package. Replace the example version with the version you downloaded:
 
 ```sh
 sudo apt install ./Potoo-IDE-0.5.0-linux-x86_64.deb
@@ -133,7 +166,7 @@ sudo dnf install ./Potoo-IDE-0.5.0-linux-x86_64.rpm
 
 Use the file for your architecture. Older installations without the repository need one installation of a new package. Other distributions may have different runtime requirements.
 
-The release workflow publishes to Snap Store and Microsoft Store and notifies FlatPark, which packages the official DEB. Store setup is described in [release signing](.github/RELEASE_SIGNING.md). The local Flatpak manifest remains available for development.
+The release workflow uploads Snaps to Snap Store and notifies FlatPark after a release. Once the app is listed, FlatPark can package the official DEB. Microsoft Store updates begin after the initial listing and product ID are configured. Store setup is described in [release signing](.github/RELEASE_SIGNING.md). The local Flatpak manifest remains available for development.
 
 ## Building from source on Linux
 

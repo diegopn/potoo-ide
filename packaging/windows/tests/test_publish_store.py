@@ -1,5 +1,8 @@
 import importlib.util
+import hashlib
+import json
 from pathlib import Path
+import re
 import unittest
 
 spec = importlib.util.spec_from_file_location(
@@ -22,6 +25,17 @@ def packages():
 
 
 class StoreTests(unittest.TestCase):
+    def test_workflow_requires_configured_store_product(self):
+        workflow = (Path(__file__).resolve().parents[3] /
+                    ".github/workflows/release-installers.yml").read_text()
+        job = workflow.split("\n  publish-microsoft-store:\n", 1)[1].split(
+            "\n  notify-flatpark:", 1
+        )[0]
+        condition = re.search(r"^    if: (.+)$", job, re.MULTILINE)
+        self.assertIsNotNone(condition)
+        self.assertIn("vars.MICROSOFT_STORE_PRODUCT_ID != ''", condition[1])
+        self.assertIn("needs.publish.result == 'success'", condition[1])
+
     def test_submits_both_architectures_after_validation(self):
         calls = []
 
@@ -66,6 +80,63 @@ class StoreTests(unittest.TestCase):
         with self.assertRaises(RuntimeError):
             store.publish(call, "product", "diegopn/potoo-ide", "v1.1.0")
         self.assertEqual(calls, ["GET"])
+
+    def test_shared_listings_preserve_logos_and_upload_the_same_screenshots(self):
+        root = Path(__file__).resolve().parents[3]
+        catalog = json.loads((root / "packaging/stores/listings.json").read_text())
+        calls, uploads = [], []
+
+        def call(method, path, body=None):
+            calls.append((method, path, body))
+            if path.endswith("/metadata/listings"):
+                return {"listings": [{"language": lang} for lang in catalog["locales"]]}
+            if "/listings/assets?" in path:
+                return {"listingAssets": [
+                    {"language": lang, "storeLogos": [{"id": lang, "assetUrl": "https://example.org/logo"}]}
+                    for lang in catalog["locales"]
+                ]}
+            if path.endswith("/assets/create"):
+                return {"listingAssets": {"language": body["language"], "screenshots": [
+                    {"id": str(i), "primaryAssetUploadUrl": f"https://example.blob.core.windows.net/{i}"}
+                    for i in range(body["createAssetRequest"]["Screenshot"])
+                ]}}
+            return {}
+
+        store.sync_listings(call, "/product", catalog,
+                            lambda asset, content: uploads.append(hashlib.sha256(content).hexdigest()))
+        expected = [hashlib.sha256((root / shot["path"]).read_bytes()).hexdigest()
+                    for shot in catalog["screenshots"]]
+        self.assertEqual(uploads, expected * len(catalog["locales"]))
+        patches = [body["listings"] for method, path, body in calls
+                   if method == "PATCH" and path.endswith("/metadata")]
+        for listing in patches:
+            source = catalog["locales"][listing["language"]]
+            self.assertEqual(listing["description"], source["description"])
+            self.assertEqual(listing["shortDescription"], source["summary"])
+            self.assertEqual(listing["searchTerms"], source["keywords"][:7])
+        commits = [body["listingAssets"] for method, path, body in calls
+                   if method == "PUT" and path.endswith("/assets/commit")]
+        self.assertEqual(len(commits), len(catalog["locales"]))
+        for commit in commits:
+            self.assertEqual(commit["storeLogos"][0]["id"], commit["language"])
+            self.assertEqual(len(commit["screenshots"]), len(expected))
+
+    def test_missing_listing_languages_prevent_changes(self):
+        calls = []
+
+        def call(method, path, body=None):
+            calls.append(method)
+            return {"listings": [{"language": "en-us"}]}
+
+        with self.assertRaises(ValueError):
+            store.sync_listings(call, "/product", {"locales": {"en-us": {}, "pt-br": {}}})
+        self.assertEqual(calls, ["GET"])
+
+    def test_asset_upload_rejects_untrusted_targets(self):
+        for url in ("http://example.blob.core.windows.net/image",
+                    "https://example.blob.core.windows.net.evil.org/image"):
+            with self.assertRaises(ValueError):
+                store.upload_asset({"httpMethod": "PUT", "primaryAssetUploadUrl": url}, b"")
 
 
 if __name__ == "__main__":

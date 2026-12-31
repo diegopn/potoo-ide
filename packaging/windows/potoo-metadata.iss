@@ -1,5 +1,5 @@
 #define PotooName "Potoo IDE"
-#define PotooSummary "Learn programming with algorithms"
+#define PotooSummary "Programming and pseudocode IDE for learning algorithms"
 #define PotooHomepage "https://diegopn.github.io/potoo-site/"
 #define PotooIssues "https://github.com/diegopn/potoo-ide/issues"
 #define PotooRepository "https://github.com/diegopn/potoo-ide"

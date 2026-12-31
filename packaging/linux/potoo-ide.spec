@@ -4,7 +4,7 @@
 Name:           potoo-ide
 Version:        %{potoo_version}
 Release:        1%{?dist}
-Summary:        Learn programming with algorithms
+Summary:        Programming and pseudocode IDE for learning algorithms
 License:        GPL-3.0-or-later
 URL:            https://diegopn.github.io/potoo-site/
 Requires:       gtk4 >= 4.20
@@ -15,16 +15,17 @@ Requires:       gstreamer1-plugins-good
 
 %description
 # BEGIN APPSTREAM DESCRIPTION
-Potoo IDE is a desktop workspace for students and teachers learning programming logic. Create projects, write algorithms and follow program execution in one application.
+Potoo IDE is a desktop programming environment for students and teachers learning algorithms, pseudocode and introductory programming. Write and run programs, inspect their output and use contextual explanations while working through exercises.
 
-Features
+What you can do
 
-- Create projects with a language wizard and organize source files.
-- Edit code with syntax highlighting and suggestions where supported.
-- Run programs, inspect diagnostics and explore contextual learning guidance.
-- Step through execution and inspect values. Supported simulators and graphics appear alongside the program.
+- Create a project by choosing a language profile, then organize its source files.
+- Write code with syntax highlighting and use completion where the profile supports it.
+- Run programs in the workspace and read diagnostics and learning guidance alongside the code.
+- Step through execution and inspect values in profiles that support debugging.
+- Explore visual exercises with the AP CSP robot simulator, AlgoBox plots or supported Potigol graphics.
 
-Supported profiles include Portugol Studio 2.0, VisuAlg, G-Portugol, Portugol Mapler, Calango, Potigol, PSeInt, SL/SLE, AP CSP pseudocode, Glossa, Cambridge pseudocode, AlgoBox and LSE. AP CSP and Cambridge are educational pseudocode notations.
+Profiles include Portugol Studio 2.0, VisuAlg, G-Portugol, Portugol Mapler, Calango, Potigol, PSeInt, SL/SLE, AP CSP pseudocode, Glossa, Cambridge pseudocode, AlgoBox and LSE. AP CSP and Cambridge are educational pseudocode notations.
 
 The interface is available in English, Brazilian Portuguese, Spanish, French, Russian, Arabic, German and Greek. Potoo IDE is distributed under GPL-3.0-or-later.
 # END APPSTREAM DESCRIPTION

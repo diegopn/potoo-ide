@@ -29,10 +29,10 @@ esac
 package="$out/Potoo-IDE-$version-linux-$arch.$format"
 if [[ "$format" == deb ]]; then
     mkdir -p "$work/debian" "$work/root/DEBIAN"
-    printf 'Source: potoo-ide\nSection: devel\nPriority: optional\nMaintainer: Diego Pereira do Nascimento <dpn833@gmail.com>\n\nPackage: potoo-ide\nArchitecture: any\nDescription: Learn programming with algorithms\n' > "$work/debian/control"
+    summary="$(python3 packaging/linux/sync-metadata.py --summary)"
+    printf 'Source: potoo-ide\nSection: devel\nPriority: optional\nMaintainer: Diego Pereira do Nascimento <dpn833@gmail.com>\n\nPackage: potoo-ide\nArchitecture: any\nDescription: %s\n' "$summary" > "$work/debian/control"
     dependencies="$(cd "$work" && dpkg-shlibdeps -O -e"$root/target/release/potoo-ide" | sed -n 's/^shlibs:Depends=//p')"
     [[ -n "$dependencies" ]] || { echo "No shared library dependencies found" >&2; exit 1; }
-    summary="$(python3 packaging/linux/sync-metadata.py --summary)"
     description="$(python3 packaging/linux/sync-metadata.py --description | sed 's/^/ /; s/^ $/ ./')"
     cat > "$work/root/DEBIAN/control" <<CONTROL
 Package: potoo-ide

@@ -8,3 +8,4 @@
 /tests/performance/
 *.swp
 *~
+__pycache__/
