@@ -21,6 +21,7 @@ pub(crate) struct LegacyOpen {
 pub(crate) struct Integration {
     pub(crate) contextual_sample: Option<fn(&str, crate::features::robot::RobotWorld) -> String>,
     pub(crate) prepare_learning: Option<PrepareLearning>,
+    pub(crate) release_cached_analysis: Option<fn()>,
     pub(crate) normalize_syntax: bool,
     pub(crate) expected_context: Option<fn(&str) -> Option<(&'static str, &'static str)>>,
     pub(crate) suggestion_key: Option<fn(&str) -> Option<&'static str>>,
@@ -36,6 +37,7 @@ pub(crate) struct Integration {
 pub(crate) const DEFAULT: Integration = Integration {
     contextual_sample: None,
     prepare_learning: None,
+    release_cached_analysis: None,
     normalize_syntax: true,
     expected_context: None,
     suggestion_key: None,
@@ -59,6 +61,12 @@ pub(crate) fn for_language(language: Language) -> &'static Integration {
         Language::Potigol => &potigol::ide::INTEGRATION,
         Language::ApCsp => &ap_csp::ide::INTEGRATION,
         _ => &DEFAULT,
+    }
+}
+
+pub(crate) fn release_cached_analysis(language: Language) {
+    if let Some(release) = for_language(language).release_cached_analysis {
+        release();
     }
 }
 

@@ -1,6 +1,7 @@
 use crate::languages::model::{Language, ProjectTemplate};
 use crate::languages::profile::LanguageProfile;
 
+mod analysis_cache;
 pub(crate) mod completion;
 pub(crate) mod diagnostics;
 pub(crate) mod examples;

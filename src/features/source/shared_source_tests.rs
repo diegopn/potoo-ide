@@ -192,6 +192,69 @@ fn recovery_returns_all_discovered_diagnostics_after_a_later_success() {
 }
 
 #[test]
+fn masking_preserves_coordinates_for_every_unicode_range() {
+    fn reference(
+        source: &str,
+        range: std::ops::Range<usize>,
+        widths: Option<(Option<char>, Option<char>)>,
+    ) -> Option<String> {
+        if range.start > range.end
+            || range.end > source.len()
+            || !source.is_char_boundary(range.start)
+            || !source.is_char_boundary(range.end)
+        {
+            return None;
+        }
+        let mut result = String::new();
+        for (offset, character) in source.char_indices() {
+            if !range.contains(&offset) || matches!(character, '\n' | '\r' | '\t') {
+                result.push(character);
+            } else if let Some((two, three)) = widths {
+                let replacement = match character.len_utf8() {
+                    1 => Some(' '),
+                    2 => two,
+                    3 => three,
+                    _ => None,
+                }?;
+                if replacement.len_utf8() != character.len_utf8() || !replacement.is_whitespace() {
+                    return None;
+                }
+                result.push(replacement);
+            } else {
+                result.push(' ');
+            }
+        }
+        Some(result)
+    }
+
+    for source in ["", "ação\r\n界\t🙂 fim", "abc\n\r\tdef"] {
+        for start in 0..=source.len() + 1 {
+            for end in 0..=source.len() + 1 {
+                let range = start..end;
+                assert_eq!(
+                    mask_range_preserving_positions(source, range.clone()),
+                    reference(source, range.clone(), None)
+                );
+                for (two, three) in [
+                    (Some('\u{a0}'), Some('\u{3000}')),
+                    (Some('\u{a0}'), None),
+                    (Some('x'), Some('\u{3000}')),
+                ] {
+                    assert_eq!(
+                        mask_range_preserving_positions_with_rules(
+                            source,
+                            range.clone(),
+                            MaskRules::byte_offsets(two, three)
+                        ),
+                        reference(source, range.clone(), Some((two, three))),
+                    );
+                }
+            }
+        }
+    }
+}
+
+#[test]
 fn recovery_accepts_clean_source_without_masking() {
     let parse_calls = Cell::new(0);
     let outcome = recover_parse(

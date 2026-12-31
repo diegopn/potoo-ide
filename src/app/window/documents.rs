@@ -190,6 +190,9 @@ impl MainWindow {
                     let document = &mut self.documents[index];
                     document.path = Some(path.clone());
                     let language_changed = document.language != language;
+                    if language_changed {
+                        crate::languages::integration::release_cached_analysis(document.language);
+                    }
                     document.language = language;
                     document.name = path
                         .file_name()
@@ -254,7 +257,8 @@ impl MainWindow {
             return;
         };
         self.analysis_source_snapshot = None;
-        self.documents.remove(index);
+        let document = self.documents.remove(index);
+        crate::languages::integration::release_cached_analysis(document.language);
         if self.active_document_id == Some(id) {
             self.active_document_id = self
                 .documents

@@ -33,25 +33,40 @@ fn catalog() -> CompletionCatalog {
     }
 }
 
-pub(crate) fn declared_identifiers(source: &str, _: usize) -> Vec<String> {
-    use crate::features::source::recover_parse;
-    let recovered = recover_parse(
-        source,
-        potoo_calango_interpreter::parse,
-        |diagnostic| (diagnostic.line, diagnostic.column),
-        super::syntax_analysis::views::mask_diagnostic_statement,
-        || false,
-    );
-    recovered
+pub(crate) fn declared_identifiers(source: &str, cursor: usize) -> Vec<String> {
+    cancellable_identifiers(source, cursor, &|| false).unwrap_or_default()
+}
+
+fn cancellable_identifiers(
+    source: &str,
+    _: usize,
+    cancelled: &dyn Fn() -> bool,
+) -> Option<Vec<String>> {
+    let recovered = super::analysis_cache::recover(source, cancelled)?;
+    let names = recovered
         .program
         .as_ref()
         .map(potoo_calango_interpreter::editor_identifiers)
-        .unwrap_or_default()
+        .unwrap_or_default();
+    (!cancelled()).then_some(names)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn cancelled_completion_stops_recovery() {
+        use std::cell::Cell;
+        let source = format!("{}\n", super::super::examples::SAMPLE).repeat(20);
+        let checks = Cell::new(0);
+        let result = cancellable_identifiers(&source, 0, &|| {
+            checks.set(checks.get() + 1);
+            checks.get() >= 3
+        });
+        assert!(result.is_none());
+        assert_eq!(checks.get(), 3);
+    }
 
     #[test]
     fn completion_includes_reference_keywords_and_builtin_alias() {
@@ -89,8 +104,10 @@ fimPrincipal"#;
     }
 }
 
-pub(crate) static ADAPTER: CompletionAdapter =
-    CompletionAdapter::new(catalog, declared_identifiers);
+pub(crate) static ADAPTER: CompletionAdapter = CompletionAdapter {
+    cancellable_identifiers: Some(cancellable_identifiers),
+    ..CompletionAdapter::new(catalog, declared_identifiers)
+};
 
 #[cfg(test)]
 mod snippet_tests {

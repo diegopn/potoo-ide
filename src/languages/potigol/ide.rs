@@ -37,6 +37,7 @@ fn suggestion_key(text: &str) -> Option<&'static str> {
 
 pub(crate) static INTEGRATION: Integration = Integration {
     prepare_learning: Some(prepare),
+    release_cached_analysis: Some(super::analysis_cache::release),
     tool: WorkspaceTool::GamePreview,
     suggestion_key: Some(suggestion_key),
     diagnostic_translation: Some(diagnostic_translation),

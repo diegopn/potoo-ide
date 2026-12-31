@@ -1,7 +1,7 @@
-use crate::features::source::{RecoveryStatus, SourceIndex, recover_parse};
+use crate::features::source::{RecoveryStatus, SourceIndex};
 use crate::languages::model::{SourceDiagnostic, SourceDiagnosticKind, SourceLineAnalysisOutcome};
 
-use potoo_calango_interpreter::{Diagnostic, DiagnosticKind, parse};
+use potoo_calango_interpreter::{Diagnostic, DiagnosticKind};
 
 pub(crate) fn profile_adapter(
     source: &str,
@@ -19,16 +19,13 @@ pub(crate) fn profile_adapter(
         };
     }
 
-    let recovered = recover_parse(
-        source,
-        parse,
-        |diagnostic: &Diagnostic| (diagnostic.line, diagnostic.column),
-        crate::languages::calango::syntax_analysis::views::mask_diagnostic_statement,
-        is_cancelled,
-    );
+    let Some(recovered) = super::analysis_cache::recover(source, is_cancelled) else {
+        return SourceLineAnalysisOutcome::Cancelled;
+    };
     let diagnostics = recovered
         .diagnostics
-        .into_iter()
+        .iter()
+        .cloned()
         .map(to_source_diagnostic)
         .collect::<Vec<_>>();
 
@@ -38,7 +35,7 @@ pub(crate) fn profile_adapter(
             SourceLineAnalysisOutcome::Incomplete { diagnostics }
         }
         RecoveryStatus::Complete => {
-            let Some(program) = recovered.program else {
+            let Some(program) = recovered.program.as_ref() else {
                 return SourceLineAnalysisOutcome::Incomplete { diagnostics };
             };
             let analysis = if diagnostics
@@ -47,7 +44,7 @@ pub(crate) fn profile_adapter(
             {
                 None
             } else {
-                potoo_calango_interpreter::editor_line(&program, source, one_based_line).map(
+                potoo_calango_interpreter::editor_line(program, source, one_based_line).map(
                     |line| {
                         crate::languages::editor::map_editor_line!(potoo_calango_interpreter, line)
                     },

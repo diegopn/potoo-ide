@@ -31,21 +31,44 @@ fn catalog() -> CompletionCatalog {
     }
 }
 
-fn identifiers(source: &str, _: usize) -> Vec<String> {
-    let mut seen = std::collections::HashSet::new();
-    potoo_lse_interpreter::inspect_source(source, &|| false)
-        .unwrap_or_default()
-        .into_iter()
-        .flat_map(|line| line.identifiers)
-        .filter(|name| seen.insert(name.to_ascii_lowercase()))
-        .collect()
+fn identifiers(source: &str, cursor: usize) -> Vec<String> {
+    cancellable_identifiers(source, cursor, &|| false).unwrap_or_default()
 }
 
-pub(crate) static ADAPTER: CompletionAdapter = CompletionAdapter::new(catalog, identifiers);
+fn cancellable_identifiers(
+    source: &str,
+    _: usize,
+    cancelled: &dyn Fn() -> bool,
+) -> Option<Vec<String>> {
+    let lines = potoo_lse_interpreter::inspect_source(source, cancelled)?;
+    let mut seen = std::collections::HashSet::new();
+    let mut names = Vec::new();
+    for line in lines {
+        if cancelled() {
+            return None;
+        }
+        for name in line.identifiers {
+            if seen.insert(name.to_ascii_lowercase()) {
+                names.push(name);
+            }
+        }
+    }
+    (!cancelled()).then_some(names)
+}
+
+pub(crate) static ADAPTER: CompletionAdapter = CompletionAdapter {
+    cancellable_identifiers: Some(cancellable_identifiers),
+    ..CompletionAdapter::new(catalog, identifiers)
+};
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn cancelled_completion_returns_no_identifiers() {
+        assert!(cancellable_identifiers("", 0, &|| true).is_none());
+    }
 
     #[test]
     fn snippets_parse_as_numbered_programs() {

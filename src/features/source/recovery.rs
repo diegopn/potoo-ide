@@ -55,28 +55,26 @@ pub(crate) fn mask_range_preserving_positions_with_rules(
     }
 
     let mut masked = String::with_capacity(source.len());
-    for (offset, character) in source.char_indices() {
-        if range.contains(&offset) {
-            if matches!(character, '\n' | '\r' | '\t') {
-                masked.push(character);
-            } else if rules.position_policy == MaskPositionPolicy::SourceColumns {
-                masked.push(' ');
-            } else {
-                let replacement = match character.len_utf8() {
-                    1 => Some(' '),
-                    2 => rules.two_byte_whitespace,
-                    3 => rules.three_byte_whitespace,
-                    _ => None,
-                }?;
-                if replacement.len_utf8() != character.len_utf8() || !replacement.is_whitespace() {
-                    return None;
-                }
-                masked.push(replacement);
-            }
-        } else {
+    masked.push_str(&source[..range.start]);
+    for character in source[range.clone()].chars() {
+        if matches!(character, '\n' | '\r' | '\t') {
             masked.push(character);
+        } else if rules.position_policy == MaskPositionPolicy::SourceColumns {
+            masked.push(' ');
+        } else {
+            let replacement = match character.len_utf8() {
+                1 => Some(' '),
+                2 => rules.two_byte_whitespace,
+                3 => rules.three_byte_whitespace,
+                _ => None,
+            }?;
+            if replacement.len_utf8() != character.len_utf8() || !replacement.is_whitespace() {
+                return None;
+            }
+            masked.push(replacement);
         }
     }
+    masked.push_str(&source[range.end..]);
     Some(masked)
 }
 

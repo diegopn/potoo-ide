@@ -21,6 +21,10 @@ struct Entry {
 struct ParseCache(Mutex<Option<Arc<Entry>>>);
 
 impl ParseCache {
+    fn take(&self) -> Option<Arc<Entry>> {
+        self.0.lock().unwrap_or_else(PoisonError::into_inner).take()
+    }
+
     fn entry(&self, source: &str) -> Option<Arc<Entry>> {
         if source.len() > MAX_CACHED_SOURCE_BYTES {
             return None;
@@ -104,6 +108,13 @@ fn cache() -> &'static ParseCache {
     CACHE.get_or_init(ParseCache::default)
 }
 
+pub(super) fn release() {
+    if let Some(previous) = cache().take() {
+        // Releasing a large native program can block the interface.
+        let _ = std::thread::Builder::new().spawn(move || drop(previous));
+    }
+}
+
 pub(super) fn parse(source: &str) -> ParseResult {
     cache().get_or_init(source, |source| {
         potoo_potigol_interpreter::parse(source).map(Arc::new)
@@ -140,6 +151,23 @@ pub(super) fn conditions(
 mod tests {
     use super::*;
     use std::sync::atomic::{AtomicUsize, Ordering};
+
+    #[test]
+    fn release_detaches_the_cached_program_without_invalidating_consumers() {
+        let cache = ParseCache::default();
+        let program = cache
+            .get_or_init("x = 1", |source| {
+                potoo_potigol_interpreter::parse(source).map(Arc::new)
+            })
+            .unwrap();
+        let weak = Arc::downgrade(&program);
+        let entry = cache.take().unwrap();
+        assert!(cache.take().is_none());
+        drop(entry);
+        assert!(weak.upgrade().is_some());
+        drop(program);
+        assert!(weak.upgrade().is_none());
+    }
 
     #[test]
     fn shares_successes_and_failures_only_for_the_same_source() {

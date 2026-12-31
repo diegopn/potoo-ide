@@ -132,6 +132,9 @@ impl MainWindow {
         self.start_page_visible = false;
         self.project_files = files.into();
         self.analysis_source_snapshot = None;
+        for document in &self.documents {
+            crate::languages::integration::release_cached_analysis(document.language);
+        }
         self.documents.clear();
         self.active_document_id = None;
         let root_file = self.project_root.as_ref().and_then(|root| {
@@ -343,6 +346,7 @@ impl MainWindow {
                     .unwrap_or_else(|| new_path.display().to_string());
                 if let Some(language) = Language::from_path(&new_path) {
                     if document.language != language {
+                        crate::languages::integration::release_cached_analysis(document.language);
                         document.revision = document.revision.wrapping_add(1);
                         document.diagnostics = None;
                         document.runtime_diagnostics = Arc::from([]);
