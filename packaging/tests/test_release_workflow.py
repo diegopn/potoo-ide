@@ -18,7 +18,7 @@ SIGNING = textwrap.dedent(WORKFLOW.split("        id: signing\n", 1)[1]
 
 class ReleasePlanTests(unittest.TestCase):
     def plan(self, version="0.5.0", event="push", ref="refs/heads/main",
-             latest="v0.4.0", tag_exists=False):
+             latest="v0.4.0", tag_exists=False, notify_flatpark=False):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             (root / "Cargo.toml").write_text(f'[package]\nversion = "{version}"\n')
@@ -38,7 +38,8 @@ esac
                        GITHUB_EVENT_NAME=event, GITHUB_REF=ref,
                        GITHUB_REF_NAME=ref.rsplit("/", 1)[-1],
                        GITHUB_REPOSITORY="owner/repo", GITHUB_OUTPUT=str(output),
-                       LATEST=latest, TAG_EXISTS=str(tag_exists).lower())
+                       LATEST=latest, TAG_EXISTS=str(tag_exists).lower(),
+                       NOTIFY_FLATPARK=str(notify_flatpark).lower())
             result = subprocess.run(["bash", "-c", PLAN], cwd=root, env=env,
                                     capture_output=True, text=True)
             return result, output.read_text() if output.exists() else ""
@@ -103,6 +104,18 @@ esac
         self.assertIn('--verify "$package.asc" "$package"', assemble)
         store = WORKFLOW.split("\n  publish-microsoft-store:\n", 1)[1]
         self.assertIn("needs.publish.outputs.windows == 'true'", store)
+
+    def test_flatpark_retry_does_not_rebuild_installers(self):
+        result, output = self.plan(event="workflow_dispatch", notify_flatpark=True)
+        self.assertEqual((result.returncode, output), (0, "build=false\n"))
+        result, output = self.plan(event="workflow_dispatch", ref="refs/heads/develop",
+                                   notify_flatpark=True)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertEqual(output, "")
+        job = WORKFLOW.split("\n  notify-flatpark:\n", 1)[1]
+        self.assertIn("always() && (needs.publish.result == 'success'", job)
+        self.assertIn("inputs.notify_flatpark", job)
+        self.assertIn("steps.release.outputs.tag", job)
 
 
 if __name__ == "__main__":
