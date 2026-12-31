@@ -6,7 +6,7 @@ The release workflow builds Linux x86_64 and ARM64 DEB, RPM and Snap packages an
 
 Run **Build installers** manually on `develop` to compile and check temporary installers without signing, uploading or publishing them. This validation does not verify signatures. Manual runs on other refs require signing and upload verified artifacts only. A push to `main`, including a merge from `develop`, publishes when the version in `Cargo.toml` is newer than the latest release. A matching `v*` tag also triggers a release. No particular pull request title is required. A push with the already published version skips the build. Changes on `develop` do not publish anything.
 
-Before merging, update the version in `Cargo.toml`, `Cargo.lock`, the AppStream release entry and the Windows installer default. Run `python3 packaging/linux/sync-metadata.py --check` and the test suite. The release tag is created at the merged commit. The workflow checks signing and Snap credentials before building a release.
+Before merging, update the version in `Cargo.toml`, `Cargo.lock`, the AppStream release entry and the Windows installer default. Run `python3 packaging/linux/sync-metadata.py --check` and the test suite. The release tag is created at the merged commit. Linux and Windows signing are checked independently. The GitHub release requires all signed installers. Snap publication requires its Store credentials.
 
 Linux packages receive detached GPG signatures. The release includes the public key, signed checksums and the signatures. Compare the fingerprint in the release notes with a trusted copy before verifying:
 
@@ -41,7 +41,7 @@ To check the configured key without publishing, run **Build installers** on `dev
 
 The DEB and RPM packages include the repository configuration and public key. APT verifies the signed Release metadata. DNF verifies both repository metadata and RPM signatures. The workflow uses the existing Linux signing secret and expected fingerprint. Keep that key stable so installed clients can verify later updates.
 
-The repositories currently target Ubuntu 26.04 and Fedora 44 on x86_64 and ARM64. A package installed before repository support was added must be replaced once with a verified newer package. System update scheduling remains controlled by the user's distribution.
+The repositories currently target Ubuntu 26.04 and Fedora 44 on x86_64 and ARM64. They are published from verified Linux packages independently of the Windows installers and store submissions. The source commit must still be the current `main` commit. A package installed before repository support was added must be replaced once with a verified newer package. System update scheduling remains controlled by the user's distribution.
 
 ## Store preparation
 

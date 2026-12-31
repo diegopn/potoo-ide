@@ -10,7 +10,7 @@ WORKFLOW = (Path(__file__).resolve().parents[2] /
             ".github/workflows/release-installers.yml").read_text()
 PLAN = textwrap.dedent(WORKFLOW.split("        id: plan\n", 1)[1]
                        .split("        run: |\n", 1)[1]
-                       .split("      - name: Check release credentials", 1)[0])
+                       .split("      - name: Check Linux signing configuration", 1)[0])
 
 
 class ReleasePlanTests(unittest.TestCase):
@@ -60,6 +60,15 @@ esac
         self.assertEqual(output, "")
         result, output = self.plan(event="workflow_dispatch", ref="refs/heads/develop")
         self.assertEqual((result.returncode, output), (0, "build=true\n"))
+
+    def test_linux_repositories_do_not_depend_on_windows_or_stores(self):
+        job = WORKFLOW.split("\n  publish-linux-repository:\n", 1)[1].split(
+            "\n  publish-snap:", 1
+        )[0]
+        self.assertIn("needs: [release-plan, linux-native]", job)
+        self.assertIn("packaging/linux/build-repositories.sh", job)
+        self.assertIn("actions/deploy-pages@", job)
+        self.assertIn("packaging/linux/prepare-signing.sh", job)
 
 
 if __name__ == "__main__":

@@ -73,19 +73,15 @@ jobs:
             fi
           fi
           echo 'build=true' >> "$GITHUB_OUTPUT"
-      - name: Check release credentials
+      - name: Check Linux signing configuration
         if: github.event_name == 'push' && steps.plan.outputs.build == 'true'
         env:
           LINUX_KEY: ${{ secrets.LINUX_FLATPAK_GPG_PRIVATE_KEY_BASE64 }}
           LINUX_FINGERPRINT: ${{ vars.LINUX_FLATPAK_GPG_FINGERPRINT }}
-          WINDOWS_KEY: ${{ secrets.WINDOWS_CODESIGN_PFX_BASE64 }}
-          WINDOWS_PASSWORD: ${{ secrets.WINDOWS_CODESIGN_PFX_PASSWORD }}
-          WINDOWS_THUMBPRINT: ${{ vars.WINDOWS_CODESIGN_THUMBPRINT }}
-          SNAP_CREDENTIALS: ${{ secrets.SNAPCRAFT_STORE_CREDENTIALS }}
         run: |
           set -euo pipefail
           missing=0
-          for name in LINUX_KEY LINUX_FINGERPRINT WINDOWS_KEY WINDOWS_PASSWORD WINDOWS_THUMBPRINT SNAP_CREDENTIALS; do
+          for name in LINUX_KEY LINUX_FINGERPRINT; do
             if [[ -z "${!name}" ]]; then
               echo "::error::Missing release setting: $name"
               missing=1
@@ -95,6 +91,29 @@ jobs:
       - name: Report optional store setup
         if: github.event_name == 'push' && steps.plan.outputs.build == 'true' && vars.MICROSOFT_STORE_PRODUCT_ID == ''
         run: echo '::warning::Microsoft Store is not configured. Complete the initial Partner Center listing and configure its product ID to enable submissions.'
+
+  check-windows-signing:
+    name: Check Windows signing configuration
+    needs: release-plan
+    if: needs.release-plan.outputs.build == 'true'
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Check required signing settings
+        if: github.event_name != 'workflow_dispatch' || github.ref != 'refs/heads/develop'
+        env:
+          WINDOWS_KEY: ${{ secrets.WINDOWS_CODESIGN_PFX_BASE64 }}
+          WINDOWS_PASSWORD: ${{ secrets.WINDOWS_CODESIGN_PFX_PASSWORD }}
+          WINDOWS_THUMBPRINT: ${{ vars.WINDOWS_CODESIGN_THUMBPRINT }}
+        run: |
+          set -euo pipefail
+          missing=0
+          for name in WINDOWS_KEY WINDOWS_PASSWORD WINDOWS_THUMBPRINT; do
+            if [[ -z "${!name}" ]]; then
+              echo "::error::Missing release setting: $name"
+              missing=1
+            fi
+          done
+          exit "$missing"
 
   verify-linux-signing:
     name: Verify Linux signing configuration
@@ -238,7 +257,7 @@ jobs:
           retention-days: 14
 
   windows-installer:
-    needs: release-plan
+    needs: [release-plan, check-windows-signing]
     if: needs.release-plan.outputs.build == 'true'
     name: Windows x64 installer
     runs-on: windows-2025
@@ -382,7 +401,7 @@ jobs:
           retention-days: 14
 
   windows-arm64-installer:
-    needs: release-plan
+    needs: [release-plan, check-windows-signing]
     if: needs.release-plan.outputs.build == 'true'
     name: Windows ARM64 installer
     runs-on: windows-11-vs2026-arm
@@ -538,10 +557,6 @@ jobs:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v7
-      - name: Install Linux repository tools
-        run: |
-          sudo apt-get update
-          sudo apt-get install --yes apt-utils dpkg-dev rpm createrepo-c
       - uses: actions/download-artifact@v8
         with:
           pattern: package-*
@@ -566,7 +581,6 @@ jobs:
             printf '%s\n' "$status" | awk -v expected="$POTOO_FLATPAK_GPG_FINGERPRINT" '$2 == "VALIDSIG" && ($3 == expected || $NF == expected) { valid = 1 } END { exit !valid }'
           done
           done
-          packaging/linux/build-repositories.sh package-files linux-repository "$version"
           mkdir release-assets
           cp package-files/Potoo-IDE-* release-assets/
           cp README.md LICENSE release-assets/
@@ -586,13 +600,6 @@ jobs:
           path: release-assets/*
           if-no-files-found: error
           retention-days: 30
-      - uses: actions/upload-pages-artifact@v3
-        if: >-
-          github.event_name == 'push' &&
-          (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v'))
-        with:
-          path: linux-repository
-
   publish:
     name: Publish GitHub release
     if: >-
@@ -694,7 +701,10 @@ jobs:
 
   publish-linux-repository:
     name: Publish Linux package repositories
-    needs: publish
+    needs: [release-plan, linux-native]
+    if: >-
+      github.event_name == 'push' &&
+      (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v'))
     runs-on: ubuntu-24.04
     concurrency:
       group: potoo-ide-linux-repository-pages
@@ -707,11 +717,41 @@ jobs:
       name: github-pages
       url: ${{ steps.deploy.outputs.page_url }}
     steps:
-      - name: Check release is still current
+      - uses: actions/checkout@v7
+      - name: Check source is still on main
         env:
           GH_TOKEN: ${{ github.token }}
-          TAG: ${{ needs.publish.outputs.tag }}
-        run: test "$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name)" = "$TAG"
+        run: test "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq .object.sha)" = "$GITHUB_SHA"
+      - name: Install Linux repository tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install --yes apt-utils dpkg-dev rpm createrepo-c
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: package-linux-deb-*
+          path: package-files
+          merge-multiple: true
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: package-linux-rpm-*
+          path: package-files
+          merge-multiple: true
+      - name: Prepare repository signing key
+        env:
+          LINUX_FLATPAK_GPG_PRIVATE_KEY_BASE64: ${{ secrets.LINUX_FLATPAK_GPG_PRIVATE_KEY_BASE64 }}
+          EXPECTED_LINUX_GPG_FINGERPRINT: ${{ vars.LINUX_FLATPAK_GPG_FINGERPRINT }}
+        run: packaging/linux/prepare-signing.sh
+      - name: Verify packages and sign repositories
+        run: |
+          set -euo pipefail
+          version=$(python3 -c 'import tomllib; print(tomllib.load(open("Cargo.toml", "rb"))["package"]["version"])')
+          packaging/linux/build-repositories.sh package-files linux-repository "$version"
+      - name: Remove signing key
+        if: always()
+        run: packaging/linux/cleanup-signing.sh
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: linux-repository
       - name: Deploy signed repositories
         id: deploy
         uses: actions/deploy-pages@v4
