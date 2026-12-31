@@ -11,6 +11,9 @@ WORKFLOW = (Path(__file__).resolve().parents[2] /
 PLAN = textwrap.dedent(WORKFLOW.split("        id: plan\n", 1)[1]
                        .split("        run: |\n", 1)[1]
                        .split("      - name: Check Linux signing configuration", 1)[0])
+SIGNING = textwrap.dedent(WORKFLOW.split("        id: signing\n", 1)[1]
+                         .split("        run: |\n", 1)[1]
+                         .split("\n  verify-linux-signing:", 1)[0])
 
 
 class ReleasePlanTests(unittest.TestCase):
@@ -77,6 +80,29 @@ esac
         self.assertIn("needs: [release-plan, linux-snap]", job)
         self.assertIn("--verify", job)
         self.assertIn("snapcore/action-publish@", job)
+
+    def test_windows_signing_is_optional_for_linux_release(self):
+        with tempfile.TemporaryDirectory() as directory:
+            output = Path(directory) / "output"
+            env = dict(os.environ, GITHUB_EVENT_NAME="push", GITHUB_REF="refs/heads/main",
+                       GITHUB_OUTPUT=str(output), WINDOWS_KEY="", WINDOWS_PASSWORD="",
+                       WINDOWS_THUMBPRINT="")
+            for configured in (False, True):
+                if configured:
+                    env.update(WINDOWS_KEY="key", WINDOWS_PASSWORD="password",
+                               WINDOWS_THUMBPRINT="thumbprint")
+                result = subprocess.run(["bash", "-c", SIGNING], env=env,
+                                        capture_output=True, text=True)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertEqual(output.read_text(), f"enabled={str(configured).lower()}\n")
+                output.unlink()
+        assemble = WORKFLOW.split("\n  assemble:\n", 1)[1].split("\n  publish:\n", 1)[0]
+        self.assertIn("needs.linux-native.result == 'success'", assemble)
+        self.assertIn("needs.linux-snap.result == 'success'", assemble)
+        self.assertIn('if [[ "$WINDOWS_SIGNED" == true ]]', assemble)
+        self.assertIn('--verify "$package.asc" "$package"', assemble)
+        store = WORKFLOW.split("\n  publish-microsoft-store:\n", 1)[1]
+        self.assertIn("needs.publish.outputs.windows == 'true'", store)
 
 
 if __name__ == "__main__":

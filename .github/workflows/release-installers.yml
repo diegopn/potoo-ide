@@ -97,23 +97,34 @@ jobs:
     needs: release-plan
     if: needs.release-plan.outputs.build == 'true'
     runs-on: ubuntu-24.04
+    outputs:
+      enabled: ${{ steps.signing.outputs.enabled }}
     steps:
-      - name: Check required signing settings
-        if: github.event_name != 'workflow_dispatch' || github.ref != 'refs/heads/develop'
+      - name: Check signing settings
+        id: signing
         env:
           WINDOWS_KEY: ${{ secrets.WINDOWS_CODESIGN_PFX_BASE64 }}
           WINDOWS_PASSWORD: ${{ secrets.WINDOWS_CODESIGN_PFX_PASSWORD }}
           WINDOWS_THUMBPRINT: ${{ vars.WINDOWS_CODESIGN_THUMBPRINT }}
         run: |
           set -euo pipefail
+          if [[ "$GITHUB_EVENT_NAME" == workflow_dispatch && "$GITHUB_REF" == refs/heads/develop ]]; then
+            echo 'enabled=true' >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
           missing=0
           for name in WINDOWS_KEY WINDOWS_PASSWORD WINDOWS_THUMBPRINT; do
             if [[ -z "${!name}" ]]; then
-              echo "::error::Missing release setting: $name"
+              echo "::warning::Missing Windows signing setting: $name"
               missing=1
             fi
           done
-          exit "$missing"
+          if [[ "$missing" == 0 ]]; then
+            echo 'enabled=true' >> "$GITHUB_OUTPUT"
+          else
+            echo 'enabled=false' >> "$GITHUB_OUTPUT"
+            echo '::warning::Windows installers will be omitted from this release until signing is configured.'
+          fi
 
   verify-linux-signing:
     name: Verify Linux signing configuration
@@ -258,7 +269,7 @@ jobs:
 
   windows-installer:
     needs: [release-plan, check-windows-signing]
-    if: needs.release-plan.outputs.build == 'true'
+    if: needs.release-plan.outputs.build == 'true' && needs.check-windows-signing.outputs.enabled == 'true'
     name: Windows x64 installer
     runs-on: windows-2025
     outputs:
@@ -402,7 +413,7 @@ jobs:
 
   windows-arm64-installer:
     needs: [release-plan, check-windows-signing]
-    if: needs.release-plan.outputs.build == 'true'
+    if: needs.release-plan.outputs.build == 'true' && needs.check-windows-signing.outputs.enabled == 'true'
     name: Windows ARM64 installer
     runs-on: windows-11-vs2026-arm
     outputs:
@@ -551,10 +562,15 @@ jobs:
           retention-days: 14
 
   assemble:
-    if: github.event_name != 'workflow_dispatch' || github.ref != 'refs/heads/develop'
+    if: >-
+      always() && needs.release-plan.outputs.build == 'true' &&
+      needs.linux-native.result == 'success' && needs.linux-snap.result == 'success' &&
+      (github.event_name != 'workflow_dispatch' || github.ref != 'refs/heads/develop')
     name: Assemble release archive
-    needs: [linux-native, linux-snap, windows-installer, windows-arm64-installer]
+    needs: [release-plan, linux-native, linux-snap, windows-installer, windows-arm64-installer]
     runs-on: ubuntu-24.04
+    outputs:
+      windows: ${{ steps.assets.outputs.windows }}
     steps:
       - uses: actions/checkout@v7
       - uses: actions/download-artifact@v8
@@ -568,28 +584,43 @@ jobs:
           EXPECTED_LINUX_GPG_FINGERPRINT: ${{ vars.LINUX_FLATPAK_GPG_FINGERPRINT }}
         run: packaging/linux/prepare-signing.sh
       - name: Verify packages and create signed checksums
+        id: assets
+        env:
+          WINDOWS_SIGNED: ${{ needs.windows-installer.result == 'success' && needs.windows-arm64-installer.result == 'success' }}
         run: |
           set -euo pipefail
           version="$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -n1)"
-          for suffix in linux-{x86_64,aarch64}.{deb,rpm,snap} windows-x64-setup.exe windows-arm64-setup.exe; do
-            test -s "package-files/Potoo-IDE-$version-$suffix"
-          done
+          mkdir release-assets
           for arch in x86_64 aarch64; do
           for extension in deb rpm snap; do
             package="package-files/Potoo-IDE-$version-linux-$arch.$extension"
+            test -s "$package"
             status="$(gpg --homedir "$POTOO_FLATPAK_GPG_HOME" --batch --status-fd 1 --verify "$package.asc" "$package")"
             printf '%s\n' "$status" | awk -v expected="$POTOO_FLATPAK_GPG_FINGERPRINT" '$2 == "VALIDSIG" && ($3 == expected || $NF == expected) { valid = 1 } END { exit !valid }'
+            cp "$package" "$package.asc" release-assets/
           done
           done
-          mkdir release-assets
-          cp package-files/Potoo-IDE-* release-assets/
+          if [[ "$WINDOWS_SIGNED" == true ]]; then
+            for arch in x64 arm64; do
+              package="package-files/Potoo-IDE-$version-windows-$arch-setup.exe"
+              test -s "$package"
+              cp "$package" release-assets/
+            done
+          fi
+          echo "windows=$WINDOWS_SIGNED" >> "$GITHUB_OUTPUT"
           cp README.md LICENSE release-assets/
           cd release-assets
           gpg --homedir "$POTOO_FLATPAK_GPG_HOME" --batch --armor --export "$POTOO_FLATPAK_GPG_FINGERPRINT" > Potoo-IDE-release-signing-key.asc
           sha256sum Potoo-IDE-* > SHA256SUMS
           gpg --homedir "$POTOO_FLATPAK_GPG_HOME" --batch --armor --detach-sign --local-user "$POTOO_FLATPAK_GPG_FINGERPRINT" --output SHA256SUMS.asc SHA256SUMS
           gpg --homedir "$POTOO_FLATPAK_GPG_HOME" --batch --verify SHA256SUMS.asc SHA256SUMS
-          printf 'Potoo IDE %s installers for Linux x86_64 and ARM64 and Windows x64 and ARM64.\n\nLinux packages and SHA256SUMS have detached GPG signatures. Verify the key fingerprint through a trusted channel: %s. Windows installers are Authenticode-signed.\n' "$version" "$POTOO_FLATPAK_GPG_FINGERPRINT" > RELEASE_NOTES.md
+          printf 'Potoo IDE %s\n\nLinux installers for x86_64 and ARM64: DEB, RPM and Snap.\n\n' "$version" > RELEASE_NOTES.md
+          if [[ "$WINDOWS_SIGNED" == true ]]; then
+            printf 'Windows x64 and ARM64 installers are Authenticode-signed.\n\n' >> RELEASE_NOTES.md
+          else
+            printf 'Windows installers are unavailable in this release until signing is configured.\n\n' >> RELEASE_NOTES.md
+          fi
+          printf 'Linux packages and SHA256SUMS have detached GPG signatures. Verify the key fingerprint through a trusted channel: %s.\n' "$POTOO_FLATPAK_GPG_FINGERPRINT" >> RELEASE_NOTES.md
       - name: Remove signing key
         if: always()
         run: packaging/linux/cleanup-signing.sh
@@ -614,6 +645,7 @@ jobs:
       cancel-in-progress: false
     outputs:
       tag: ${{ steps.release.outputs.tag }}
+      windows: ${{ needs.assemble.outputs.windows }}
     permissions:
       contents: write
     steps:
@@ -834,7 +866,7 @@ jobs:
   publish-microsoft-store:
     name: Submit to Microsoft Store
     needs: publish
-    if: needs.publish.result == 'success' && vars.MICROSOFT_STORE_PRODUCT_ID != ''
+    if: needs.publish.result == 'success' && needs.publish.outputs.windows == 'true' && vars.MICROSOFT_STORE_PRODUCT_ID != ''
     runs-on: ubuntu-24.04
     concurrency:
       group: potoo-ide-microsoft-store
