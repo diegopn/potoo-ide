@@ -45,9 +45,6 @@ Depends: $dependencies, libgtk-4-1 (>= 4.20), libgtksourceview-5-0, gstreamer1.0
 Description: $summary
 $description
 CONTROL
-    if ((repository)); then
-        printf '/etc/apt/sources.list.d/potoo-ide.sources\n/etc/apt/keyrings/potoo-ide.asc\n' > "$work/root/DEBIAN/conffiles"
-    fi
     dpkg-deb --root-owner-group --build "$work/root" "$package"
     dpkg-deb --info "$package" >/dev/null
     dpkg-deb --contents "$package" | grep 'usr/bin/potoo-ide' >/dev/null

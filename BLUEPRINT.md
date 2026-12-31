@@ -45,6 +45,8 @@ Data-file operations use regular-file checks before truncation. Unix opens also 
 
 The 0.5.0 release workflow prepares Linux DEB, RPM and Snap packages and Windows x64 and ARM64 installers. AppStream owns shared package descriptions and links. Each published release triggers FlatPark, Snap Store and Microsoft Store publication. The existing Flatpak manifest and macOS packaging scripts remain available locally. macOS is outside the distribution and CI workflows.
 
+Repository-enabled DEB packages remove their APT source and dedicated signing key on package removal or purge. Upgrades retain the repository. Reinstallation restores missing repository files from the package templates.
+
 Each language or pseudolanguage has one interpreter responsible for syntax, commands, functions and execution semantics. Normal and debug execution use that same interpreter. The IDE supplies host services, user interface and educational presentation. Missing interpreter capabilities are implemented in the corresponding interpreter repository and consumed through its API. This includes parsing, validation, source facts and command and function catalogs. The IDE must not maintain a second lexer, parser, evaluator, semantic checker or source-rewriting debugger. Adapters may convert interpreter results for display. Educational examples and explanations remain in the IDE.
 
 ## Ownership and dependencies

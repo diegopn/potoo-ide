@@ -1,0 +1,14 @@
+#!/bin/sh
+set -eu
+
+if [ "${1:-}" = configure ]; then
+    root=${DPKG_ROOT:-}
+    templates="$root/usr/share/potoo-ide/apt"
+    # Restore the repository after a remove followed by a reinstall.
+    if [ ! -e "$root/etc/apt/keyrings/potoo-ide.asc" ]; then
+        install -Dm644 "$templates/potoo-ide.asc" "$root/etc/apt/keyrings/potoo-ide.asc"
+    fi
+    if [ ! -e "$root/etc/apt/sources.list.d/potoo-ide.sources" ]; then
+        install -Dm644 "$templates/potoo-ide.sources" "$root/etc/apt/sources.list.d/potoo-ide.sources"
+    fi
+fi

@@ -48,6 +48,9 @@ jobs:
           sudo apt-get update
           sudo apt-get install --yes flatpak xauth xvfb apt-utils dpkg-dev rpm createrepo-c gnupg
 
+      - name: Check DEB repository lifecycle
+        run: sudo bash packaging/linux/tests/test-deb-repository-removal.sh
+
       - name: Check Linux package repositories
         run: bash packaging/linux/tests/test-repositories.sh
 
