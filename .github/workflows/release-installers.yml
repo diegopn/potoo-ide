@@ -758,8 +758,10 @@ jobs:
 
   publish-snap:
     name: Publish Snap Store release
-    needs: publish
-    if: needs.publish.result == 'success'
+    needs: [release-plan, linux-snap]
+    if: >-
+      github.event_name == 'push' &&
+      (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v'))
     runs-on: ubuntu-24.04
     strategy:
       fail-fast: false
@@ -769,30 +771,36 @@ jobs:
       group: potoo-ide-snap-${{ matrix.arch }}
       cancel-in-progress: false
     steps:
-      - name: Check release is still current
+      - uses: actions/checkout@v7
+      - name: Check source is still on main
         env:
           GH_TOKEN: ${{ github.token }}
-          TAG: ${{ needs.publish.outputs.tag }}
-        run: test "$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name)" = "$TAG"
+        run: test "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq .object.sha)" = "$GITHUB_SHA"
+      - name: Check Snap Store credentials
+        env:
+          SNAPCRAFT_STORE_CREDENTIALS: ${{ secrets.SNAPCRAFT_STORE_CREDENTIALS }}
+        run: test -n "$SNAPCRAFT_STORE_CREDENTIALS" || { echo '::error::Missing SNAPCRAFT_STORE_CREDENTIALS'; exit 1; }
       - uses: actions/download-artifact@v8
         with:
-          name: release-assets
-          path: release-assets
+          name: package-linux-snap-${{ matrix.arch }}
+          path: snap-assets
+      - name: Prepare verification key
+        env:
+          LINUX_FLATPAK_GPG_PRIVATE_KEY_BASE64: ${{ secrets.LINUX_FLATPAK_GPG_PRIVATE_KEY_BASE64 }}
+          EXPECTED_LINUX_GPG_FINGERPRINT: ${{ vars.LINUX_FLATPAK_GPG_FINGERPRINT }}
+        run: packaging/linux/prepare-signing.sh
       - name: Verify release signature
         id: verified_snap
-        env:
-          EXPECTED_FINGERPRINT: ${{ vars.LINUX_FLATPAK_GPG_FINGERPRINT }}
         run: |
           set -euo pipefail
-          : "${EXPECTED_FINGERPRINT:?}"
-          gpg --batch --import release-assets/Potoo-IDE-release-signing-key.asc
-          actual="$(gpg --with-colons --show-keys release-assets/Potoo-IDE-release-signing-key.asc | awk -F: '$1 == "fpr" {print $10; exit}')"
-          [[ "$actual" == "$EXPECTED_FINGERPRINT" ]]
-          snaps=(release-assets/*-linux-${{ matrix.arch }}.snap)
+          snaps=(snap-assets/*-linux-${{ matrix.arch }}.snap)
           [[ ${#snaps[@]} == 1 ]]
-          status="$(gpg --batch --status-fd 1 --verify "${snaps[0]}.asc" "${snaps[0]}")"
-          printf '%s\n' "$status" | awk -v expected="$EXPECTED_FINGERPRINT" '$2 == "VALIDSIG" && ($3 == expected || $NF == expected) {valid=1} END {exit !valid}'
+          status="$(gpg --homedir "$POTOO_FLATPAK_GPG_HOME" --batch --status-fd 1 --verify "${snaps[0]}.asc" "${snaps[0]}")"
+          printf '%s\n' "$status" | awk -v expected="$POTOO_FLATPAK_GPG_FINGERPRINT" '$2 == "VALIDSIG" && ($3 == expected || $NF == expected) {valid=1} END {exit !valid}'
           echo "path=${snaps[0]}" >> "$GITHUB_OUTPUT"
+      - name: Remove signing key
+        if: always()
+        run: packaging/linux/cleanup-signing.sh
       - uses: snapcore/action-publish@v1
         env:
           SNAPCRAFT_STORE_CREDENTIALS: ${{ secrets.SNAPCRAFT_STORE_CREDENTIALS }}
@@ -802,8 +810,7 @@ jobs:
 
   publish-snap-listing:
     name: Synchronize Snap Store listing
-    needs: [publish, publish-snap]
-    if: needs.publish.result == 'success' && needs.publish-snap.result == 'success'
+    needs: publish-snap
     runs-on: ubuntu-24.04
     concurrency:
       group: potoo-ide-snap-listing
@@ -815,11 +822,10 @@ jobs:
           python-version: '3.12'
       - name: Install Store authentication dependencies
         run: python -m pip install -r packaging/stores/requirements.txt
-      - name: Check release is still current
+      - name: Check source is still on main
         env:
           GH_TOKEN: ${{ github.token }}
-          TAG: ${{ needs.publish.outputs.tag }}
-        run: test "$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name)" = "$TAG"
+        run: test "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq .object.sha)" = "$GITHUB_SHA"
       - name: Synchronize shared text and screenshots
         env:
           SNAPCRAFT_STORE_CREDENTIALS: ${{ secrets.SNAPCRAFT_STORE_CREDENTIALS }}

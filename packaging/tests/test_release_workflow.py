@@ -70,6 +70,14 @@ esac
         self.assertIn("actions/deploy-pages@", job)
         self.assertIn("packaging/linux/prepare-signing.sh", job)
 
+    def test_snap_publication_does_not_depend_on_windows(self):
+        job = WORKFLOW.split("\n  publish-snap:\n", 1)[1].split(
+            "\n  publish-snap-listing:", 1
+        )[0]
+        self.assertIn("needs: [release-plan, linux-snap]", job)
+        self.assertIn("--verify", job)
+        self.assertIn("snapcore/action-publish@", job)
+
 
 if __name__ == "__main__":
     unittest.main()
