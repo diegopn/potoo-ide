@@ -123,15 +123,20 @@ pub(crate) fn cancellable_cursor_lexical_context(
     prefix: &str,
     cancelled: &dyn Fn() -> bool,
 ) -> Option<CursorLexicalContext> {
-    let mut context = CursorLexicalContext::default();
-    let end = prefix.chars().count();
-    for region in (language.profile().editor_regions)(prefix, cancelled)? {
-        if region.range.end == end && !region.closed {
-            context.in_comment = region.kind == RegionKind::Comment;
-            context.in_string = region.kind == RegionKind::Literal;
+    use crate::languages::source_cache::SourceCache;
+    static CACHE: SourceCache<Language, CursorLexicalContext> = SourceCache::new();
+    CACHE.get_or_compute(language, prefix, cancelled, || {
+        let regions = (language.profile().editor_regions)(prefix, cancelled)?;
+        let mut context = CursorLexicalContext::default();
+        let end = prefix.chars().count();
+        for region in regions {
+            if region.range.end == end && !region.closed {
+                context.in_comment = region.kind == RegionKind::Comment;
+                context.in_string = region.kind == RegionKind::Literal;
+            }
         }
-    }
-    Some(context)
+        Some(context)
+    })
 }
 
 pub(crate) fn library_import_context(

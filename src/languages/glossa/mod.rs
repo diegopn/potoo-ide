@@ -2,6 +2,7 @@ pub(crate) mod ide;
 use crate::languages::model::{Language, ProjectTemplate};
 use crate::languages::profile::LanguageProfile;
 
+mod analysis_cache;
 pub(crate) mod completion;
 pub(crate) mod diagnostic_localization;
 pub(crate) mod diagnostics;

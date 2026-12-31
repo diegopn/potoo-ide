@@ -1,4 +1,5 @@
 use crate::languages::completion::{CompletionAdapter, CompletionCatalog, CompletionSnippet};
+use crate::languages::source_cache::SourceCache;
 
 pub(crate) const LANGUAGE_KEYWORDS: &[&str] = potoo_gportugol_interpreter::LANGUAGE_KEYWORDS;
 
@@ -30,8 +31,23 @@ const GPORTUGOL_SNIPPETS: &[CompletionSnippet] = &[
 ];
 
 pub(crate) fn declared_identifiers(source: &str, _: usize) -> Vec<String> {
-    potoo_gportugol_interpreter::editor_declared_identifiers(source)
+    cancellable_identifiers(source, 0, &|| false).unwrap_or_default()
 }
 
-pub(crate) static ADAPTER: CompletionAdapter =
-    CompletionAdapter::new(catalog, declared_identifiers);
+fn cancellable_identifiers(
+    source: &str,
+    _: usize,
+    cancelled: &dyn Fn() -> bool,
+) -> Option<Vec<String>> {
+    static CACHE: SourceCache<(), Vec<String>> = SourceCache::new();
+    CACHE.get_or_compute((), source, cancelled, || {
+        Some(potoo_gportugol_interpreter::editor_declared_identifiers(
+            source,
+        ))
+    })
+}
+
+pub(crate) static ADAPTER: CompletionAdapter = CompletionAdapter {
+    cancellable_identifiers: Some(cancellable_identifiers),
+    ..CompletionAdapter::new(catalog, declared_identifiers)
+};

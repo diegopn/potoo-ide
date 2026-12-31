@@ -15,6 +15,7 @@ pub(crate) mod profile;
 pub(crate) mod project_templates;
 pub(crate) mod pseint;
 pub(crate) mod sl;
+mod source_cache;
 pub(crate) mod support;
 
 #[cfg(test)]

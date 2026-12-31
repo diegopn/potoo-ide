@@ -47,7 +47,7 @@ pub(crate) fn profile_adapter(
     }
     let diagnostics = super::diagnostics::analyze(source);
     let analysis = (|| {
-        let program = glossa::parse_for_editor(source)?;
+        let program = super::analysis_cache::parse(source, cancelled)?;
         let native = program.editor_analysis(source, line).or_else(|| {
             let scope = program.editor_scope(line);
             let variables = scope

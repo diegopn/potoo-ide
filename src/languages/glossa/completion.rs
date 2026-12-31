@@ -90,15 +90,47 @@ pub(crate) fn word_end(chars: &[char], cursor: usize) -> usize {
 }
 
 pub(crate) fn identifiers_at(source: &str, cursor: usize) -> Vec<String> {
+    cancellable_identifiers(source, cursor, &|| false).unwrap_or_default()
+}
+
+fn cancellable_identifiers(
+    source: &str,
+    cursor: usize,
+    cancelled: &dyn Fn() -> bool,
+) -> Option<Vec<String>> {
+    let Some(program) = super::analysis_cache::parse(source, cancelled) else {
+        return (!cancelled()).then(Vec::new);
+    };
     let line = source.chars().take(cursor).filter(|c| *c == '\n').count() + 1;
-    potoo_glossa_interpreter::parse_for_editor(source)
-        .map(|program| program.editor_identifiers_at(source, line))
-        .unwrap_or_default()
+    let names = program.editor_identifiers_at(source, line);
+    (!cancelled()).then_some(names)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn cached_completion_matches_native_scopes_and_revisions() {
+        let sources = [
+            "ΠΡΟΓΡΑΜΜΑ P\nΜΕΤΑΒΛΗΤΕΣ\nΑΚΕΡΑΙΕΣ: α\nΑΡΧΗ\nΓΡΑΨΕ α\nΤΕΛΟΣ_ΠΡΟΓΡΑΜΜΑΤΟΣ",
+            "ΠΡΟΓΡΑΜΜΑ P\nΜΕΤΑΒΛΗΤΕΣ\nΑΚΕΡΑΙΕΣ: β\nΑΡΧΗ\nΓΡΑΨΕ β",
+            "@",
+        ];
+        for source in sources {
+            for cursor in [0, 10, source.chars().count()] {
+                let line = source.chars().take(cursor).filter(|c| *c == '\n').count() + 1;
+                let expected = potoo_glossa_interpreter::parse_for_editor(source)
+                    .map(|program| program.editor_identifiers_at(source, line))
+                    .unwrap_or_default();
+                assert_eq!(
+                    cancellable_identifiers(source, cursor, &|| false),
+                    Some(expected)
+                );
+            }
+        }
+        assert!(cancellable_identifiers(sources[0], 0, &|| true).is_none());
+    }
 
     #[test]
     fn continued_declarations_and_headers_respect_scope() {
@@ -178,6 +210,7 @@ mod tests {
 pub(crate) static ADAPTER: CompletionAdapter = CompletionAdapter {
     fold: str::to_uppercase,
     insertion: Some(insertion),
+    cancellable_identifiers: Some(cancellable_identifiers),
     ..CompletionAdapter::new(catalog, identifiers_at)
 };
 
