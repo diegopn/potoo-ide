@@ -16,6 +16,7 @@ import uuid
 ROOT = Path(__file__).resolve().parents[2]
 CATALOG = ROOT / "packaging/stores/listings.json"
 API = "https://dashboard.snapcraft.io/dev/api"
+PUBLIC_INFO = "https://api.snapcraft.io/v2/snaps/info/"
 
 
 class NoRedirect(urllib.request.HTTPRedirectHandler):
@@ -69,7 +70,7 @@ def multipart(assets):
                       f'filename="{filename}"\r\nContent-Type: application/octet-stream\r\n\r\n').encode()
                      + content + b"\r\n")
     parts.insert(0, (f'--{boundary}\r\nContent-Disposition: form-data; name="info"\r\n\r\n'
-                     + json.dumps({"info": info}) + "\r\n").encode())
+                     + json.dumps(info) + "\r\n").encode())
     return b"".join(parts) + f"--{boundary}--\r\n".encode(), f"multipart/form-data; boundary={boundary}"
 
 
@@ -81,10 +82,11 @@ def sync(catalog, auth, send=request):
         return json.loads(response) if method == "GET" and response else None
 
     name = "potoo-ide"
-    info = api("/snaps/info/" + name)
-    if info.get("snap_name") != name or not re.fullmatch(r"[A-Za-z0-9]+", info.get("snap_id", "")):
+    info = json.loads(send(PUBLIC_INFO + name, headers={"Snap-Device-Series": "16"}))
+    if (not isinstance(info, dict) or info.get("name") != name
+            or not re.fullmatch(r"[A-Za-z0-9]+", info.get("snap-id", ""))):
         raise ValueError("Snap Store did not identify the expected snap")
-    base = "/snaps/" + info["snap_id"]
+    base = "/snaps/" + info["snap-id"]
     english = catalog["locales"]["en-us"]
     desired = {"title": catalog["name"], "summary": english["summary"],
                "description": english["description"], "keywords": english["keywords"][:7]}
