@@ -31,12 +31,19 @@ donation: https://github.com/sponsors/diegopn
 grade: stable
 confinement: strict
 
+slots:
+  dbus-potoo-ide:
+    interface: dbus
+    bus: session
+    name: io.github.diegopn.potooide
+
 apps:
   potoo-ide:
     command: bin/potoo-ide-launch
     desktop: usr/share/applications/io.github.diegopn.potooide.desktop
     extensions: [gnome]
     plugs: [home, removable-media, network]
+    slots: [dbus-potoo-ide]
 
 parts:
   potoo-ide:
