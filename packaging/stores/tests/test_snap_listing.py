@@ -38,8 +38,9 @@ class SnapListingTests(unittest.TestCase):
             if url == "https://assets.snapcraft.io/icon.png":
                 self.assertIsNone(headers)
                 return icon
-            if url.endswith("/snaps/info/potoo-ide"):
-                return json.dumps({"snap_name": "potoo-ide", "snap_id": "abc123"}).encode()
+            if url == "https://api.snapcraft.io/v2/snaps/info/potoo-ide":
+                self.assertEqual(headers, {"Snap-Device-Series": "16"})
+                return json.dumps({"name": "potoo-ide", "snap-id": "abc123"}).encode()
             if url.endswith("/binary-metadata") and method == "GET":
                 return json.dumps([{"type": "icon", "filename": "icon.png",
                                     "url": "https://assets.snapcraft.io/icon.png",
@@ -61,7 +62,8 @@ class SnapListingTests(unittest.TestCase):
         )
         parts = {part.get_param("name", header="content-disposition"): part.get_payload(decode=True)
                  for part in message.iter_parts()}
-        info = json.loads(parts["info"])["info"]
+        info = json.loads(parts["info"])
+        self.assertIsInstance(info, list)
         self.assertEqual([asset["type"] for asset in info], ["icon"] + ["screenshot"] * 5)
         self.assertEqual(parts[info[0]["key"]], icon)
         for asset, shot in zip(info[1:], catalog["screenshots"]):
@@ -72,8 +74,8 @@ class SnapListingTests(unittest.TestCase):
 
         def send(url, method="GET", data=None, headers=None):
             calls.append(method)
-            if url.endswith("/snaps/info/potoo-ide"):
-                return b'{"snap_name":"potoo-ide","snap_id":"abc123"}'
+            if url == "https://api.snapcraft.io/v2/snaps/info/potoo-ide":
+                return b'{"name":"potoo-ide","snap-id":"abc123"}'
             if url.endswith("/binary-metadata"):
                 return b'[{"type":"icon","filename":"icon.png","url":"https://assets.snapcraft.io/icon.png","hash":"wrong"}]'
             if url.endswith("/metadata"):
