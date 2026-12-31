@@ -1,8 +1,13 @@
 import importlib.util
 import hashlib
 import json
+import os
 from pathlib import Path
 import re
+import shutil
+import subprocess
+import tempfile
+import textwrap
 import unittest
 
 spec = importlib.util.spec_from_file_location(
@@ -35,6 +40,27 @@ class StoreTests(unittest.TestCase):
         self.assertIsNotNone(condition)
         self.assertIn("vars.MICROSOFT_STORE_PRODUCT_ID != ''", condition[1])
         self.assertIn("needs.publish.result == 'success'", condition[1])
+
+    @unittest.skipUnless(shutil.which("bash"), "Bash is required")
+    def test_workflow_skips_submission_without_store_credentials(self):
+        workflow = (Path(__file__).resolve().parents[3] /
+                    ".github/workflows/release-installers.yml").read_text()
+        step = workflow.split("      - name: Check Microsoft Store credentials\n", 1)[1]
+        step, submit = step.split("      - name: Submit signed Windows installers\n", 1)
+        self.assertIn("if: steps.store.outputs.enabled == 'true'", submit)
+        script = textwrap.dedent(step.split("        run: |\n", 1)[1])
+        names = ("STORE_TENANT_ID", "STORE_CLIENT_ID", "STORE_CLIENT_SECRET", "STORE_SELLER_ID")
+        with tempfile.TemporaryDirectory() as directory:
+            output = Path(directory) / "output"
+            for missing in (*names, None):
+                env = {"PATH": os.environ["PATH"], "GITHUB_OUTPUT": str(output)}
+                env.update({name: "test-value" for name in names if name != missing})
+                output.write_text("")
+                result = subprocess.run(["bash", "-c", script], env=env, text=True,
+                                        capture_output=True, check=True)
+                self.assertEqual(output.read_text().strip(),
+                                 "enabled=false" if missing else "enabled=true")
+                self.assertNotIn("test-value", result.stdout + result.stderr)
 
     def test_submits_both_architectures_after_validation(self):
         calls = []

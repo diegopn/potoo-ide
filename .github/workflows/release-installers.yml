@@ -888,7 +888,25 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ needs.publish.outputs.tag }}
         run: test "$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name)" = "$TAG"
+      - name: Check Microsoft Store credentials
+        id: store
+        env:
+          STORE_TENANT_ID: ${{ secrets.MICROSOFT_STORE_TENANT_ID }}
+          STORE_CLIENT_ID: ${{ secrets.MICROSOFT_STORE_CLIENT_ID }}
+          STORE_CLIENT_SECRET: ${{ secrets.MICROSOFT_STORE_CLIENT_SECRET }}
+          STORE_SELLER_ID: ${{ secrets.MICROSOFT_STORE_SELLER_ID }}
+        run: |
+          set -euo pipefail
+          for name in STORE_TENANT_ID STORE_CLIENT_ID STORE_CLIENT_SECRET STORE_SELLER_ID; do
+            if [[ -z "${!name:-}" ]]; then
+              echo "::warning::Microsoft Store submission skipped. Missing $name."
+              echo 'enabled=false' >> "$GITHUB_OUTPUT"
+              exit 0
+            fi
+          done
+          echo 'enabled=true' >> "$GITHUB_OUTPUT"
       - name: Submit signed Windows installers
+        if: steps.store.outputs.enabled == 'true'
         env:
           RELEASE_TAG: ${{ needs.publish.outputs.tag }}
           STORE_PRODUCT_ID: ${{ vars.MICROSOFT_STORE_PRODUCT_ID }}
