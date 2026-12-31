@@ -1,0 +1,88 @@
+name: Publish Snap correction
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: potoo-ide-snap-correction
+  cancel-in-progress: false
+
+jobs:
+  build:
+    if: github.ref == 'refs/heads/main'
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {arch: x86_64, runner: ubuntu-24.04}
+          - {arch: aarch64, runner: ubuntu-24.04-arm}
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@v7
+      - name: Check package metadata
+        run: bash packaging/linux/tests/test-package-metadata.sh
+      - uses: canonical/craft-actions/snapcraft/pack@v1
+        id: snap
+      - name: Prepare signing key
+        env:
+          LINUX_FLATPAK_GPG_PRIVATE_KEY_BASE64: ${{ secrets.LINUX_FLATPAK_GPG_PRIVATE_KEY_BASE64 }}
+          EXPECTED_LINUX_GPG_FINGERPRINT: ${{ vars.LINUX_FLATPAK_GPG_FINGERPRINT }}
+        run: packaging/linux/prepare-signing.sh
+      - name: Sign Snap
+        env:
+          SNAPS: ${{ steps.snap.outputs.snaps }}
+        run: |
+          set -euo pipefail
+          read -ra snaps <<< "$SNAPS"
+          [[ ${#snaps[@]} == 1 && -s "${snaps[0]}" ]]
+          mkdir snap-assets
+          mv "${snaps[0]}" snap-assets/potoo-ide.snap
+          packaging/linux/sign-package.sh snap-assets/potoo-ide.snap
+      - name: Remove signing key
+        if: always()
+        run: packaging/linux/cleanup-signing.sh
+      - uses: actions/upload-artifact@v7
+        with:
+          name: snap-correction-${{ matrix.arch }}
+          path: snap-assets/*
+          if-no-files-found: error
+          retention-days: 7
+
+  publish:
+    needs: build
+    strategy:
+      fail-fast: false
+      matrix:
+        arch: [x86_64, aarch64]
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          name: snap-correction-${{ matrix.arch }}
+          path: snap-assets
+      - name: Prepare verification key
+        env:
+          LINUX_FLATPAK_GPG_PRIVATE_KEY_BASE64: ${{ secrets.LINUX_FLATPAK_GPG_PRIVATE_KEY_BASE64 }}
+          EXPECTED_LINUX_GPG_FINGERPRINT: ${{ vars.LINUX_FLATPAK_GPG_FINGERPRINT }}
+        run: packaging/linux/prepare-signing.sh
+      - name: Verify signature and current main
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          test "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq .object.sha)" = "$GITHUB_SHA"
+          status="$(gpg --homedir "$POTOO_FLATPAK_GPG_HOME" --batch --status-fd 1 --verify snap-assets/potoo-ide.snap.asc snap-assets/potoo-ide.snap)"
+          printf '%s\n' "$status" | awk -v expected="$POTOO_FLATPAK_GPG_FINGERPRINT" '$2 == "VALIDSIG" && ($3 == expected || $NF == expected) {valid=1} END {exit !valid}'
+      - name: Remove signing key
+        if: always()
+        run: packaging/linux/cleanup-signing.sh
+      - uses: snapcore/action-publish@v1
+        env:
+          SNAPCRAFT_STORE_CREDENTIALS: ${{ secrets.SNAPCRAFT_STORE_CREDENTIALS }}
+        with:
+          snap: snap-assets/potoo-ide.snap
+          release: stable

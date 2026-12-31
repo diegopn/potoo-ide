@@ -240,7 +240,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - name: Check store metadata
-        run: python3 packaging/linux/sync-metadata.py --check
+        run: bash packaging/linux/tests/test-package-metadata.sh
       - uses: canonical/craft-actions/snapcraft/pack@v1
         id: snap
       - name: Name Snap for release

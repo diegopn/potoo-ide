@@ -24,6 +24,18 @@ assert versions == [manifest["version"]], versions
 assert component.find("./releases/release").get("version") == manifest["version"]
 installer = Path("packaging/windows/PotooIDE.iss").read_text()
 assert re.search(r'#define AppVersion "' + re.escape(manifest["version"]) + r'"', installer)
+snap = Path("snap/snapcraft.yaml").read_text()
+application = Path("src/main.rs").read_text()
+app_id = re.search(r'\.application_id\("([^"]+)"\)', application).group(1)
+slots = snap.split("\nslots:\n", 1)[1].split("\napps:\n", 1)[0]
+slot = re.search(
+    r"^  (dbus-[\w-]+):\n    interface: dbus\n    bus: session\n    name: "
+    + re.escape(app_id) + r"$", slots, re.MULTILINE
+)
+assert slot, "Snap must declare the GTK application ID on the session bus"
+app = snap.split("\napps:\n", 1)[1].split("\nparts:\n", 1)[0]
+assert re.search(r"^    slots: \[" + re.escape(slot.group(1)) + r"\]$", app, re.MULTILINE), \
+    "Snap application must use its D-Bus slot"
 for image in component.findall("./screenshots/screenshot/image"):
     path = Path("data/screenshots") / image.text.rsplit("/", 1)[-1]
     with path.open("rb") as stream:
